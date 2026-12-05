@@ -1,0 +1,63 @@
+Fn sign(n: int) -> int
+  If:never
+    Cond(>:bool(n, 0))
+    Then
+      Return(1)
+    Else
+      If:never
+        Cond(<:bool(n, 0))
+        Then
+          Return(-1)
+        Else
+          Return(0)
+
+Fn first_square_over(limit: int) -> int
+  Var i: int(0)
+  Loop:never
+    If:void
+      Cond(>:bool(*:int(i, i), limit))
+      Then
+        Return(i)
+    Assign i(+:int(i, 1))
+
+Fn main()
+  Let label: string
+    If:string
+      Cond(<:bool(call sign:int(-3), 0))
+      Then
+        Value("negative")
+      Else
+        Value("not negative")
+  Var total: int(0)
+  For i
+    ..=(0, 3)
+    If:void
+      Cond(==:bool(i, 1))
+      Then
+        Continue
+    Assign total(+:int(total, i))
+  For _
+    ..(0, 2)
+    Assign total(-:int(total, 1))
+  While
+    Cond(>:bool(total, 0))
+    Assign total(-:int(total, 2))
+  Let found: int
+    Loop:int
+      Assign total(+:int(total, 1))
+      If:void
+        Cond(>=:bool(total, 3))
+        Then
+          Break(*:int(total, 2))
+  Defer
+    print("done", sep(" "), end("\n"))
+  Let inner: int
+    If:int
+      Cond(>:bool(found, 0))
+      Then
+        Defer
+          print("leaving the branch", sep(" "), end("\n"))
+        Value(+:int(found, 1))
+      Else
+        Value(0)
+  print(label, inner, call first_square_over:int(10), sep(" "), end("\n"))

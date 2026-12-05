@@ -40,16 +40,30 @@ error[E0299]: lists are not supported yet
    |                 ^^^^^^^^^
    = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
-error[E0299]: `if` is not supported yet
-  --> tests/check/unsupported.wh:12:5
+error[E0299]: ranges outside a `for` loop are not supported yet
+  --> tests/check/unsupported.wh:12:13
    |
-12 |     if items.len() > 0 {
-   |     ^^^^^^^^^^^^^^^^^^^^
-   = help: this arrives in roadmap phase 3 (control flow)
+12 |     let r = 0..3
+   |             ^^^^
+   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
-error[E0299]: `for` loops are not supported yet
-  --> tests/check/unsupported.wh:15:5
+error[E0299]: looping over the characters of a string is not supported yet
+  --> tests/check/unsupported.wh:13:14
    |
-15 |     for i in 0..3 {
-   |     ^^^^^^^^^^^^^^^
-   = help: this arrives in roadmap phase 3 (control flow)
+13 |     for c in "abc" {
+   |              ^^^^^
+   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
+
+error[E0299]: `for` with several variables is not supported yet
+  --> tests/check/unsupported.wh:16:9
+   |
+16 |     for i, n in items {
+   |         ^^^^
+   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
+
+error[E0299]: `if let` is not supported yet
+  --> tests/check/unsupported.wh:19:12
+   |
+19 |     if let x = pick(true) {
+   |            ^
+   = help: this arrives in roadmap phase 4 (structs, enums, optionals and errors)

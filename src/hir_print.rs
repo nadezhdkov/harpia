@@ -31,12 +31,20 @@ fn function_node(program: &Program, func: &Function) -> Node {
     if func.ret != Type::Void {
         label.push_str(&format!(" -> {}", func.ret.name()));
     }
-    let body = func
-        .body
+    block_node(program, func, label, &func.body)
+}
+
+/// A block: its statements, then its value as `Value(...)`.
+fn block_node(program: &Program, func: &Function, label: impl Into<String>, block: &Block) -> Node {
+    let mut nodes: Vec<Node> = block
+        .stmts
         .iter()
         .map(|stmt| stmt_node(program, func, stmt))
         .collect();
-    Node::block(label, body)
+    if let Some(value) = &block.value {
+        nodes.push(Node::new("Value", vec![expr_node(program, func, value)]));
+    }
+    Node::block(label, nodes)
 }
 
 fn stmt_node(program: &Program, func: &Function, stmt: &Stmt) -> Node {
@@ -56,6 +64,38 @@ fn stmt_node(program: &Program, func: &Function, stmt: &Stmt) -> Node {
         Stmt::Expr(expr) => expr_node(program, func, expr),
         Stmt::Return(None) => Node::leaf("Return"),
         Stmt::Return(Some(value)) => Node::new("Return", vec![expr_node(program, func, value)]),
+        Stmt::While { cond, body } => {
+            let mut node = block_node(program, func, "While", body);
+            node.children
+                .insert(0, Node::new("Cond", vec![expr_node(program, func, cond)]));
+            node
+        }
+        Stmt::For {
+            var,
+            start,
+            end,
+            inclusive,
+            body,
+        } => {
+            let name = var.map_or("_", |id| func.locals[id].name.as_str());
+            let mut node = block_node(program, func, format!("For {name}"), body);
+            let range = if *inclusive { "..=" } else { ".." };
+            node.children.insert(
+                0,
+                Node::new(
+                    range,
+                    vec![
+                        expr_node(program, func, start),
+                        expr_node(program, func, end),
+                    ],
+                ),
+            );
+            node
+        }
+        Stmt::Break(None) => Node::leaf("Break"),
+        Stmt::Break(Some(value)) => Node::new("Break", vec![expr_node(program, func, value)]),
+        Stmt::Continue => Node::leaf("Continue"),
+        Stmt::Defer(body) => block_node(program, func, "Defer", body),
     }
 }
 
@@ -100,6 +140,29 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
                 parts.iter().map(|p| expr_node(program, func, p)).collect(),
             ),
         },
+        ExprKind::If {
+            cond,
+            then_block,
+            else_branch,
+        } => {
+            let mut nodes = vec![
+                Node::new("Cond", vec![expr_node(program, func, cond)]),
+                block_node(program, func, "Then", then_block),
+            ];
+            match else_branch.as_deref() {
+                Some(Expr {
+                    kind: ExprKind::Block(block),
+                    ..
+                }) => nodes.push(block_node(program, func, "Else", block)),
+                Some(other) => {
+                    nodes.push(Node::block("Else", vec![expr_node(program, func, other)]))
+                }
+                None => {}
+            }
+            Node::block(typed("If", expr.ty), nodes)
+        }
+        ExprKind::Block(block) => block_node(program, func, typed("Block", expr.ty), block),
+        ExprKind::Loop(body) => block_node(program, func, typed("Loop", expr.ty), body),
         ExprKind::Error => Node::leaf("{error}"),
     }
 }
