@@ -9,11 +9,15 @@ fn pick(flag: bool) -> ?int = none
 
 fn main() {
     let items = [1, 2, 3]
-    if items.len() > 0 {
-        print("some")
+    let r = 0..3
+    for c in "abc" {
+        print(c)
     }
-    for i in 0..3 {
+    for i, n in items {
         print(i)
+    }
+    if let x = pick(true) {
+        print(x)
     }
     let p = Point(x: 1)
 }

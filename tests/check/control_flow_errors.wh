@@ -1,0 +1,52 @@
+fn no_return(n: int) -> int {
+    if n > 0 {
+        return 1
+    }
+}
+
+fn while_end(n: int) -> int {
+    var i = n
+    while i > 0 {
+        return i
+    }
+}
+
+fn if_end(n: int) -> int {
+    if n > 0 {
+        return 1
+    } else {
+        print("zero or less")
+    }
+}
+
+fn main() {
+    break
+    continue
+    if 1 { print("int") }
+    while "yes" { }
+    let a = if true { 1 }
+    let b = if true { 1 } else { "one" }
+    let c = if true { 1 } else { 2.5 }
+    let d = loop { break }
+    let e = loop {
+        if a > 0 { break 1 }
+        break "one"
+    }
+    for i in 0..3 {
+        break i
+    }
+    for x in 10 { }
+    for i in 0..2.5 { }
+    defer {
+        return
+    }
+    loop {
+        defer { break }
+    }
+    let f = loop { }
+    for i in 0..3 {
+        i = 5
+    }
+    print(i)
+    let g = if true { print("x") } else { print("y") }
+}

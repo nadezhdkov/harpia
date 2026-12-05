@@ -1,15 +1,17 @@
 //! Semantic analysis: resolves names, checks types and builds the HIR.
 //!
-//! Roadmap phase 2 covers `int`, `float`, `bool` and `string`, functions,
-//! `let` / `var` / `const`, operators, string interpolation and the built-in
-//! functions `print`, `input`, `string`, `int` and `float`. Everything else the
-//! parser accepts is reported as "not supported yet" with the phase that adds it.
+//! Roadmap phases 2 and 3 cover `int`, `float`, `bool` and `string`,
+//! functions, `let` / `var` / `const`, operators, string interpolation, the
+//! built-in functions `print`, `input`, `string`, `int` and `float`, and control
+//! flow: `if`, `while`, `for` over ranges, `loop`, `break`, `continue`, `defer`
+//! and blocks. Everything else the parser accepts is reported as "not supported
+//! yet" with the phase that adds it.
 
 use std::collections::HashMap;
 
 use crate::ast::{self, BinaryOp, LetKind, UnaryOp};
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, Builtin, Expr, ExprKind, Function, Local, LocalId, Stmt, Type};
+use crate::hir::{self, Block, Builtin, Expr, ExprKind, Function, Local, LocalId, Stmt, Type};
 use crate::span::Span;
 
 pub struct CheckResult {
@@ -38,7 +40,6 @@ const BUILTINS: &[&str] = &["print", "input", "string", "int", "float"];
 
 fn phase_name(phase: u8) -> &'static str {
     match phase {
-        3 => "control flow",
         4 => "structs, enums, optionals and errors",
         5 => "runtime: classes, lists and maps",
         6 => "standard library",
@@ -74,6 +75,26 @@ enum Binding {
     Const(Expr),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoopKind {
+    Loop,
+    While,
+    For,
+    /// Not a loop: marks the body of a `defer`, which `break` and `continue`
+    /// cannot leave.
+    Defer,
+}
+
+/// A loop being checked, for its `break` and `continue` statements.
+struct LoopCtx {
+    kind: LoopKind,
+    /// A `loop` whose value is used: its `break` values must agree.
+    as_value: bool,
+    has_break: bool,
+    /// The type of the first `break` (`void` for a plain `break`).
+    break_ty: Option<Type>,
+}
+
 #[derive(Default)]
 struct Checker {
     diagnostics: Vec<Diagnostic>,
@@ -89,6 +110,21 @@ struct Checker {
     ret: Type,
     /// Parameters are the first locals of the function being checked.
     param_count: usize,
+    loops: Vec<LoopCtx>,
+    /// How many `defer` bodies the code being checked is inside.
+    defer_depth: usize,
+    /// Locals that are the variable of a `for` loop.
+    for_vars: std::collections::HashSet<LocalId>,
+}
+
+/// "a `string`", "an `int`".
+fn a_type(ty: Type) -> String {
+    let article = if ty.name().starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    };
+    format!("{article} `{}`", ty.name())
 }
 
 fn error_expr(span: Span) -> Expr {
@@ -177,6 +213,10 @@ impl Checker {
         if expr.ty == expected || expr.ty == Type::Error || expected == Type::Error {
             return;
         }
+        if expr.ty == Type::Never {
+            self.expect_value(expr);
+            return;
+        }
         let mut diagnostic = Diagnostic::error(
             "E0202",
             format!(
@@ -192,15 +232,26 @@ impl Checker {
         self.report(diagnostic);
     }
 
-    /// Reports a `void` value used where a value is needed.
+    /// Reports a `void` or `never` value used where a value is needed.
     fn expect_value(&mut self, expr: &Expr) -> bool {
-        if expr.ty == Type::Void {
-            self.report(Diagnostic::error("E0214", "this has no value", expr.span).with_help(
-                "the function returns nothing; give it a return type with `-> Type` to use its result",
-            ));
-            return false;
-        }
-        true
+        let help = match (expr.ty, &expr.kind) {
+            (Type::Never, ExprKind::Loop(_)) => {
+                "this loop has no `break`, so it never ends; give it one with `break <value>`"
+            }
+            (Type::Never, _) => {
+                "it never finishes: every way through it leaves with `return`, `break` or `continue`"
+            }
+            (Type::Void, ExprKind::Loop(_)) => "give it a value with `break <value>`",
+            (Type::Void, ExprKind::If { .. } | ExprKind::Block(_)) => {
+                "end each branch with the value it gives, like `if a > b { a } else { b }`"
+            }
+            (Type::Void, _) => {
+                "the function returns nothing; give it a return type with `-> Type` to use its result"
+            }
+            _ => return true,
+        };
+        self.report(Diagnostic::error("E0214", "this has no value", expr.span).with_help(help));
+        false
     }
 
     // -----------------------------------------------------------------------
@@ -473,6 +524,9 @@ impl Checker {
         self.scopes = vec![HashMap::new()];
         self.ret = sig.ret;
         self.param_count = sig.params.len();
+        self.loops = Vec::new();
+        self.defer_depth = 0;
+        self.for_vars.clear();
 
         let params = sig
             .params
@@ -482,9 +536,25 @@ impl Checker {
 
         let body = match &decl.body {
             Some(ast::FnBody::Block(block)) => {
-                let stmts: Vec<Stmt> = block.stmts.iter().filter_map(|s| self.stmt(s)).collect();
-                let returns = stmts.iter().any(|s| matches!(s, Stmt::Return(_)));
-                if sig.ret != Type::Void && sig.ret != Type::Error && !returns {
+                // Parameters and the body share one scope: a `let` cannot hide a parameter.
+                let body = self.stmts(&block.stmts, false);
+                if sig.ret != Type::Void && sig.ret != Type::Error && body.ty() != Type::Never {
+                    let help = match block.stmts.last().map(|s| &s.kind) {
+                        Some(ast::StmtKind::While { .. }) => {
+                            "a `while` loop can stop when its condition is false; \
+                             to repeat until a `return`, use `loop { ... }`"
+                        }
+                        Some(ast::StmtKind::For { .. }) => {
+                            "a `for` loop can run zero times; add a `return` after it"
+                        }
+                        Some(ast::StmtKind::Expr(ast::Expr {
+                            kind: ast::ExprKind::If { .. },
+                            ..
+                        })) => {
+                            "every branch of the `if` must end with `return`, or add a `return` after it"
+                        }
+                        _ => "end the function with `return <value>`",
+                    };
                     self.report(
                         Diagnostic::error(
                             "E0208",
@@ -495,21 +565,25 @@ impl Checker {
                             ),
                             decl.name.span,
                         )
-                        .with_help("end the function with `return <value>`"),
+                        .with_help(help),
                     );
                 }
-                stmts
+                body
             }
             Some(ast::FnBody::Expr(expr)) => {
-                let value = self.expr(expr);
-                if sig.ret == Type::Void {
-                    vec![Stmt::Expr(value)]
+                let value = self.expr_as(expr, sig.ret != Type::Void);
+                let stmt = if sig.ret == Type::Void {
+                    Stmt::Expr(value)
                 } else {
                     self.expect_type(&value, sig.ret, "the return value");
-                    vec![Stmt::Return(Some(value))]
+                    Stmt::Return(Some(value))
+                };
+                Block {
+                    stmts: vec![stmt],
+                    value: None,
                 }
             }
-            None => Vec::new(),
+            None => Block::default(),
         };
 
         Function {
@@ -521,26 +595,297 @@ impl Checker {
         }
     }
 
+    /// Checks a block in a new scope. With `as_value`, an expression at its
+    /// end is its value; otherwise it is one more statement.
+    fn block(&mut self, block: &ast::Block, as_value: bool) -> Block {
+        self.scopes.push(HashMap::new());
+        let block = self.stmts(&block.stmts, as_value);
+        self.scopes.pop();
+        block
+    }
+
+    /// Checks statements in the current scope.
+    fn stmts(&mut self, stmts: &[ast::Stmt], as_value: bool) -> Block {
+        let mut block = Block::default();
+        for (i, stmt) in stmts.iter().enumerate() {
+            if as_value
+                && i + 1 == stmts.len()
+                && let ast::StmtKind::Expr(expr) = &stmt.kind
+            {
+                block.value = Some(Box::new(self.expr(expr)));
+            } else if let Some(stmt) = self.stmt(stmt) {
+                block.stmts.push(stmt);
+            }
+        }
+        block
+    }
+
     fn stmt(&mut self, stmt: &ast::Stmt) -> Option<Stmt> {
         match &stmt.kind {
             ast::StmtKind::Let(decl) => self.let_stmt(decl),
             ast::StmtKind::Assign { target, op, value } => self.assign(target, *op, value),
-            ast::StmtKind::Expr(expr) => Some(Stmt::Expr(self.expr(expr))),
+            ast::StmtKind::Expr(expr) => Some(Stmt::Expr(self.expr_as(expr, false))),
             ast::StmtKind::Return(value) => Some(self.return_stmt(value.as_ref(), stmt.span)),
-            ast::StmtKind::While { .. } => {
-                self.unsupported("`while` loops are", 3, stmt.span);
+            ast::StmtKind::While { cond, body } => {
+                let cond = self.condition(cond);
+                let body = self
+                    .loop_body(LoopKind::While, false, |c| c.block(body, false))
+                    .0;
+                Some(Stmt::While { cond, body })
+            }
+            ast::StmtKind::For {
+                pattern,
+                iter,
+                body,
+            } => self.for_stmt(pattern, iter, body),
+            ast::StmtKind::Break(value) => self.break_stmt(value.as_ref(), stmt.span),
+            ast::StmtKind::Continue => {
+                self.loop_target("continue", stmt.span)?;
+                Some(Stmt::Continue)
+            }
+            ast::StmtKind::Defer(action) => {
+                self.loops.push(LoopCtx {
+                    kind: LoopKind::Defer,
+                    as_value: false,
+                    has_break: false,
+                    break_ty: None,
+                });
+                self.defer_depth += 1;
+                let body = match &action.kind {
+                    ast::ExprKind::Block(block) => self.block(block, false),
+                    _ => Block {
+                        stmts: vec![Stmt::Expr(self.expr_as(action, false))],
+                        value: None,
+                    },
+                };
+                self.defer_depth -= 1;
+                self.loops.pop();
+                Some(Stmt::Defer(body))
+            }
+        }
+    }
+
+    /// A condition of `if` or `while`: a `bool`.
+    fn condition(&mut self, cond: &ast::Expr) -> Expr {
+        let cond = self.expr(cond);
+        if cond.ty == Type::Int {
+            self.report(
+                Diagnostic::error(
+                    "E0202",
+                    "the condition should be `bool`, but this is `int`",
+                    cond.span,
+                )
+                .with_help("numbers are not true or false by themselves; compare: `x != 0`"),
+            );
+        } else if cond.ty == Type::Str {
+            self.report(
+                Diagnostic::error(
+                    "E0202",
+                    "the condition should be `bool`, but this is `string`",
+                    cond.span,
+                )
+                .with_help("to test for empty text, compare: `text != \"\"`"),
+            );
+        } else {
+            self.expect_type(&cond, Type::Bool, "the condition");
+        }
+        cond
+    }
+
+    /// Checks a loop body with `kind` on the loop stack; returns what its
+    /// `break` statements did.
+    fn loop_body(
+        &mut self,
+        kind: LoopKind,
+        as_value: bool,
+        check: impl FnOnce(&mut Self) -> Block,
+    ) -> (Block, LoopCtx) {
+        self.loops.push(LoopCtx {
+            kind,
+            as_value,
+            has_break: false,
+            break_ty: None,
+        });
+        let body = check(self);
+        let ctx = self.loops.pop().unwrap();
+        (body, ctx)
+    }
+
+    /// The loop a `break` or `continue` leaves, or `None` after reporting why there is none.
+    fn loop_target(&mut self, keyword: &str, span: Span) -> Option<usize> {
+        match self.loops.last().map(|l| l.kind) {
+            None => {
+                self.report(
+                    Diagnostic::error("E0216", format!("`{keyword}` outside a loop"), span)
+                        .with_help(format!(
+                            "`{keyword}` works inside `loop`, `while` and `for`; to leave a function, use `return`"
+                        )),
+                );
                 None
             }
-            ast::StmtKind::For { .. } => {
-                self.unsupported("`for` loops are", 3, stmt.span);
+            Some(LoopKind::Defer) => {
+                self.report(
+                    Diagnostic::error("E0220", format!("`{keyword}` cannot leave a `defer`"), span)
+                        .with_help(
+                            "deferred code runs while a block ends, so it must run to its end",
+                        ),
+                );
                 None
             }
-            ast::StmtKind::Break(_) | ast::StmtKind::Continue => {
-                self.unsupported("`break` and `continue` are", 3, stmt.span);
+            Some(_) => Some(self.loops.len() - 1),
+        }
+    }
+
+    fn break_stmt(&mut self, value: Option<&ast::Expr>, span: Span) -> Option<Stmt> {
+        let value = value.map(|v| self.expr(v));
+        let target = self.loop_target("break", span)?;
+        let ctx = &mut self.loops[target];
+        ctx.has_break = true;
+        let (kind, as_value, previous) = (ctx.kind, ctx.as_value, ctx.break_ty);
+        if let Some(value) = &value
+            && kind != LoopKind::Loop
+        {
+            let keyword = if kind == LoopKind::While {
+                "while"
+            } else {
+                "for"
+            };
+            self.report(
+                Diagnostic::error(
+                    "E0217",
+                    format!("a `{keyword}` loop has no value to give"),
+                    value.span,
+                )
+                .with_help(
+                    "only `loop { ... }` gives a value with `break <value>`; write a plain `break`",
+                ),
+            );
+            return Some(Stmt::Break(None));
+        }
+        if as_value {
+            let ty = match &value {
+                Some(value) if !self.expect_value(value) => Type::Error,
+                Some(value) => value.ty,
+                None => Type::Void,
+            };
+            match previous {
+                None => self.loops[target].break_ty = Some(ty),
+                Some(Type::Error) => {}
+                Some(_) if ty == Type::Error => {}
+                Some(previous) if previous != ty => {
+                    let described = |t: Type| {
+                        if t == Type::Void {
+                            "no value".to_string()
+                        } else {
+                            a_type(t)
+                        }
+                    };
+                    let mut diagnostic = Diagnostic::error(
+                        "E0218",
+                        format!(
+                            "this `break` gives {}, but an earlier one gave {}",
+                            described(ty),
+                            described(previous)
+                        ),
+                        value.as_ref().map_or(span, |v| v.span),
+                    );
+                    if let Some(help) = Self::conversion_help(previous, ty) {
+                        diagnostic = diagnostic.with_help(help);
+                    }
+                    self.report(diagnostic);
+                    self.loops[target].break_ty = Some(Type::Error);
+                }
+                Some(_) => {}
+            }
+        }
+        Some(Stmt::Break(value))
+    }
+
+    fn for_stmt(
+        &mut self,
+        pattern: &ast::Pattern,
+        iter: &ast::Expr,
+        body: &ast::Block,
+    ) -> Option<Stmt> {
+        let (start, end, inclusive) = match &iter.kind {
+            ast::ExprKind::Binary {
+                op: op @ (BinaryOp::Range | BinaryOp::RangeInclusive),
+                lhs,
+                rhs,
+            } => {
+                let start = self.expr(lhs);
+                let end = self.expr(rhs);
+                self.expect_type(&start, Type::Int, "the start of the range");
+                self.expect_type(&end, Type::Int, "the end of the range");
+                (start, end, *op == BinaryOp::RangeInclusive)
+            }
+            _ => {
+                let value = self.expr(iter);
+                match value.ty {
+                    Type::Error => {}
+                    Type::Str => self.unsupported("looping over the characters of a string is", 5, iter.span),
+                    ty => self.report(
+                        Diagnostic::error("E0221", format!("cannot loop over `{}`", ty.name()), iter.span)
+                            .with_help("loop over a range of numbers: `for i in 0..n`, or `0..=n` to include `n`"),
+                    ),
+                }
+                // Still check the body, to report its own errors.
+                self.scopes.push(HashMap::new());
+                self.for_var(pattern);
+                self.loop_body(LoopKind::For, false, |c| c.block(body, false));
+                self.scopes.pop();
+                return None;
+            }
+        };
+        self.scopes.push(HashMap::new());
+        let var = self.for_var(pattern);
+        let body = self
+            .loop_body(LoopKind::For, false, |c| c.block(body, false))
+            .0;
+        self.scopes.pop();
+        Some(Stmt::For {
+            var,
+            start,
+            end,
+            inclusive,
+            body,
+        })
+    }
+
+    /// Declares the names in a pattern that is not supported yet, with the
+    /// error type, so their uses do not report "unknown name" on top.
+    fn bind_unsupported(&mut self, pattern: &ast::Pattern) {
+        match &pattern.kind {
+            ast::PatternKind::Name(name) => {
+                self.new_local(name, Type::Error, false);
+            }
+            ast::PatternKind::Tuple(items) | ast::PatternKind::Or(items) => {
+                items.iter().for_each(|p| self.bind_unsupported(p));
+            }
+            ast::PatternKind::Variant { fields, .. } => {
+                fields.iter().for_each(|p| self.bind_unsupported(p));
+            }
+            _ => {}
+        }
+    }
+
+    /// Declares the variable of a `for` loop, in the current scope.
+    fn for_var(&mut self, pattern: &ast::Pattern) -> Option<LocalId> {
+        match &pattern.kind {
+            ast::PatternKind::Name(name) => {
+                let local = self.new_local(name, Type::Int, false);
+                self.for_vars.insert(local);
+                Some(local)
+            }
+            ast::PatternKind::Wildcard => None,
+            ast::PatternKind::Tuple(_) => {
+                self.unsupported("`for` with several variables is", 5, pattern.span);
+                self.bind_unsupported(pattern);
                 None
             }
-            ast::StmtKind::Defer(_) => {
-                self.unsupported("`defer` is", 3, stmt.span);
+            _ => {
+                self.unsupported("patterns in `for` are", 4, pattern.span);
+                self.bind_unsupported(pattern);
                 None
             }
         }
@@ -552,6 +897,8 @@ impl Checker {
         }
         let ast::PatternKind::Name(name) = &decl.pattern.kind else {
             self.unsupported("destructuring is", 4, decl.pattern.span);
+            self.expr(&decl.value);
+            self.bind_unsupported(&decl.pattern);
             return None;
         };
 
@@ -636,6 +983,10 @@ impl Checker {
             let is_param = local < self.param_count;
             let help = if is_param {
                 format!("parameters cannot change; copy it first: `var {name} = {name}`")
+            } else if self.for_vars.contains(&local) {
+                format!(
+                    "the variable of a `for` loop cannot change; copy it first: `var {name} = {name}`"
+                )
             } else {
                 format!("declare it with `var` to allow changes: `var {name} = ...`")
             };
@@ -673,6 +1024,12 @@ impl Checker {
     }
 
     fn return_stmt(&mut self, value: Option<&ast::Expr>, span: Span) -> Stmt {
+        if self.defer_depth > 0 {
+            self.report(
+                Diagnostic::error("E0220", "`return` cannot leave a `defer`", span)
+                    .with_help("deferred code runs while a block ends, so it must run to its end"),
+            );
+        }
         let Some(value) = value else {
             if self.ret != Type::Void && self.ret != Type::Error {
                 self.report(Diagnostic::error(
@@ -688,7 +1045,7 @@ impl Checker {
         };
         let value = self.expr(value);
         if self.ret == Type::Void {
-            if value.ty != Type::Void && value.ty != Type::Error {
+            if !matches!(value.ty, Type::Void | Type::Error | Type::Never) {
                 self.report(
                     Diagnostic::error("E0202", "this function does not return a value", value.span)
                         .with_help(format!(
@@ -707,7 +1064,14 @@ impl Checker {
     // Expressions
     // -----------------------------------------------------------------------
 
+    /// An expression whose value is used.
     fn expr(&mut self, expr: &ast::Expr) -> Expr {
+        self.expr_as(expr, true)
+    }
+
+    /// An expression; with `as_value` false, its value is thrown away, so the
+    /// branches of an `if` or the `break`s of a `loop` need not agree.
+    fn expr_as(&mut self, expr: &ast::Expr, as_value: bool) -> Expr {
         let span = expr.span;
         let literal = |kind, ty| Expr { kind, ty, span };
         match &expr.kind {
@@ -743,15 +1107,115 @@ impl Checker {
                 self.unsupported_expr("indexing is", 5, span)
             }
             ast::ExprKind::Try(_) => self.unsupported_expr("`?` is", 4, span),
-            ast::ExprKind::If { .. } => self.unsupported_expr("`if` is", 3, span),
+            ast::ExprKind::If {
+                cond,
+                then_block,
+                else_branch,
+            } => self.if_expr(cond, then_block, else_branch.as_deref(), span, as_value),
             ast::ExprKind::Match { .. } => self.unsupported_expr("`match` is", 4, span),
             ast::ExprKind::Lambda { .. } => self.unsupported_expr("lambdas are", 4, span),
-            ast::ExprKind::Block(_) => self.unsupported_expr("block expressions are", 3, span),
-            ast::ExprKind::Loop(_) => self.unsupported_expr("`loop` is", 3, span),
+            ast::ExprKind::Block(block) => {
+                let block = self.block(block, as_value);
+                let ty = block.ty();
+                Expr {
+                    kind: ExprKind::Block(block),
+                    ty,
+                    span,
+                }
+            }
+            ast::ExprKind::Loop(body) => {
+                let (body, ctx) =
+                    self.loop_body(LoopKind::Loop, as_value, |c| c.block(body, false));
+                let ty = match ctx.break_ty {
+                    _ if !ctx.has_break => Type::Never,
+                    Some(ty) if as_value => ty,
+                    _ => Type::Void,
+                };
+                Expr {
+                    kind: ExprKind::Loop(body),
+                    ty,
+                    span,
+                }
+            }
             ast::ExprKind::Scope(_) | ast::ExprKind::Spawn(_) | ast::ExprKind::Await(_) => {
                 self.unsupported_expr("concurrency is", 9, span)
             }
             ast::ExprKind::Unsafe(_) => self.unsupported_expr("`unsafe` is", 8, span),
+        }
+    }
+
+    fn if_expr(
+        &mut self,
+        cond: &ast::Condition,
+        then_block: &ast::Block,
+        else_branch: Option<&ast::Expr>,
+        span: Span,
+        as_value: bool,
+    ) -> Expr {
+        self.scopes.push(HashMap::new());
+        let cond = match cond {
+            ast::Condition::Expr(cond) => self.condition(cond),
+            ast::Condition::Let { pattern, value } => {
+                self.expr(value);
+                self.bind_unsupported(pattern);
+                self.unsupported_expr("`if let` is", 4, pattern.span)
+            }
+        };
+        let then_block = self.block(then_block, as_value);
+        self.scopes.pop();
+        let else_branch = else_branch.map(|e| Box::new(self.expr_as(e, as_value)));
+
+        let then_ty = then_block.ty();
+        let ty = match &else_branch {
+            None if as_value && then_ty.has_value() => {
+                self.report(
+                    Diagnostic::error(
+                        "E0219",
+                        "this `if` has no `else`, so it has no value when its condition is false",
+                        span,
+                    )
+                    .with_help(format!(
+                        "add `else {{ ... }}` ending with {}",
+                        a_type(then_ty)
+                    )),
+                );
+                Type::Error
+            }
+            None => Type::Void,
+            Some(else_branch) => match (then_ty, else_branch.ty) {
+                (Type::Error, _) | (_, Type::Error) => Type::Error,
+                (Type::Never, other) | (other, Type::Never) => other,
+                (a, b) if a == b => a,
+                (a, b) => {
+                    let at = else_branch.span;
+                    let mut diagnostic = Diagnostic::error(
+                        "E0218",
+                        format!(
+                            "the branches of this `if` have different types: `{}` and `{}`",
+                            a.name(),
+                            b.name()
+                        ),
+                        at,
+                    );
+                    if let Some(help) = Self::conversion_help(a, b) {
+                        diagnostic = diagnostic.with_help(help);
+                    } else if a == Type::Void || b == Type::Void {
+                        diagnostic = diagnostic
+                            .with_help("every branch must end with a value of the same type");
+                    }
+                    self.report(diagnostic);
+                    Type::Error
+                }
+            },
+        };
+        Expr {
+            kind: ExprKind::If {
+                cond: Box::new(cond),
+                then_block,
+                else_branch,
+            },
+            ty,
+            span,
         }
     }
 
@@ -894,13 +1358,18 @@ impl Checker {
         let (lt, rt) = (lhs.ty, rhs.ty);
         let unsupported = match op {
             Coalesce => Some(("`??` is", 4)),
-            Range | RangeInclusive => Some(("ranges are", 3)),
+            Range | RangeInclusive => Some(("ranges outside a `for` loop are", 5)),
             In | NotIn => Some(("`in` is", 5)),
             Is => Some(("`is` is", 4)),
             _ => None,
         };
         if let Some((what, phase)) = unsupported {
             return self.unsupported_expr(what, phase, span);
+        }
+        if lt == Type::Never || rt == Type::Never {
+            let never = if lt == Type::Never { &lhs } else { &rhs };
+            self.expect_value(never);
+            return error_expr(span);
         }
 
         let numeric = |t: Type| matches!(t, Type::Int | Type::Float);

@@ -6,6 +6,13 @@
 //! call, `input`) is stored in a temporary `_tN` first, in source order.
 //! Expressions that can only compute (or stop the program on overflow) stay
 //! inline, which keeps the C readable for `whope inspect --emit-c`.
+//!
+//! Control flow maps onto C's: an `if` or `loop` used as a value writes its
+//! result into a temporary declared before it, `for` over a range becomes a C
+//! loop that cannot overflow at the end of the range, and `defer` has no C
+//! counterpart, so the deferred code is written out again at every point
+//! where its block ends: its last line, and each `return`, `break` and
+//! `continue` that leaves it.
 
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -43,7 +50,7 @@ fn c_type(ty: Type) -> &'static str {
         Type::Float => "double",
         Type::Bool => "bool",
         Type::Str => "wh_str",
-        Type::Void | Type::Error => "void",
+        Type::Void | Type::Never | Type::Error => "void",
     }
 }
 
@@ -165,6 +172,18 @@ struct FnEmitter<'p> {
     /// Statements of the block being written, already indented.
     lines: Vec<String>,
     indent: usize,
+    /// For each block being written, its `defer` bodies seen so far.
+    defers: Vec<Vec<Block>>,
+    /// The loops being written, innermost last.
+    loops: Vec<LoopTarget>,
+}
+
+struct LoopTarget {
+    /// How many blocks were open outside the loop: a `break` runs the
+    /// deferred code of the blocks after those.
+    defer_depth: usize,
+    /// The temporary that receives `break` values of a `loop` used as a value.
+    result: Option<String>,
 }
 
 impl<'p> FnEmitter<'p> {
@@ -176,13 +195,13 @@ impl<'p> FnEmitter<'p> {
             temps: 0,
             lines: Vec::new(),
             indent: 1,
+            defers: Vec::new(),
+            loops: Vec::new(),
         }
     }
 
     fn emit(mut self, out: &mut String) {
-        for stmt in &self.func.body {
-            self.stmt(stmt);
-        }
+        self.block(&self.func.body, None);
         let params: Vec<String> = self
             .func
             .params
@@ -202,11 +221,85 @@ impl<'p> FnEmitter<'p> {
             .push(format!("{}{}", "    ".repeat(self.indent), text.as_ref()));
     }
 
-    fn temp(&mut self, ty: Type, value: String) -> String {
+    fn fresh(&mut self) -> String {
         self.temps += 1;
-        let name = format!("_t{}", self.temps);
+        format!("_t{}", self.temps)
+    }
+
+    fn temp(&mut self, ty: Type, value: String) -> String {
+        let name = self.fresh();
         self.line(format!("{} {name} = {value};", c_type(ty)));
         name
+    }
+
+    /// A temporary set later, by the branches of an `if` or the `break`s of a `loop`.
+    fn result_temp(&mut self, ty: Type) -> Option<String> {
+        ty.has_value().then(|| {
+            let name = self.fresh();
+            self.line(format!("{} {name};", c_type(ty)));
+            name
+        })
+    }
+
+    /// C text for `expr` and, apart, the statements it needs, indented one
+    /// level deeper than the current line: for conditions that may have to
+    /// move inside a loop or an `else`.
+    fn expr_aside(&mut self, expr: &Expr) -> (String, Vec<String>) {
+        let saved = std::mem::take(&mut self.lines);
+        self.indent += 1;
+        let text = self.expr(expr);
+        self.indent -= 1;
+        (text, std::mem::replace(&mut self.lines, saved))
+    }
+
+    /// Writes a block's statements in a new scope. Its value, if any, goes to
+    /// `result`; then its deferred code runs, unless it already left.
+    fn block(&mut self, block: &Block, result: Option<&str>) {
+        self.defers.push(Vec::new());
+        for stmt in &block.stmts {
+            self.stmt(stmt);
+        }
+        if let Some(value) = &block.value {
+            match result {
+                Some(result) if value.ty.has_value() => {
+                    let value = self.expr(value);
+                    self.line(format!("{result} = {value};"));
+                }
+                _ => self.effect(value),
+            }
+        }
+        let deferred = self.defers.pop().unwrap();
+        let left = block.value.is_none() && block.stmts.last().is_some_and(Stmt::diverges);
+        if !left {
+            self.run_deferred(deferred.iter().rev());
+        }
+    }
+
+    /// Writes deferred code, in the order given.
+    fn run_deferred<'b>(&mut self, blocks: impl Iterator<Item = &'b Block>) {
+        let blocks: Vec<Block> = blocks.cloned().collect();
+        for block in &blocks {
+            // A block written twice in one C scope would declare its locals twice.
+            let declares = block.stmts.iter().any(|s| matches!(s, Stmt::Let { .. }));
+            if declares {
+                self.line("{");
+                self.indent += 1;
+            }
+            self.block(block, None);
+            if declares {
+                self.indent -= 1;
+                self.line("}");
+            }
+        }
+    }
+
+    /// The deferred code of the blocks after the first `depth`, innermost first.
+    fn deferred_after(&self, depth: usize) -> Vec<Block> {
+        self.defers[depth..]
+            .iter()
+            .rev()
+            .flat_map(|scope| scope.iter().rev().cloned())
+            .collect()
     }
 
     fn stmt(&mut self, stmt: &Stmt) {
@@ -223,15 +316,193 @@ impl<'p> FnEmitter<'p> {
                 self.line(format!("{name} = {value};"));
             }
             Stmt::Expr(expr) => self.effect(expr),
-            Stmt::Return(None) => self.line("return;"),
-            Stmt::Return(Some(value)) if value.ty == Type::Void => {
-                self.effect(value);
-                self.line("return;");
+            Stmt::Return(value) => {
+                let deferred = self.deferred_after(0);
+                let value = match value {
+                    Some(value) if value.ty.has_value() => {
+                        let text = self.expr(value);
+                        // The value is computed before deferred code runs.
+                        Some(if deferred.is_empty() {
+                            text
+                        } else {
+                            self.temp(value.ty, text)
+                        })
+                    }
+                    Some(value) => {
+                        self.effect(value);
+                        None
+                    }
+                    None => None,
+                };
+                self.run_deferred(deferred.iter());
+                match value {
+                    Some(value) => self.line(format!("return {value};")),
+                    None => self.line("return;"),
+                }
             }
-            Stmt::Return(Some(value)) => {
-                let value = self.expr(value);
-                self.line(format!("return {value};"));
+            Stmt::Break(value) => {
+                let target = self
+                    .loops
+                    .last()
+                    .expect("checked: `break` is inside a loop");
+                let (depth, result) = (target.defer_depth, target.result.clone());
+                if let Some(value) = value {
+                    match result {
+                        Some(result) if value.ty.has_value() => {
+                            let value = self.expr(value);
+                            self.line(format!("{result} = {value};"));
+                        }
+                        _ => self.effect(value),
+                    }
+                }
+                let deferred = self.deferred_after(depth);
+                self.run_deferred(deferred.iter());
+                self.line("break;");
             }
+            Stmt::Continue => {
+                let depth = self
+                    .loops
+                    .last()
+                    .expect("checked: `continue` is inside a loop")
+                    .defer_depth;
+                let deferred = self.deferred_after(depth);
+                self.run_deferred(deferred.iter());
+                self.line("continue;");
+            }
+            Stmt::Defer(body) => self.defers.last_mut().unwrap().push(body.clone()),
+            Stmt::While { cond, body } => {
+                let (cond, cond_lines) = self.expr_aside(cond);
+                if cond_lines.is_empty() {
+                    self.line(format!("while ({}) {{", unwrap_parens(&cond)));
+                    self.indent += 1;
+                } else {
+                    // The condition needs statements: test it at the top of the body.
+                    self.line("for (;;) {");
+                    self.lines.extend(cond_lines);
+                    self.indent += 1;
+                    self.line(format!("if (!{cond}) break;"));
+                }
+                self.loop_body(body, None);
+                self.indent -= 1;
+                self.line("}");
+            }
+            Stmt::For {
+                var,
+                start,
+                end,
+                inclusive,
+                body,
+            } => self.for_range(*var, start, end, *inclusive, body),
+        }
+    }
+
+    fn loop_body(&mut self, body: &Block, result: Option<String>) {
+        self.loops.push(LoopTarget {
+            defer_depth: self.defers.len(),
+            result,
+        });
+        self.block(body, None);
+        self.loops.pop();
+    }
+
+    /// `for i in start..end` and `start..=end`. The counter never goes past
+    /// `end`, so a range ending at the largest `int` does not overflow.
+    fn for_range(
+        &mut self,
+        var: Option<LocalId>,
+        start: &Expr,
+        end: &Expr,
+        inclusive: bool,
+        body: &Block,
+    ) {
+        let [start, end]: [String; 2] = self.ordered(&[start, end]).try_into().unwrap();
+        // The end is computed once, before the first iteration.
+        let end = if end.parse::<i64>().is_ok() {
+            end
+        } else {
+            self.temp(Type::Int, end)
+        };
+        let counter = self.fresh();
+        if inclusive {
+            let more = self.fresh();
+            self.line(format!("int64_t {counter} = {start};"));
+            self.line(format!("bool {more} = {counter} <= {end};"));
+            self.line(format!("while ({more}) {{"));
+            self.indent += 1;
+            if let Some(var) = var {
+                let name = self.names[var].clone();
+                self.line(format!("int64_t {name} = {counter};"));
+            }
+            self.line(format!("{more} = {counter} < {end};"));
+            self.line(format!("{counter} += {more};"));
+        } else {
+            self.line(format!(
+                "for (int64_t {counter} = {start}; {counter} < {end}; {counter}++) {{"
+            ));
+            self.indent += 1;
+            if let Some(var) = var {
+                let name = self.names[var].clone();
+                self.line(format!("int64_t {name} = {counter};"));
+            }
+        }
+        self.loop_body(body, None);
+        self.indent -= 1;
+        self.line("}");
+    }
+
+    /// `if` / `else if` / `else`, writing branch values to `result`.
+    fn if_chain(
+        &mut self,
+        cond: &Expr,
+        then_block: &Block,
+        else_branch: Option<&Expr>,
+        result: Option<&str>,
+    ) {
+        let cond = self.expr(cond);
+        self.line(format!("if ({}) {{", unwrap_parens(&cond)));
+        self.indent += 1;
+        self.block(then_block, result);
+        self.indent -= 1;
+        self.else_part(else_branch, result);
+    }
+
+    fn else_part(&mut self, else_branch: Option<&Expr>, result: Option<&str>) {
+        match else_branch.map(|e| &e.kind) {
+            None => self.line("}"),
+            Some(ExprKind::Block(block)) => {
+                self.line("} else {");
+                self.indent += 1;
+                self.block(block, result);
+                self.indent -= 1;
+                self.line("}");
+            }
+            Some(ExprKind::If {
+                cond,
+                then_block,
+                else_branch,
+            }) => {
+                let (cond, cond_lines) = self.expr_aside(cond);
+                if cond_lines.is_empty() {
+                    self.line(format!("}} else if ({}) {{", unwrap_parens(&cond)));
+                    self.indent += 1;
+                    self.block(then_block, result);
+                    self.indent -= 1;
+                    self.else_part(else_branch.as_deref(), result);
+                } else {
+                    // The condition needs statements first: nest it in the `else`.
+                    self.line("} else {");
+                    self.lines.extend(cond_lines);
+                    self.indent += 1;
+                    self.line(format!("if ({}) {{", unwrap_parens(&cond)));
+                    self.indent += 1;
+                    self.block(then_block, result);
+                    self.indent -= 1;
+                    self.else_part(else_branch.as_deref(), result);
+                    self.indent -= 1;
+                    self.line("}");
+                }
+            }
+            Some(_) => unreachable!("an `else` holds a block or another `if`"),
         }
     }
 
@@ -242,6 +513,9 @@ impl<'p> FnEmitter<'p> {
             ExprKind::Call { .. } => {
                 let call = self.call_text(expr);
                 self.line(format!("{call};"));
+            }
+            ExprKind::If { .. } | ExprKind::Block(_) | ExprKind::Loop(_) => {
+                self.expr(expr);
             }
             _ => {
                 let value = self.expr(expr);
@@ -343,6 +617,33 @@ impl<'p> FnEmitter<'p> {
                 self.temp(expr.ty, call)
             }
             ExprKind::Builtin(builtin) => self.builtin(builtin),
+            ExprKind::If {
+                cond,
+                then_block,
+                else_branch,
+            } => {
+                let result = self.result_temp(expr.ty);
+                self.if_chain(cond, then_block, else_branch.as_deref(), result.as_deref());
+                result.unwrap_or_else(|| "/* void */".into())
+            }
+            ExprKind::Block(block) => {
+                let result = self.result_temp(expr.ty);
+                self.line("{");
+                self.indent += 1;
+                self.block(block, result.as_deref());
+                self.indent -= 1;
+                self.line("}");
+                result.unwrap_or_else(|| "/* void */".into())
+            }
+            ExprKind::Loop(body) => {
+                let result = self.result_temp(expr.ty);
+                self.line("for (;;) {");
+                self.indent += 1;
+                self.loop_body(body, result.clone());
+                self.indent -= 1;
+                self.line("}");
+                result.unwrap_or_else(|| "/* void */".into())
+            }
             ExprKind::Error => unreachable!("the HIR of a program with errors is never emitted"),
         }
     }
@@ -470,6 +771,38 @@ fn show(value: String, ty: Type) -> String {
     }
 }
 
+/// `(a < b)` as `a < b`, for the parentheses `if` and `while` already have.
+fn unwrap_parens(c: &str) -> &str {
+    let Some(inner) = c.strip_prefix('(').and_then(|c| c.strip_suffix(')')) else {
+        return c;
+    };
+    // `(a) + (b)` starts and ends with parentheses that do not match each other.
+    let mut depth = 0i32;
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in inner.chars() {
+        if in_string {
+            match ch {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return c;
+        }
+    }
+    inner
+}
+
 /// A literal or a variable: evaluating it never does anything.
 fn is_simple(c: &str) -> bool {
     c.chars()
@@ -489,7 +822,10 @@ fn has_effects(expr: &Expr) -> bool {
         | ExprKind::Error => false,
         ExprKind::Unary { expr, .. } => has_effects(expr),
         ExprKind::Binary { lhs, rhs, .. } => has_effects(lhs) || has_effects(rhs),
-        ExprKind::Call { .. } => true,
+        // Conservative: they hold statements of their own.
+        ExprKind::Call { .. } | ExprKind::If { .. } | ExprKind::Block(_) | ExprKind::Loop(_) => {
+            true
+        }
         ExprKind::Builtin(builtin) => match builtin {
             Builtin::Print { .. } | Builtin::Input { .. } => true,
             Builtin::ToString(e) | Builtin::ToInt(e) | Builtin::ToFloat(e) => has_effects(e),

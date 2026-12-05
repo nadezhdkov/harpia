@@ -1,0 +1,101 @@
+fn classify(n: int) -> string {
+    if n < 0 {
+        return "negative"
+    } else if n == 0 {
+        return "zero"
+    } else if n < 10 {
+        return "small"
+    }
+    return "large"
+}
+
+fn collatz_steps(start: int) -> int {
+    var n = start
+    var steps = 0
+    while n != 1 {
+        n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 }
+        steps += 1
+    }
+    return steps
+}
+
+fn is_prime(n: int) -> bool {
+    if n < 2 { return false }
+    var d = 2
+    while d * d <= n {
+        if n % d == 0 { return false }
+        d += 1
+    }
+    return true
+}
+
+fn tick(label: string) -> bool {
+    print("tick {label}")
+    return true
+}
+
+fn main() {
+    print(classify(-5), classify(0), classify(7), classify(42))
+    print("collatz 27:", collatz_steps(27))
+
+    var primes = ""
+    for n in 0..30 {
+        if not is_prime(n) { continue }
+        primes = "{primes}{n} "
+    }
+    print(primes)
+
+    // Ranges: empty, inclusive, and at the very end of `int`.
+    for i in 5..5 { print("never") }
+    for i in 3..1 { print("never") }
+    var count = 0
+    for i in 9223372036854775805..=9223372036854775807 {
+        count += 1
+    }
+    print("top of int:", count)
+    for i in 1..=3 { print(i, end: " ") }
+    print()
+
+    // The end of a range is computed once.
+    var limit = 3
+    for i in 0..limit {
+        limit += 1
+    }
+    print("limit", limit)
+
+    // Nested loops: break and continue leave only the inner one.
+    for row in 1..=3 {
+        var line = ""
+        for col in 1..=3 {
+            if col == row { continue }
+            if col > row + 1 { break }
+            line = "{line}({row},{col})"
+        }
+        print(line)
+    }
+
+    // A loop used as a value.
+    var guess = 0
+    let answer = loop {
+        guess += 7
+        if guess % 5 == 0 { break guess }
+    }
+    print("answer", answer)
+
+    // A condition with effects runs every time it is tested.
+    var runs = 0
+    while tick("{runs}") and runs < 2 {
+        runs += 1
+    }
+
+    // `if` as a value, with statements in its branches and else-if.
+    let size = if answer > 100 { "big" } else if answer > 10 { "medium" } else { "small" }
+    let sum = if answer > 0 {
+        let a = 2
+        let b = 3
+        a * b
+    } else {
+        0
+    }
+    print(size, sum)
+}

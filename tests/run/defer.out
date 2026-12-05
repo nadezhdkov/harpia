@@ -1,0 +1,20 @@
+counted: deferred sees 5
+50
+early: leaving early
+early: cleanup
+early: reached the end
+early: cleanup
+  body 0
+  end of iteration 0
+  continue at 1
+  end of iteration 1
+  break at 2
+  end of iteration 2
+loop: deferred before the value is used
+loop value 5
+block: body
+block: first
+block: second
+main: end of body
+main: second to last
+main: last

@@ -11,10 +11,11 @@ fn main() {
 }
 ```
 
-> **Status:** roadmap phase 2. whope compiles small programs to native executables through C:
-> variables, functions, `int` / `float` / `bool` / `string`, operators and `print`. Control flow
-> (`if`, loops) is next. The parser already reads the whole language; the compiler names the
-> roadmap phase that brings each feature it does not support yet.
+> **Status:** roadmap phase 3. whope compiles small programs to native executables through C:
+> variables, functions, `int` / `float` / `bool` / `string`, operators, `print`, and control
+> flow (`if`, `while`, `for`, `loop`, `break`, `continue`, `defer`). Structs, enums and `match`
+> are next. The parser already reads the whole language; the compiler names the roadmap phase
+> that brings each feature it does not support yet.
 
 The language design lives in the *whope — Language Design v0.3* document.
 
@@ -112,6 +113,43 @@ fn main() {
 - `print(values..., sep: " ", end: "\n")` and `input(prompt)`.
 - Arguments and operands run left to right, in the order they are written.
 - Strings built at run time are not freed yet; ARC arrives in phase 5.
+
+### Control flow
+
+```whope
+fn first_square_over(limit: int) -> int {
+    var i = 0
+    loop {
+        if i * i > limit { return i }
+        i += 1
+    }
+}
+
+fn main() {
+    for i in 1..=15 {                     // `..` excludes the end, `..=` includes it
+        if i % 3 == 0 { continue }
+        print(i)
+    }
+    defer print("bye")                     // runs when main ends, however it ends
+    let size = if first_square_over(50) > 5 { "big" } else { "small" }
+    let code = loop {
+        let line = input("> ")
+        if line != "" { break line }      // a `loop` gives the value of its `break`
+    }
+}
+```
+
+- `if` / `else if` / `else` is a statement or, with an `else`, a value: each branch ends with
+  a value of the same type. A branch that leaves (`return`, `break`, `continue`) fits any type.
+- Conditions are `bool`; `if x` with an `int` or `string` is an error, not a truthiness test.
+- `while cond { }`, and `loop { }` that repeats until `break`; `break value` gives a `loop` a value.
+- `for i in a..b` and `for i in a..=b` over `int`, `for _ in` to repeat. The end is computed
+  once; the loop variable cannot change; ranges running backwards are empty.
+- `defer` runs code when its block ends: at the last line and at every `return`, `break` and
+  `continue` that leaves it, last `defer` first. A `return` value is computed before it runs.
+  A `panic` stops the program without running it.
+- A function with a return type must `return` on every path: the checker follows `if`/`else`
+  and `loop`, and knows that a `while` or `for` may run zero times.
 
 ## Statements and line breaks
 
@@ -238,15 +276,21 @@ git diff tests/
 | E0211 | `const` not computable at compile time |
 | E0212 | Missing or invalid `main` |
 | E0213 | Function defined twice, or named like a built-in |
-| E0214 | Use of a call that returns nothing |
+| E0214 | Use of something with no value: a call that returns nothing, a `loop` without `break value` |
 | E0215 | Unknown or repeated named argument |
+| E0216 | `break` or `continue` outside a loop |
+| E0217 | `break` with a value in a `while` or `for` loop |
+| E0218 | Branches of an `if`, or `break`s of a `loop`, with different types |
+| E0219 | `if` without `else` used as a value |
+| E0220 | `return`, `break` or `continue` leaving a `defer` |
+| E0221 | `for` over something that is not a range |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it) |
 
 ## Roadmap
 
 1. **Lexer, parser and AST** ← done
 2. **Minimal compiler: variables, functions, `print`, C output** ← done
-3. Control flow
+3. **Control flow: `if`, `while`, `for`, `loop`, `break`, `continue`, `defer`** ← done
 4. Structs, enums, `match`, interfaces, generics, optionals, errors
 5. Runtime: classes, ARC, strings, lists, maps
 6. Standard library, then tooling, interop, concurrency, attributes

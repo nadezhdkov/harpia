@@ -1,0 +1,54 @@
+fn counted(n: int) -> int {
+    var value = n
+    defer print("counted: deferred sees {value}")
+    value += 1
+    // The return value is computed before deferred code runs.
+    return value * 10
+}
+
+fn early(flag: bool) {
+    defer print("early: cleanup")
+    if flag {
+        print("early: leaving early")
+        return
+    }
+    print("early: reached the end")
+}
+
+fn main() {
+    defer print("main: last")
+    defer {
+        let msg = "main: second to last"
+        print(msg)
+    }
+
+    print(counted(4))
+    early(true)
+    early(false)
+
+    for i in 0..3 {
+        defer print("  end of iteration {i}")
+        if i == 1 {
+            print("  continue at {i}")
+            continue
+        }
+        if i == 2 {
+            print("  break at {i}")
+            break
+        }
+        print("  body {i}")
+    }
+
+    let value = loop {
+        defer print("loop: deferred before the value is used")
+        break 5
+    }
+    print("loop value", value)
+
+    if value > 0 {
+        defer print("block: second")
+        defer print("block: first")
+        print("block: body")
+    }
+    print("main: end of body")
+}

@@ -1,0 +1,7 @@
+fn main() {
+    var n = 1
+    loop {
+        n *= 1000
+        print(n)
+    }
+}
