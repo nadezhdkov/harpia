@@ -1,0 +1,12 @@
+[package]
+name = "whope"
+version = "0.0.1"
+edition = "2024"
+description = "Compiler for the whope programming language"
+license = "MIT"
+
+[[bin]]
+name = "whope"
+path = "src/main.rs"
+
+[dependencies]

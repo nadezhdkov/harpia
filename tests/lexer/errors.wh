@@ -1,0 +1,10 @@
+let s = "unterminated
+let n = 10px
+let c = 'ab'
+let q = "bad \q escape"
+let h = 0x
+let e = "empty {} here"
+let lone = "a } b"
+let weird = 5 $ 3
+let extra = 1 + 2)
+let open = (1 + 2

@@ -1,0 +1,30 @@
+let total = price +
+            tax
+
+let ready = loaded and
+            visible
+
+connect(
+    "localhost",
+    port: 8080
+)
+
+let users = [
+    "ana",
+    "bia"
+]
+
+let file = fs.open(path)?
+let next = 1
+
+run(() => {
+    print("a")
+    print("b")
+})
+
+fn square(x: int) -> int =
+    x * x
+
+/* a block comment
+   spanning lines */
+let after = true

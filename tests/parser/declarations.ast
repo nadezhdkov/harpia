@@ -1,0 +1,20 @@
+Import(std.io)
+
+Import(github.com/ana/json)
+
+Import(./api)
+
+Const(MAX_USERS, Int(100))
+
+Fn main
+  Block
+    Let(name, Str("Hope"))
+    Var(count, Int(0))
+    Let(price: f64, Float(19.99))
+    Const(LIMIT, Int(10))
+    Assign(Name(count), +=, Int(5))
+    Var((x, y), Tuple(Int(10), Int(20)))
+    Assign(Tuple(Name(x), Name(y)), =, Tuple(Name(y), Name(x)))
+    Let((first, second), Name(pair))
+    Let(a, Int(1))
+    Let(b, Int(2))

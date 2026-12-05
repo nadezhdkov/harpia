@@ -1,0 +1,17 @@
+fn two_sum(nums: []int, target: int) -> ?(int, int) {
+    var seen: map[int, int] = {}
+    for i, n in nums.enumerate() {
+        if let j = seen.get(target - n) {
+            return (j, i)
+        }
+        seen[n] = i
+    }
+    return none
+}
+
+fn main() {
+    let nums = [2, 7, 11, 15]
+    if let (a, b) = two_sum(nums, 18) {
+        print("Indices: {a}, {b}")
+    }
+}

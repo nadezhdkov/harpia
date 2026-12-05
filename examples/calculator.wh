@@ -1,0 +1,14 @@
+fn calculate(a: float, b: float, op: string) -> !float {
+    return match op {
+        "+" => a + b
+        "-" => a - b
+        "*" => a * b
+        "/" => if b == 0 { error("Division by zero") } else { a / b }
+        _   => error("Invalid operator")
+    }
+}
+
+fn main() -> !void {
+    let result = calculate(10, 20, "+")?
+    print("Result: {result}")
+}

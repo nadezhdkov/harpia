@@ -1,0 +1,52 @@
+Fn add
+  Params(a: int, b: int)
+  Returns(int)
+  Block
+    Return(Binary(+, Name(a), Name(b)))
+
+Fn square(Params(x: int), Returns(int), Body(Binary(*, Name(x), Name(x))))
+
+Fn greet
+  Params(name: string = Str("World"))
+  Block
+    Call(Name(print), Str("Hello, ", Name(name), "!"))
+
+Fn connect
+  Params(host: string, port: int = Int(8080), secure: bool = false)
+  Block
+
+Fn run
+  Params(action: fn() -> void)
+  Block
+    Call(Name(action))
+
+Fn max
+  Generics(T: Comparable)
+  Params(a: T, b: T)
+  Returns(T)
+  Block
+    Return
+      If
+        Binary(>, Name(a), Name(b))
+        Block
+          Name(a)
+        Else
+          Block
+            Name(b)
+
+Fn main
+  Block
+    Call(Name(connect), Str("localhost"), Named(secure, true))
+    Let(double, Lambda((x: int), Binary(*, Name(x), Int(2))))
+    Let
+      result
+      Call(Field(List(Int(1), Int(2), Int(3)), map), Lambda((x), Binary(*, Name(x), Int(2))))
+    Call(Name(run), Lambda((), Call(Name(print), Str("Hello"))))
+    Call
+      Name(run)
+      Lambda
+        ()
+        Block
+          Call(Name(print), Str("a"))
+          Call(Name(print), Str("b"))
+    Let(pair, Call(Name(Pair), Named(first, Str("Hope")), Named(second, Int(22))))

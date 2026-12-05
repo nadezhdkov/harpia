@@ -1,0 +1,51 @@
+1:1     LET
+1:5     IDENT(greeting)
+1:14    ASSIGN
+1:16    STRING("Hello, " {IDENT(name)} "!")
+1:32    NEWLINE
+2:1     LET
+2:5     IDENT(math)
+2:10    ASSIGN
+2:12    STRING({IDENT(a)} " + " {IDENT(b)} " = " {IDENT(a) PLUS IDENT(b)})
+2:33    NEWLINE
+3:1     LET
+3:5     IDENT(call)
+3:10    ASSIGN
+3:12    STRING("upper: " {IDENT(name) DOT IDENT(upper) LPAREN RPAREN})
+3:35    NEWLINE
+4:1     LET
+4:5     IDENT(nested)
+4:12    ASSIGN
+4:14    STRING({IDENT(user) QUESTION_DOT IDENT(name) QUESTION_QUESTION STRING("guest")})
+4:39    NEWLINE
+5:1     LET
+5:5     IDENT(braces)
+5:12    ASSIGN
+5:14    STRING("literal {braces}")
+5:34    NEWLINE
+6:1     LET
+6:5     IDENT(escapes)
+6:13    ASSIGN
+6:15    STRING("tab\tquote\"newline\n")
+6:38    NEWLINE
+7:1     LET
+7:5     IDENT(unicode)
+7:13    ASSIGN
+7:15    STRING("heart ❤")
+7:31    NEWLINE
+8:1     LET
+8:5     IDENT(letter)
+8:12    ASSIGN
+8:14    CHAR('a')
+8:17    NEWLINE
+9:1     LET
+9:5     IDENT(newline)
+9:13    ASSIGN
+9:15    CHAR('\n')
+9:19    NEWLINE
+10:1    LET
+10:5    IDENT(text)
+10:10   ASSIGN
+10:12   STRING("ação ✓")
+10:20   NEWLINE
+11:1    EOF

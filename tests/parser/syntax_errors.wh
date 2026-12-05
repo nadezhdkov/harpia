@@ -1,0 +1,27 @@
+let top = 1
+
+fn missing_type(x) {
+    print(x)
+}
+
+fn main() {
+    let = 5
+    let a = 1 let b = 2
+    if a = 1 {
+        print("one")
+    }
+    a < b < c
+    5 = a
+    connect(port: 80, "localhost")
+    let c = (1 + )
+    print("still parsed")
+}
+
+struct Point {
+    x: int
+    y
+}
+
+fn after_errors() {
+    print("recovered")
+}

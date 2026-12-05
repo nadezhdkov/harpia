@@ -1,0 +1,125 @@
+1:1     LET
+1:5     IDENT(s)
+1:7     ASSIGN
+1:9     STRING("unterminated")
+1:22    NEWLINE
+2:1     LET
+2:5     IDENT(n)
+2:7     ASSIGN
+2:9     INT(10)
+2:13    NEWLINE
+3:1     LET
+3:5     IDENT(c)
+3:7     ASSIGN
+3:9     CHAR('�')
+3:13    NEWLINE
+4:1     LET
+4:5     IDENT(q)
+4:7     ASSIGN
+4:9     STRING("bad � escape")
+4:24    NEWLINE
+5:1     LET
+5:5     IDENT(h)
+5:7     ASSIGN
+5:9     INT(0x)
+5:11    NEWLINE
+6:1     LET
+6:5     IDENT(e)
+6:7     ASSIGN
+6:9     STRING("empty " {} " here")
+6:24    NEWLINE
+7:1     LET
+7:5     IDENT(lone)
+7:10    ASSIGN
+7:12    STRING("a } b")
+7:19    NEWLINE
+8:1     LET
+8:5     IDENT(weird)
+8:11    ASSIGN
+8:13    INT(5)
+8:17    INT(3)
+8:18    NEWLINE
+9:1     LET
+9:5     IDENT(extra)
+9:11    ASSIGN
+9:13    INT(1)
+9:15    PLUS
+9:17    INT(2)
+9:18    RPAREN
+9:19    NEWLINE
+10:1    LET
+10:5    IDENT(open)
+10:10   ASSIGN
+10:12   LPAREN
+10:13   INT(1)
+10:15   PLUS
+10:17   INT(2)
+11:1    EOF
+
+error[E0101]: unterminated string
+ --> tests/lexer/errors.wh:1:9
+  |
+1 | let s = "unterminated
+  |         ^^^^^^^^^^^^^
+  = help: close it with `"` on the same line
+
+error[E0103]: invalid suffix `px` on a number
+ --> tests/lexer/errors.wh:2:11
+  |
+2 | let n = 10px
+  |           ^^
+  = help: durations use ns, us, ms, s, min or h; otherwise separate the number from the name
+
+error[E0108]: a character literal holds exactly one character
+ --> tests/lexer/errors.wh:3:9
+  |
+3 | let c = 'ab'
+  |         ^^^^
+  = help: use double quotes for strings
+
+error[E0104]: unknown escape `\q`
+ --> tests/lexer/errors.wh:4:14
+  |
+4 | let q = "bad \q escape"
+  |              ^^
+  = help: valid escapes are \n \t \r \0 \\ \" \' \{ \} and \u{...}
+
+error[E0103]: expected digits after `0x`
+ --> tests/lexer/errors.wh:5:9
+  |
+5 | let h = 0x
+  |         ^^
+
+error[E0109]: empty interpolation
+ --> tests/lexer/errors.wh:6:16
+  |
+6 | let e = "empty {} here"
+  |                ^^
+  = help: put an expression inside, or write `{{` for a literal brace
+
+error[E0105]: unmatched `}` in a string
+ --> tests/lexer/errors.wh:7:15
+  |
+7 | let lone = "a } b"
+  |               ^
+  = help: write `}}` for a literal brace
+
+error[E0102]: unexpected character `$`
+ --> tests/lexer/errors.wh:8:15
+  |
+8 | let weird = 5 $ 3
+  |               ^
+
+error[E0107]: unmatched `)`
+ --> tests/lexer/errors.wh:9:18
+  |
+9 | let extra = 1 + 2)
+  |                  ^
+  = help: there is no `(` open here
+
+error[E0107]: unclosed `(`
+  --> tests/lexer/errors.wh:10:12
+   |
+10 | let open = (1 + 2
+   |            ^
+   = help: add the matching `)`

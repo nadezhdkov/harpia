@@ -1,0 +1,55 @@
+fn find_user(id: int) -> ?User {
+    return none
+}
+
+fn read_config(path: string) -> !string {
+    let file = fs.open(path)?
+    defer file.close()
+    return file.read_all()
+}
+
+fn main() -> !void {
+    if let user = find_user(10) {
+        print(user.name)
+    }
+
+    let user = find_user(10) else {
+        return
+    }
+
+    let name = find_user(10)?.name ?? "Unknown"
+
+    match login(email, password) {
+        Ok(user)             => print("Welcome, {user.name}")
+        Err(InvalidPassword) => print("Wrong password")
+        Err(UserNotFound)    => print("User not found")
+    }
+
+    scope {
+        spawn { print("Task A") }
+        let users = spawn fetch_users()
+        print(await users?)
+    }
+
+    let messages = chan[string](10)
+    let profile = json.decode[Profile](text)?
+
+    unsafe {
+        let ptr = memory.alloc(128)
+        memory.free(ptr)
+    }
+}
+
+@derive(Debug, Eq, Serialize, Deserialize)
+struct Profile {
+    id: int
+    @rename("fullName")
+    name: string
+    @skip
+    password: string = ""
+}
+
+@export("c")
+pub fn add(a: i32, b: i32) -> i32 = a + b
+
+extern "c" fn strlen(s: *c_char) -> usize

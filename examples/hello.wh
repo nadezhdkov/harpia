@@ -1,0 +1,4 @@
+fn main() {
+    let name = input("What's your name? ")
+    print("Hello, {name}!")
+}

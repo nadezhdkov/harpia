@@ -1,0 +1,33 @@
+enum Shape {
+    Circle(radius: f64)
+    Rect(w: f64, h: f64)
+}
+
+struct Vector2 {
+    x: float
+    y: float
+
+    fn length() -> float = math.sqrt(self.x ** 2 + self.y ** 2)
+
+    mut fn move(dx: float, dy: float) {
+        self.x += dx
+        self.y += dy
+    }
+}
+
+fn area(shape: Shape) -> f64 = match shape {
+    Circle(r)  => 3.14159 * r * r
+    Rect(w, h) => w * h
+}
+
+fn main() {
+    var pos = Vector2(x: 10, y: 20)
+    pos.move(5, 10)
+    print("length: {pos.length()}")
+
+    let shapes = [Circle(radius: 2), Rect(w: 3, h: 4)]
+    let total = shapes
+        .map(s => area(s))
+        .sum()
+    print("total area: {total}")
+}

@@ -1,0 +1,68 @@
+struct Vector2 {
+    x: float
+    y: float
+
+    fn length() -> float = math.sqrt(self.x ** 2 + self.y ** 2)
+
+    mut fn move(dx: float, dy: float) {
+        self.x += dx
+        self.y += dy
+    }
+}
+
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+class User {
+    name: string
+    age: int = 0
+
+    init(name: string, age: int) {
+        self.name = name
+        self.age = age
+    }
+
+    deinit {
+        print("bye, {self.name}")
+    }
+
+    fn greet() -> string = "Hello, {self.name}!"
+    mut fn birthday() { self.age += 1 }
+}
+
+class Node {
+    next: ?Node
+    weak parent: ?Node
+}
+
+interface Drawable {
+    fn draw()
+}
+
+class Player implements Drawable {
+    fn draw() { print("Drawing player") }
+}
+
+pub class BankAccount {
+    total: float = 0
+
+    pub fn balance() -> float = self.total
+    pub mut fn deposit(amount: float) { self.total += amount }
+}
+
+enum Shape {
+    Circle(radius: f64)
+    Rect(w: f64, h: f64)
+}
+
+enum LoginError {
+    InvalidPassword
+    UserNotFound
+    AccountDisabled
+}
+
+struct Dog { name: string; fn speak() -> string = "Woof!" }
+
+fn types(a: ?User, b: !string, c: []int, d: [3]u8, e: map[string, int], f: (int, int), g: Result[User, LoginError], h: *c_char) {}

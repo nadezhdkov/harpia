@@ -1,0 +1,19 @@
+// declarations
+let name = "Hope"
+var count = 0
+let price: f64 = 19.99
+const MAX_USERS = 1_000
+
+count += 5
+x, y = y, x
+
+let hex = 0xFF
+let bits = 0b1010
+let big = 1.5e10
+let timeout = 250ms
+let range = 0..10
+let closed = 1..=5
+let power = 2 ** 8
+let ok = a >= 1 and not b or c != d
+let label = user?.name ?? "Unknown"
+let first = pair.0

@@ -1,0 +1,31 @@
+fn add(a: int, b: int) -> int {
+    return a + b
+}
+
+fn square(x: int) -> int = x * x
+
+fn greet(name: string = "World") {
+    print("Hello, {name}!")
+}
+
+fn connect(host: string, port: int = 8080, secure: bool = false) {}
+
+fn run(action: fn() -> void) {
+    action()
+}
+
+fn max[T: Comparable](a: T, b: T) -> T {
+    return if a > b { a } else { b }
+}
+
+fn main() {
+    connect("localhost", secure: true)
+    let double = (x: int) => x * 2
+    let result = [1, 2, 3].map(x => x * 2)
+    run(() => print("Hello"))
+    run(() => {
+        print("a")
+        print("b")
+    })
+    let pair = Pair(first: "Hope", second: 22)
+}

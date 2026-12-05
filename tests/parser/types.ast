@@ -1,0 +1,73 @@
+Struct Vector2
+  Field(x: float)
+  Field(y: float)
+  Fn length
+    Returns(float)
+    Body
+      Call
+        Field(Name(math), sqrt)
+        Binary(+, Binary(**, Field(self, x), Int(2)), Binary(**, Field(self, y), Int(2)))
+  mut Fn move
+    Params(dx: float, dy: float)
+    Block
+      Assign(Field(self, x), +=, Name(dx))
+      Assign(Field(self, y), +=, Name(dy))
+
+Struct Pair
+  Generics(A, B)
+  Field(first: A)
+  Field(second: B)
+
+Class User
+  Field(name: string)
+  Field(age: int = Int(0))
+  Init
+    Params(name: string, age: int)
+    Block
+      Assign(Field(self, name), =, Name(name))
+      Assign(Field(self, age), =, Name(age))
+  Deinit
+    Block
+      Call(Name(print), Str("bye, ", Field(self, name)))
+  Fn greet(Returns(string), Body(Str("Hello, ", Field(self, name), "!")))
+  mut Fn birthday
+    Block
+      Assign(Field(self, age), +=, Int(1))
+
+Class Node
+  Field(next: ?Node)
+  Field(weak parent: ?Node)
+
+Interface Drawable
+  Fn draw
+
+Class Player
+  Implements(Drawable)
+  Fn draw
+    Block
+      Call(Name(print), Str("Drawing player"))
+
+pub Class BankAccount
+  Field(total: float = Int(0))
+  pub Fn balance(Returns(float), Body(Field(self, total)))
+  pub mut Fn deposit
+    Params(amount: float)
+    Block
+      Assign(Field(self, total), +=, Name(amount))
+
+Enum Shape
+  Variant(Circle(radius: f64))
+  Variant(Rect(w: f64, h: f64))
+
+Enum LoginError
+  Variant(InvalidPassword)
+  Variant(UserNotFound)
+  Variant(AccountDisabled)
+
+Struct Dog
+  Field(name: string)
+  Fn speak(Returns(string), Body(Str("Woof!")))
+
+Fn types
+  Params(a: ?User, b: !string, c: []int, d: [3]u8, e: map[string, int], f: (int, int), g: Result[User, LoginError], h: *c_char)
+  Block

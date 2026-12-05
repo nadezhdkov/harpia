@@ -1,0 +1,17 @@
+import std.io
+import github.com/ana/json
+import ./api
+
+const MAX_USERS = 100
+
+fn main() {
+    let name = "Hope"
+    var count = 0
+    let price: f64 = 19.99
+    const LIMIT = 10
+    count += 5
+    var x, y = 10, 20
+    x, y = y, x
+    let first, second = pair
+    let a = 1; let b = 2
+}

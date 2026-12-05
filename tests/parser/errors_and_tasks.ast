@@ -1,0 +1,60 @@
+Fn find_user
+  Params(id: int)
+  Returns(?User)
+  Block
+    Return(none)
+
+Fn read_config
+  Params(path: string)
+  Returns(!string)
+  Block
+    Let(file, Try(Call(Field(Name(fs), open), Name(path))))
+    Defer(Call(Field(Name(file), close)))
+    Return(Call(Field(Name(file), read_all)))
+
+Fn main
+  Returns(!void)
+  Block
+    If
+      Let(user, Call(Name(find_user), Int(10)))
+      Block
+        Call(Name(print), Field(Name(user), name))
+    Let
+      user
+      Call(Name(find_user), Int(10))
+      Else
+        Block
+          Return
+    Let(name, Binary(??, OptField(Call(Name(find_user), Int(10)), name), Str("Unknown")))
+    Match
+      Call(Name(login), Name(email), Name(password))
+      Arm(Ok(user), Call(Name(print), Str("Welcome, ", Field(Name(user), name))))
+      Arm(Err(InvalidPassword), Call(Name(print), Str("Wrong password")))
+      Arm(Err(UserNotFound), Call(Name(print), Str("User not found")))
+    Scope
+      Block
+        Spawn
+          Block
+            Call(Name(print), Str("Task A"))
+        Let(users, Spawn(Call(Name(fetch_users))))
+        Call(Name(print), Try(Await(Name(users))))
+    Let(messages, Call(Index(Name(chan), Name(string)), Int(10)))
+    Let(profile, Try(Call(Index(Field(Name(json), decode), Name(Profile)), Name(text))))
+    Unsafe
+      Block
+        Let(ptr, Call(Field(Name(memory), alloc), Int(128)))
+        Call(Field(Name(memory), free), Name(ptr))
+
+Struct Profile
+  @derive(Name(Debug), Name(Eq), Name(Serialize), Name(Deserialize))
+  Field(id: int)
+  Field(@rename(Str("fullName")), name: string)
+  Field(@skip, password: string = Str(""))
+
+pub Fn add
+  @export(Str("c"))
+  Params(a: i32, b: i32)
+  Returns(i32)
+  Body(Binary(+, Name(a), Name(b)))
+
+extern "c" Fn strlen(Params(s: *c_char), Returns(usize))

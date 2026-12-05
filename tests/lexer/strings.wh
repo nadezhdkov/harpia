@@ -1,0 +1,10 @@
+let greeting = "Hello, {name}!"
+let math = "{a} + {b} = {a + b}"
+let call = "upper: {name.upper()}"
+let nested = "{user?.name ?? "guest"}"
+let braces = "literal {{braces}}"
+let escapes = "tab\tquote\"newline\n"
+let unicode = "heart \u{2764}"
+let letter = 'a'
+let newline = '\n'
+let text = "ação ✓"

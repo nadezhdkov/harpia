@@ -1,0 +1,77 @@
+Fn main
+  Block
+    If
+      Binary(>=, Name(age), Int(18))
+      Block
+        Call(Name(print), Str("Adult"))
+      Else
+        If
+          Binary(>=, Name(age), Int(13))
+          Block
+            Call(Name(print), Str("Teenager"))
+          Else
+            Block
+              Call(Name(print), Str("Child"))
+    Let
+      status
+      If
+        Binary(>=, Name(age), Int(18))
+        Block
+          Str("Adult")
+        Else
+          Block
+            Str("Minor")
+    Let(grade, Match(Name(score), Arm(90..=100, Str("A")), Arm(80..90, Str("B")), Arm(_, Str("F"))))
+    Match
+      Name(code)
+      Arm(200 | 201 | 204, Call(Name(print), Str("Success")))
+      Arm(-1, Call(Name(print), Str("Unknown")))
+      Arm(n, If(Binary(>=, Name(n), Int(500))), Call(Name(print), Str("Server error")))
+      Arm(_, Call(Name(print), Str("Other")))
+    For
+      n
+      Name(nums)
+      Block
+        Call(Name(print), Name(n))
+    For
+      i
+      Binary(.., Int(0), Int(10))
+      Block
+        Continue
+    For
+      (i, value)
+      Call(Field(Name(nums), enumerate))
+      Block
+        Call(Name(print), Str(Name(i), ": ", Name(value)))
+    While
+      Binary(<, Name(count), Int(10))
+      Block
+        Assign(Name(count), +=, Int(1))
+    Let
+      password
+      Loop
+        Block
+          Let(value, Call(Name(input), Str("Password: ")))
+          If
+            Binary(>=, Call(Field(Name(value), len)), Int(8))
+            Block
+              Break(Name(value))
+          Call(Name(print), Str("Too short"))
+    Let
+      ok
+      Binary
+        or
+        Binary(and, Binary(>=, Name(a), Int(1)), Unary(not, Name(b)))
+        Binary(in, Str("Hope"), Name(users))
+    Let(gone, Binary(not in, Name(name), Name(users)))
+    Let(circle, Binary(is, Name(shape), Name(Circle)))
+    Let(bits, Binary(|, Binary(&, Name(flags), Int(0xFF)), Binary(<<, Name(mask), Int(2))))
+    Let
+      total
+      Call(Field(Call(Field(Name(items), filter), Lambda((x), Binary(>, Name(x), Int(0)))), sum))
+    Let(slice, Slice(Name(nums), Int(1), Int(3)))
+    Let(head, Slice(Name(nums), _, Int(2)))
+    Let(tail, Slice(Name(nums), Int(2), _))
+    Let(ages, Map(Entry(Str("Ana"), Int(20)), Entry(Str("John"), Int(25))))
+    Let(empty, Map)
+    Let(config, Map(Entry(Str("host"), Str("localhost")), Entry(Str("port"), Int(8080))))

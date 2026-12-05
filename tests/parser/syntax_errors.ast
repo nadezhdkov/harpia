@@ -1,0 +1,82 @@
+Fn main
+  Block
+    Let(a, Int(1))
+    Binary(<, Binary(<, Name(a), Name(b)), Name(c))
+    Call(Name(connect), Named(port, Int(80)), Str("localhost"))
+    Call(Name(print), Str("still parsed"))
+
+Struct Point
+  Field(x: int)
+
+Fn after_errors
+  Block
+    Call(Name(print), Str("recovered"))
+
+error[E0114]: variables cannot be declared at the top level
+ --> tests/parser/syntax_errors.wh:1:1
+  |
+1 | let top = 1
+  | ^^^
+  = help: use `const` for a value known at compile time, or declare it inside a function
+
+error[E0110]: expected `:`, found `)`
+ --> tests/parser/syntax_errors.wh:3:18
+  |
+3 | fn missing_type(x) {
+  |                  ^
+  = help: parameters need a type: `name: Type`
+
+error[E0113]: expected a pattern, found `=`
+ --> tests/parser/syntax_errors.wh:8:9
+  |
+8 |     let = 5
+  |         ^
+  = help: patterns are names, literals, ranges like `1..=9`, tuples or variants like `Circle(r)`
+
+error[E0115]: expected end of statement, found `let`
+ --> tests/parser/syntax_errors.wh:9:15
+  |
+9 |     let a = 1 let b = 2
+  |               ^^^
+  = help: put each statement on its own line, or separate them with `;`
+
+error[E0110]: expected `{`, found `=`
+  --> tests/parser/syntax_errors.wh:10:10
+   |
+10 |     if a = 1 {
+   |          ^
+   = help: to compare values use `==`
+
+error[E0117]: comparisons cannot be chained
+  --> tests/parser/syntax_errors.wh:13:11
+   |
+13 |     a < b < c
+   |           ^
+   = help: join them with `and`: `a < b and b < c`
+
+error[E0116]: cannot assign to this expression
+  --> tests/parser/syntax_errors.wh:14:5
+   |
+14 |     5 = a
+   |     ^
+   = help: only variables, fields and list or map elements can be assigned
+
+error[E0118]: positional argument after a named argument
+  --> tests/parser/syntax_errors.wh:15:23
+   |
+15 |     connect(port: 80, "localhost")
+   |                       ^^^^^^^^^^^
+   = help: put positional arguments first: `connect("localhost", secure: true)`
+
+error[E0111]: expected an expression, found `)`
+  --> tests/parser/syntax_errors.wh:16:18
+   |
+16 |     let c = (1 + )
+   |                  ^
+
+error[E0110]: expected `:`, found end of line
+  --> tests/parser/syntax_errors.wh:22:6
+   |
+22 |     y
+   |      ^
+   = help: fields need a type: `name: Type`
