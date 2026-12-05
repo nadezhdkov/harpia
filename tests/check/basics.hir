@@ -1,0 +1,13 @@
+Fn add(a: int, b: int) -> int
+  Return(+:int(a, b))
+
+Fn describe(name: string, age: int) -> string
+  Return(interpolate(name, " is ", age))
+
+Fn main()
+  Var total: int(call add:int(1, 2))
+  Assign total(*:int(total, 1024))
+  Let ratio: float(/:float(float(total), 3.0))
+  Let ok: bool(and:bool(>:bool(total, 100), not:bool(<:bool(ratio, 1.0))))
+  print(call describe:string("Ana", 41), ratio, ok, sep(", "), end("\n"))
+  print("Hi!", sep(" "), end(""))

@@ -1,0 +1,17 @@
+const NAME = "whope"
+
+fn shout(text: string) -> string = text + "!"
+
+fn main() {
+    let version = 2
+    print("Hello, {NAME} {version}.0")
+    print(shout("hey") + " " + shout("you"))
+    print("tab\there", "quote\"s", "brace {{x}}", "unicode: \u{e9}t\u{e9} 🦀")
+    print("a" < "b", "abc" == "abc", "abc" != "abd", "Z" < "a", "" < "a")
+    print(string(42) + string(1.5) + string(false))
+    print("{1 + 2} = three, {0.5 * 2.0}, {true}")
+    print("a", "b", "c", sep: "-", end: ".\n")
+    print()
+    print("trailing", end: "")
+    print(" same line")
+}

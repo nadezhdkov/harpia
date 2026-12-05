@@ -1,12 +1,18 @@
 //! The whope compiler.
 //!
-//! Roadmap phase 1: lexer and parser.
+//! Roadmap phase 2: a minimal compiler, from source text to C to a binary.
 
 pub mod ast;
 pub mod ast_print;
+pub mod cgen;
 pub mod diagnostic;
+pub mod driver;
+pub mod hir;
+pub mod hir_print;
 pub mod inspect;
 pub mod lexer;
 pub mod parser;
+pub mod sema;
 pub mod span;
 pub mod token;
+mod tree;

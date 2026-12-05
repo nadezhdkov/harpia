@@ -1,0 +1,44 @@
+fn square(n: int) -> int = n * n
+
+fn hypot2(a: int, b: int) -> int {
+    let total = square(a) + square(b)
+    return total
+}
+
+fn greet(name: string, greeting: string = "Hello", mark: string = "!") {
+    print("{greeting}, {name}{mark}")
+}
+
+fn trace(label: string, value: int) -> int {
+    print("eval {label}")
+    return value
+}
+
+fn pair(a: int, b: int) -> int = a * 10 + b
+
+fn early(n: int) {
+    print("before")
+    return
+}
+
+fn main() {
+    print(hypot2(3, 4))
+    greet("Ana")
+    greet("Bo", greeting: "Hi")
+    greet(mark: "?", name: "Cy")
+    // Arguments run in the order they are written.
+    print(pair(b: trace("b", 1), a: trace("a", 2)))
+    print(trace("left", 1) + trace("right", 2))
+    early(1)
+    var count = 0
+    count += 5
+    count -= 1
+    count *= 3
+    count /= 2
+    count %= 4
+    print(count)
+    let ok = false and trace("never", 1) > 0
+    let ok2 = true or trace("never", 1) > 0
+    let ok3 = true and trace("needed", 1) > 0
+    print(ok, ok2, ok3)
+}

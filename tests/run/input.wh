@@ -1,0 +1,7 @@
+fn main() {
+    let name = input("What's your name? ")
+    let city = input()
+    print("Hello, {name} from {city}!")
+    let missing = input("more? ")
+    print("[{missing}]")
+}

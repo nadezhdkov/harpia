@@ -1,0 +1,4 @@
+before
+--- stderr
+panic: integer overflow in `+`
+--- exit code 101

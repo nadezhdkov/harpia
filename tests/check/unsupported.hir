@@ -1,0 +1,55 @@
+error[E0299]: imports are not supported yet
+ --> tests/check/unsupported.wh:1:1
+  |
+1 | import std.fs
+  | ^^^^^^^^^^^^^
+  = help: this arrives in roadmap phase 6 (standard library)
+
+error[E0299]: structs are not supported yet
+ --> tests/check/unsupported.wh:3:8
+  |
+3 | struct Point {
+  |        ^^^^^
+  = help: this arrives in roadmap phase 4 (structs, enums, optionals and errors)
+
+error[E0299]: attributes are not supported yet
+ --> tests/check/unsupported.wh:7:1
+  |
+7 | @inline
+  | ^^^^^^^
+  = help: this arrives in roadmap phase 10 (attributes)
+
+error[E0299]: optional types are not supported yet
+ --> tests/check/unsupported.wh:8:24
+  |
+8 | fn pick(flag: bool) -> ?int = none
+  |                        ^^^^
+  = help: this arrives in roadmap phase 4 (structs, enums, optionals and errors)
+
+error[E0299]: optionals are not supported yet
+ --> tests/check/unsupported.wh:8:31
+  |
+8 | fn pick(flag: bool) -> ?int = none
+  |                               ^^^^
+  = help: this arrives in roadmap phase 4 (structs, enums, optionals and errors)
+
+error[E0299]: lists are not supported yet
+  --> tests/check/unsupported.wh:11:17
+   |
+11 |     let items = [1, 2, 3]
+   |                 ^^^^^^^^^
+   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
+
+error[E0299]: `if` is not supported yet
+  --> tests/check/unsupported.wh:12:5
+   |
+12 |     if items.len() > 0 {
+   |     ^^^^^^^^^^^^^^^^^^^^
+   = help: this arrives in roadmap phase 3 (control flow)
+
+error[E0299]: `for` loops are not supported yet
+  --> tests/check/unsupported.wh:15:5
+   |
+15 |     for i in 0..3 {
+   |     ^^^^^^^^^^^^^^^
+   = help: this arrives in roadmap phase 3 (control flow)
