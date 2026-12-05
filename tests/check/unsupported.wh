@@ -1,0 +1,19 @@
+import std.fs
+
+struct Point {
+    x: int
+}
+
+@inline
+fn pick(flag: bool) -> ?int = none
+
+fn main() {
+    let items = [1, 2, 3]
+    if items.len() > 0 {
+        print("some")
+    }
+    for i in 0..3 {
+        print(i)
+    }
+    let p = Point(x: 1)
+}

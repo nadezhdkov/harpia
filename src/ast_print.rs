@@ -4,8 +4,7 @@
 //! holding a block, or too long for one line, prints as an indented tree.
 
 use crate::ast::*;
-
-const WIDTH: usize = 100;
+use crate::tree::Node;
 
 pub fn print_program(program: &Program) -> String {
     let mut out = String::new();
@@ -16,59 +15,6 @@ pub fn print_program(program: &Program) -> String {
         item_node(item).render(0, &mut out);
     }
     out
-}
-
-struct Node {
-    label: String,
-    children: Vec<Node>,
-    /// Blocks always print over several lines, and so do their parents.
-    is_block: bool,
-}
-
-impl Node {
-    fn leaf(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            children: Vec::new(),
-            is_block: false,
-        }
-    }
-
-    fn new(label: impl Into<String>, children: Vec<Node>) -> Self {
-        Self {
-            label: label.into(),
-            children,
-            is_block: false,
-        }
-    }
-
-    fn inline(&self) -> Option<String> {
-        if self.is_block {
-            return None;
-        }
-        if self.children.is_empty() {
-            return Some(self.label.clone());
-        }
-        let parts: Option<Vec<String>> = self.children.iter().map(Node::inline).collect();
-        Some(format!("{}({})", self.label, parts?.join(", ")))
-    }
-
-    fn render(&self, indent: usize, out: &mut String) {
-        if let Some(text) = self.inline()
-            && indent + text.len() <= WIDTH
-        {
-            out.push_str(&" ".repeat(indent));
-            out.push_str(&text);
-            out.push('\n');
-            return;
-        }
-        out.push_str(&" ".repeat(indent));
-        out.push_str(&self.label);
-        out.push('\n');
-        for child in &self.children {
-            child.render(indent + 2, out);
-        }
-    }
 }
 
 /// An expression as one line of text, for parameter defaults and the like.

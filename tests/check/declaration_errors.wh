@@ -1,0 +1,13 @@
+const BAD = input("x")
+const ZERO = 1 / 0
+
+fn print(x: int) {}
+
+fn twice(n: int) -> int = n * 2
+fn twice(n: num) -> int = n * 2
+
+fn main(args: string) {
+    let big = 9223372036854775808
+    let small = -9223372036854775808
+    return 1
+}

@@ -1,0 +1,23 @@
+fn half(n: int) -> int {
+    let h = n / 2
+}
+
+fn say(text: string) {
+    print(text)
+}
+
+fn main() {
+    let count = 1
+    count += 1
+    let total = 1 + 2.5
+    let label: string = 5
+    let nothing = say("hi")
+    let flag = 3 and true
+    print(totl)
+    half(1, 2)
+    half(m: 3)
+    say = 1
+    let count = 2
+    let mood = -"sad"
+    print(int("12"))
+}

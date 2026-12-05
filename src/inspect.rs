@@ -4,6 +4,8 @@ use std::fmt::Write;
 
 use crate::ast_print;
 use crate::diagnostic::Diagnostic;
+use crate::driver;
+use crate::hir_print;
 use crate::lexer;
 use crate::parser;
 use crate::span::SourceFile;
@@ -13,6 +15,8 @@ use crate::token::Token;
 pub enum Stage {
     Tokens,
     Ast,
+    Hir,
+    C,
 }
 
 impl Stage {
@@ -20,6 +24,8 @@ impl Stage {
         match flag {
             "--tokens" => Some(Stage::Tokens),
             "--ast" => Some(Stage::Ast),
+            "--hir" => Some(Stage::Hir),
+            "--emit-c" => Some(Stage::C),
             _ => None,
         }
     }
@@ -46,6 +52,26 @@ pub fn inspect(file: &SourceFile, stage: Stage) -> Inspection {
                 diagnostics: result.diagnostics,
             }
         }
+        Stage::Hir => match driver::check(file) {
+            Ok(program) => Inspection {
+                output: hir_print::print_program(&program),
+                diagnostics: vec![],
+            },
+            Err(diagnostics) => Inspection {
+                output: String::new(),
+                diagnostics,
+            },
+        },
+        Stage::C => match driver::compile_to_c(file) {
+            Ok(output) => Inspection {
+                output,
+                diagnostics: vec![],
+            },
+            Err(diagnostics) => Inspection {
+                output: String::new(),
+                diagnostics,
+            },
+        },
     }
 }
 
@@ -63,8 +89,10 @@ pub fn token_lines(file: &SourceFile, tokens: &[Token]) -> String {
 pub fn report(file: &SourceFile, stage: Stage) -> String {
     let inspection = inspect(file, stage);
     let mut out = inspection.output;
-    for diagnostic in &inspection.diagnostics {
-        out.push('\n');
+    for (i, diagnostic) in inspection.diagnostics.iter().enumerate() {
+        if i > 0 || !out.is_empty() {
+            out.push('\n');
+        }
         out.push_str(&diagnostic.render(file));
     }
     out

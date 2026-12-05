@@ -1,0 +1,17 @@
+const MAX = 2 ** 10
+const GREETING = "Hi" + "!"
+
+fn add(a: int, b: int) -> int = a + b
+
+fn describe(name: string, age: int = 30) -> string {
+    return "{name} is {age}"
+}
+
+fn main() {
+    var total = add(1, 2)
+    total *= MAX
+    let ratio = float(total) / 3.0
+    let ok = total > 100 and not (ratio < 1.0)
+    print(describe(age: 41, name: "Ana"), ratio, ok, sep: ", ")
+    print(GREETING, end: "")
+}

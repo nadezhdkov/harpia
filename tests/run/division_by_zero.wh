@@ -1,0 +1,5 @@
+fn zero() -> int = 0
+
+fn main() {
+    print(10 / zero())
+}

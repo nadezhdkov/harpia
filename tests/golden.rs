@@ -1,6 +1,11 @@
-//! Golden tests: each `tests/lexer/*.wh` file has a `.tokens` file next to it
-//! holding the expected `whope inspect --tokens` output, errors included, and
-//! each `tests/parser/*.wh` file has a `.ast` file with the `--ast` output.
+//! Golden tests: each `.wh` file has a file next to it with the expected output.
+//!
+//! - `tests/lexer/*.tokens`: `whope inspect --tokens`, errors included;
+//! - `tests/parser/*.ast`: `whope inspect --ast`;
+//! - `tests/check/*.hir`: `whope inspect --hir`, the checked program or its errors;
+//! - `tests/run/*.out`: what the compiled program prints. When it fails, the
+//!   file also holds its error output and exit code. A `.in` file next to the
+//!   program is its standard input.
 //!
 //! After an intended change, regenerate them with:
 //!
@@ -10,8 +15,11 @@
 
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
+use whope::driver::{self, WorkDir};
 use whope::inspect::{self, Stage};
 use whope::parser;
 use whope::span::SourceFile;
@@ -36,13 +44,17 @@ fn load(path: &Path) -> SourceFile {
 }
 
 fn check_golden(dir: &str, extension: &str, stage: Stage) {
+    compare_golden(dir, extension, |path| inspect::report(&load(path), stage));
+}
+
+fn compare_golden(dir: &str, extension: &str, produce: impl Fn(&Path) -> String) {
     let bless = env::var_os("WHOPE_BLESS").is_some();
     let files = wh_files(&root().join(dir));
     assert!(!files.is_empty(), "no golden inputs found in {dir}");
 
     let mut failures = Vec::new();
     for path in files {
-        let actual = inspect::report(&load(&path), stage);
+        let actual = produce(&path);
         let expected_path = path.with_extension(extension);
         if bless {
             fs::write(&expected_path, &actual).unwrap();
@@ -72,6 +84,63 @@ fn parser_golden_files() {
 }
 
 #[test]
+fn check_golden_files() {
+    check_golden("tests/check", "hir", Stage::Hir);
+}
+
+/// Compiles each program with the C compiler, runs it and records its output.
+#[test]
+fn run_golden_files() {
+    if driver::c_compiler().is_none() {
+        eprintln!("skipping run tests: no C compiler found");
+        return;
+    }
+    let work = WorkDir::new()
+        .ok()
+        .expect("cannot create a temporary directory");
+    compare_golden("tests/run", "out", |path| {
+        let file = load(path);
+        let exe = work.path.join(path.file_stem().unwrap());
+        if driver::build(&file, &exe).is_err() {
+            return format!("{}: does not compile\n", file.name);
+        }
+        let mut child = Command::new(&exe)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = fs::read(path.with_extension("in")).unwrap_or_default();
+        child.stdin.take().unwrap().write_all(&input).unwrap();
+        let output = child.wait_with_output().unwrap();
+
+        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+        let code = output.status.code().unwrap_or(-1);
+        if code != 0 || !output.stderr.is_empty() {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str("--- stderr\n");
+            text.push_str(&String::from_utf8_lossy(&output.stderr));
+            text.push_str(&format!("--- exit code {code}\n"));
+        }
+        text
+    });
+}
+
+/// Every example program compiles once its features exist; the rest must at least parse.
+#[test]
+fn examples_check_without_errors() {
+    for name in ["hello.wh"] {
+        let file = load(&root().join("examples").join(name));
+        if let Err(diagnostics) = driver::check(&file) {
+            let errors: Vec<String> = diagnostics.iter().map(|d| d.render(&file)).collect();
+            panic!("{}", errors.join("\n"));
+        }
+    }
+}
+
+#[test]
 fn examples_parse_without_errors() {
     for path in wh_files(&root().join("examples")) {
         let file = load(&path);
@@ -81,17 +150,30 @@ fn examples_parse_without_errors() {
     }
 }
 
-/// Half-typed code is the normal state of a file in an editor: the parser must
-/// never panic or hang on it, wherever the text stops.
+/// Half-typed code is the normal state of a file in an editor: the parser and
+/// the checker must never panic or hang on it, wherever the text stops.
 #[test]
-fn parser_survives_every_truncation() {
+fn compiler_survives_every_truncation() {
     let mut inputs = wh_files(&root().join("tests/parser"));
+    inputs.extend(wh_files(&root().join("tests/check")));
+    inputs.extend(wh_files(&root().join("tests/run")));
     inputs.extend(wh_files(&root().join("examples")));
     for path in inputs {
         let text = fs::read_to_string(&path).unwrap();
         for (end, _) in text.char_indices() {
-            let _ = parser::parse(&text[..end]);
+            let parsed = parser::parse(&text[..end]);
+            let _ = whope::sema::check(&parsed.program);
         }
+    }
+}
+
+/// Every program that checks must also produce C, without panicking.
+#[test]
+fn checked_programs_emit_c() {
+    let mut inputs = wh_files(&root().join("tests/check"));
+    inputs.extend(wh_files(&root().join("tests/run")));
+    for path in inputs {
+        let _ = driver::compile_to_c(&load(&path));
     }
 }
 

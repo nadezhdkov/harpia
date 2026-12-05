@@ -2,6 +2,11 @@ use std::env;
 use std::fs;
 use std::process::ExitCode;
 
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use whope::diagnostic::Diagnostic;
+use whope::driver::{self, BuildError, WorkDir};
 use whope::inspect::{self, Stage};
 use whope::span::SourceFile;
 
@@ -9,18 +14,27 @@ const USAGE: &str = "\
 whope - the whope language compiler
 
 usage:
-    whope inspect <file.wh> --tokens    print the tokens of a file
-    whope inspect <file.wh> --ast       print the syntax tree of a file
-    whope --version                     print the version
+    whope run <file.wh> [args...]         compile and run a program
+    whope build <file.wh> [-o <output>]   compile a program to an executable
+    whope check <file.wh>                 report errors without compiling
+    whope inspect <file.wh> <stage>       print one compiler stage:
+        --tokens    the tokens
+        --ast       the syntax tree
+        --hir       the checked program, with types
+        --emit-c    the generated C
+    whope --version                       print the version
 
-Other stages (--hir, --ir, --emit-c, --asm) arrive with later roadmap phases.
+The C compiler is $WHOPE_CC, else $CC, else cc, clang or gcc.
 ";
 
-const STAGES: &[&str] = &["--tokens", "--ast", "--hir", "--ir", "--emit-c", "--asm"];
+const STAGES: &[&str] = &["--tokens", "--ast", "--hir", "--emit-c", "--ir", "--asm"];
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("run") => run_command(&args[1..]),
+        Some("build") => build_command(&args[1..]),
+        Some("check") => check_command(&args[1..]),
         Some("inspect") => inspect_command(&args[1..]),
         Some("--version" | "-V") => {
             println!("whope {}", env!("CARGO_PKG_VERSION"));
@@ -37,6 +51,128 @@ fn main() -> ExitCode {
         Some(other) => {
             eprintln!("error: unknown command `{other}`\n\n{USAGE}");
             ExitCode::from(2)
+        }
+    }
+}
+
+fn read_source(path: &str) -> Option<SourceFile> {
+    match fs::read_to_string(path) {
+        Ok(text) => Some(SourceFile::new(path, text)),
+        Err(err) => {
+            eprintln!("error: cannot read `{path}`: {err}");
+            None
+        }
+    }
+}
+
+fn report(file: &SourceFile, diagnostics: &[Diagnostic]) -> ExitCode {
+    for (i, diagnostic) in diagnostics.iter().enumerate() {
+        if i > 0 {
+            eprintln!();
+        }
+        eprint!("{}", diagnostic.render(file));
+    }
+    let count = diagnostics.len();
+    eprintln!("\n{count} error{}", if count == 1 { "" } else { "s" });
+    ExitCode::FAILURE
+}
+
+fn report_build_error(file: &SourceFile, error: BuildError) -> ExitCode {
+    match error {
+        BuildError::Program(diagnostics) => report(file, &diagnostics),
+        BuildError::CCompiler(message) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn check_command(args: &[String]) -> ExitCode {
+    let [path] = args else {
+        eprintln!("usage: whope check <file.wh>");
+        return ExitCode::from(2);
+    };
+    let Some(file) = read_source(path) else {
+        return ExitCode::FAILURE;
+    };
+    match driver::check(&file) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(diagnostics) => report(&file, &diagnostics),
+    }
+}
+
+fn build_command(args: &[String]) -> ExitCode {
+    let mut path = None;
+    let mut output = None;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "-o" => match rest.next() {
+                Some(out) => output = Some(PathBuf::from(out)),
+                None => {
+                    eprintln!("error: `-o` needs a file name");
+                    return ExitCode::from(2);
+                }
+            },
+            flag if flag.starts_with('-') => {
+                eprintln!(
+                    "error: unknown option `{flag}`\n\nusage: whope build <file.wh> [-o <output>]"
+                );
+                return ExitCode::from(2);
+            }
+            file if path.is_none() => path = Some(file.to_string()),
+            _ => {
+                eprintln!("error: build takes one file");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let Some(path) = path else {
+        eprintln!("usage: whope build <file.wh> [-o <output>]");
+        return ExitCode::from(2);
+    };
+    // `hello.wh` builds `hello` (or `hello.exe` on Windows) next to the current directory.
+    let output = output.unwrap_or_else(|| {
+        let stem = Path::new(&path).file_stem().unwrap_or_default();
+        PathBuf::from(stem).with_extension(env::consts::EXE_EXTENSION)
+    });
+    let Some(file) = read_source(&path) else {
+        return ExitCode::FAILURE;
+    };
+    match driver::build(&file, &output) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => report_build_error(&file, error),
+    }
+}
+
+fn run_command(args: &[String]) -> ExitCode {
+    let Some((path, program_args)) = args.split_first() else {
+        eprintln!("usage: whope run <file.wh> [args...]");
+        return ExitCode::from(2);
+    };
+    let Some(file) = read_source(path) else {
+        return ExitCode::FAILURE;
+    };
+    let work = match WorkDir::new() {
+        Ok(work) => work,
+        Err(error) => return report_build_error(&file, error),
+    };
+    let exe = work
+        .path
+        .join("program")
+        .with_extension(env::consts::EXE_EXTENSION);
+    if let Err(error) = driver::build(&file, &exe) {
+        return report_build_error(&file, error);
+    }
+    match Command::new(&exe).args(program_args).status() {
+        Ok(status) => match status.code() {
+            Some(code) => ExitCode::from(code.clamp(0, 255) as u8),
+            // Killed by a signal.
+            None => ExitCode::from(134),
+        },
+        Err(err) => {
+            eprintln!("error: cannot start the program: {err}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -61,13 +197,15 @@ fn inspect_command(args: &[String]) -> ExitCode {
     }
 
     let Some(path) = path else {
-        eprintln!("error: missing file\n\nusage: whope inspect <file.wh> --tokens|--ast");
+        eprintln!(
+            "error: missing file\n\nusage: whope inspect <file.wh> --tokens|--ast|--hir|--emit-c"
+        );
         return ExitCode::from(2);
     };
     let flag = stage.unwrap_or("--tokens");
     let Some(stage) = Stage::from_flag(flag) else {
         eprintln!(
-            "error: `{flag}` is not available yet; this version has --tokens and --ast (roadmap phase 1)"
+            "error: `{flag}` is not available yet; this version has --tokens, --ast, --hir and --emit-c"
         );
         return ExitCode::from(2);
     };
@@ -82,14 +220,8 @@ fn inspect_command(args: &[String]) -> ExitCode {
     let file = SourceFile::new(path, text);
     let result = inspect::inspect(&file, stage);
     print!("{}", result.output);
-
     if result.diagnostics.is_empty() {
         return ExitCode::SUCCESS;
     }
-    for diagnostic in &result.diagnostics {
-        eprint!("\n{}", diagnostic.render(&file));
-    }
-    let count = result.diagnostics.len();
-    eprintln!("\n{count} error{}", if count == 1 { "" } else { "s" });
-    ExitCode::FAILURE
+    report(&file, &result.diagnostics)
 }

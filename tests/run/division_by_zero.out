@@ -1,0 +1,3 @@
+--- stderr
+panic: division by zero
+--- exit code 101

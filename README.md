@@ -11,27 +11,36 @@ fn main() {
 }
 ```
 
-> **Status:** roadmap phase 1. The lexer and parser exist: whope can read a program and show
-> its syntax tree, but nothing compiles or runs yet.
+> **Status:** roadmap phase 2. whope compiles small programs to native executables through C:
+> variables, functions, `int` / `float` / `bool` / `string`, operators and `print`. Control flow
+> (`if`, loops) is next. The parser already reads the whole language; the compiler names the
+> roadmap phase that brings each feature it does not support yet.
 
 The language design lives in the *whope — Language Design v0.3* document.
 
 ## Build
 
-Requires Rust 1.85 or newer (edition 2024).
+Requires Rust 1.85 or newer (edition 2024) and a C compiler (clang or gcc).
 
 ```sh
 cargo build --release
-./target/release/whope inspect examples/hello.wh --tokens
+./target/release/whope run examples/hello.wh
 ```
 
 ## Usage
 
 ```text
-whope inspect <file.wh> --tokens    print the tokens of a file
-whope inspect <file.wh> --ast       print the syntax tree of a file
+whope run <file.wh> [args...]         compile and run a program
+whope build <file.wh> [-o <output>]   compile a program to an executable
+whope check <file.wh>                 report errors without compiling
+whope inspect <file.wh> --tokens      print the tokens
+whope inspect <file.wh> --ast         print the syntax tree
+whope inspect <file.wh> --hir         print the checked program, with types
+whope inspect <file.wh> --emit-c      print the generated C
 whope --version
 ```
+
+The C compiler is `$WHOPE_CC`, else `$CC`, else the first of `cc`, `clang` and `gcc` found.
 
 `--tokens` output:
 
@@ -52,16 +61,57 @@ Fn main
     Call(Name(print), Str("Hello, ", Name(name), "!"))
 ```
 
+`--hir` output, after names are resolved and types checked:
+
+```text
+Fn add(a: int, b: int) -> int
+  Return(+:int(a, b))
+
+Fn main()
+  Var total: int(call add:int(1, 2))
+  print(interpolate("total: ", total), sep(" "), end("\n"))
+```
+
 Errors carry a code, a location and a hint:
 
 ```text
-error[E0101]: unterminated string
- --> bad.wh:2:5
+error[E0201]: cannot add `int` and `float`
+ --> bad.wh:2:17
   |
-2 |     "abc
-  |     ^^^^
-  = help: close it with `"` on the same line
+2 |     let total = 1 + 2.5
+  |                 ^^^^^^^
+  = help: convert one side so both match: `float(x)` or `int(x)`
 ```
+
+## What compiles today
+
+```whope
+const LIMIT = 2 ** 10                    // computed at compile time
+
+fn area(r: float) -> float = 3.14159 * r ** 2.0
+
+fn greet(name: string, greeting: string = "Hello") {
+    print("{greeting}, {name}!")
+}
+
+fn main() {
+    var total = 0
+    total += LIMIT
+    greet(greeting: "Hi", name: "Ana")   // named arguments, any order
+    print(area(2.0), total, total > 1000, sep: " | ")
+    let age = input("Age? ")
+}
+```
+
+- Types `int` (64-bit), `float` (64-bit), `bool`, `string`; no implicit conversions:
+  `float(x)`, `int(x)` (drops the fraction) and `string(x)` convert.
+- `let`, `var` and `const`; `+=` and friends; parameters with defaults; named arguments.
+- Arithmetic on `int` stops the program with a `panic:` message on overflow and on division
+  by zero (exit code 101). `float` follows IEEE 754.
+- `+` joins strings; `==` and `<` compare them byte by byte; `"{expr}"` interpolates.
+- `print(values..., sep: " ", end: "\n")` and `input(prompt)`.
+- Arguments and operands run left to right, in the order they are written.
+- Strings built at run time are not freed yet; ARC arrives in phase 5.
 
 ## Statements and line breaks
 
@@ -112,11 +162,18 @@ is a map literal (`{}` is an empty map).
 ```text
 src/
   main.rs         the whope command
+  driver.rs       the pipeline, and the C compiler call
   lexer.rs        source text to tokens
   token.rs        token kinds, keywords, operators
   parser.rs       tokens to syntax tree
   ast.rs          syntax tree types
+  sema.rs         name resolution and type checking: syntax tree to HIR
+  hir.rs          the checked program, every expression typed
+  cgen.rs         HIR to C
+  runtime/        the C runtime pasted into every program
   ast_print.rs    output of `whope inspect --ast`
+  hir_print.rs    output of `whope inspect --hir`
+  tree.rs         tree printing shared by both
   span.rs         byte spans, line and column lookup
   diagnostic.rs   error codes and rendering
   inspect.rs      output of `whope inspect`
@@ -124,6 +181,8 @@ tests/
   golden.rs       golden tests runner
   lexer/          *.wh inputs with expected *.tokens output
   parser/         *.wh inputs with expected *.ast output
+  check/          *.wh inputs with expected *.hir output (or errors)
+  run/            programs with their expected output (*.out) and input (*.in)
 examples/         small whope programs
 ```
 
@@ -133,8 +192,10 @@ examples/         small whope programs
 cargo test
 ```
 
-The golden tests compare `whope inspect` output with the `.tokens` and `.ast` files. Another
-test cuts every example at every character and checks the parser never crashes or hangs.
+The golden tests compare `whope inspect` output with the `.tokens`, `.ast` and `.hir` files,
+and compile and run each program in `tests/run`, comparing what it prints (and, when it fails,
+its error output and exit code) with the `.out` file. Another test cuts every test program at
+every character and checks the parser and checker never crash or hang.
 After an intended change, regenerate them and review the diff:
 
 ```sh
@@ -164,11 +225,27 @@ git diff tests/
 | E0116 | Assignment to something that is not a variable, field or element |
 | E0117 | Chained comparison |
 | E0118 | Positional argument after a named argument |
+| E0201 | Operator used on types it does not work on |
+| E0202 | Value of the wrong type |
+| E0203 | Unknown name |
+| E0204 | Unknown type |
+| E0205 | Wrong number of arguments |
+| E0206 | Change to a `let`, a `const` or a function |
+| E0207 | Name declared twice |
+| E0208 | Function can end without returning its value |
+| E0209 | Call of something that is not a function, or a function used as a value |
+| E0210 | Integer literal too large for `int` |
+| E0211 | `const` not computable at compile time |
+| E0212 | Missing or invalid `main` |
+| E0213 | Function defined twice, or named like a built-in |
+| E0214 | Use of a call that returns nothing |
+| E0215 | Unknown or repeated named argument |
+| E0299 | Feature not supported yet (names the roadmap phase that adds it) |
 
 ## Roadmap
 
 1. **Lexer, parser and AST** ← done
-2. Minimal compiler: variables, functions, `print`, C output
+2. **Minimal compiler: variables, functions, `print`, C output** ← done
 3. Control flow
 4. Structs, enums, `match`, interfaces, generics, optionals, errors
 5. Runtime: classes, ARC, strings, lists, maps

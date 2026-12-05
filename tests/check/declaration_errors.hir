@@ -1,0 +1,47 @@
+error[E0211]: a `const` must be known at compile time
+ --> tests/check/declaration_errors.wh:1:13
+  |
+1 | const BAD = input("x")
+  |             ^^^^^^^^^^
+  = help: use `let` for values computed while the program runs
+
+error[E0211]: division by zero in a constant
+ --> tests/check/declaration_errors.wh:2:14
+  |
+2 | const ZERO = 1 / 0
+  |              ^^^^^
+
+error[E0213]: `print` is a built-in function
+ --> tests/check/declaration_errors.wh:4:4
+  |
+4 | fn print(x: int) {}
+  |    ^^^^^
+  = help: choose another name for this function
+
+error[E0213]: the function `twice` is defined twice
+ --> tests/check/declaration_errors.wh:7:4
+  |
+7 | fn twice(n: num) -> int = n * 2
+  |    ^^^^^
+  = help: choose another name for this function
+
+error[E0212]: `main` must take no parameters and return nothing
+ --> tests/check/declaration_errors.wh:9:4
+  |
+9 | fn main(args: string) {
+  |    ^^^^
+  = help: declare it as `fn main() { ... }`
+
+error[E0210]: the number `9223372036854775808` is too large for `int`
+  --> tests/check/declaration_errors.wh:10:15
+   |
+10 |     let big = 9223372036854775808
+   |               ^^^^^^^^^^^^^^^^^^^
+   = help: `int` holds values up to 9223372036854775807
+
+error[E0202]: this function does not return a value
+  --> tests/check/declaration_errors.wh:12:12
+   |
+12 |     return 1
+   |            ^
+   = help: add `-> int` after the parameters to return it
