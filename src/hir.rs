@@ -24,8 +24,13 @@ pub enum Type {
     /// `!T`: a `T` or an error. The index is in `Program::results`, which holds `T`
     /// (`void` for `!void`).
     Result(usize),
+    /// `[]T`: a list of `T`. The index is in `Program::lists`, which holds `T`;
+    /// equal types have equal indices.
+    List(usize),
     /// The built-in `Error` type, made by `error("message")`.
     Failure,
+    /// The type of the literal `[]` until it meets a `[]T` that gives it a type.
+    EmptyList,
     /// The type of the literal `none` until it meets a `?T` that gives it a type.
     NoneLit,
     #[default]
@@ -45,6 +50,7 @@ pub struct TypeNames<'a> {
     pub enums: &'a [EnumDef],
     pub optionals: &'a [Type],
     pub results: &'a [Type],
+    pub lists: &'a [Type],
 }
 
 impl Type {
@@ -54,6 +60,8 @@ impl Type {
         match self {
             Type::Optional(id) => return format!("?{}", names.optionals[id].name(names)),
             Type::Result(id) => return format!("!{}", names.results[id].name(names)),
+            Type::List(id) => return format!("[]{}", names.lists[id].name(names)),
+            Type::EmptyList => "[]",
             Type::Failure => "Error",
             Type::NoneLit => "none",
             Type::Int => "int",
@@ -82,6 +90,7 @@ impl Type {
                 | Type::Enum(_)
                 | Type::Optional(_)
                 | Type::Result(_)
+                | Type::List(_)
                 | Type::Failure
                 | Type::Error
         )
@@ -99,6 +108,7 @@ impl Type {
                 | Type::Enum(_)
                 | Type::Optional(_)
                 | Type::Result(_)
+                | Type::List(_)
                 | Type::Failure
         )
     }
@@ -117,6 +127,8 @@ pub struct Program {
     pub enums: Vec<EnumDef>,
     /// The `T` of every `?T` the program uses.
     pub optionals: Vec<Type>,
+    /// The `T` of every `[]T` the program uses.
+    pub lists: Vec<Type>,
     /// The `T` of every `!T` the program uses.
     pub results: Vec<Type>,
     pub functions: Vec<Function>,
@@ -130,6 +142,7 @@ impl Program {
             enums: &self.enums,
             optionals: &self.optionals,
             results: &self.results,
+            lists: &self.lists,
         }
     }
 }
@@ -230,6 +243,13 @@ pub enum Stmt {
         inclusive: bool,
         body: Block,
     },
+    /// `for x in list` and `for i, x in list`: walks the list as it was when the loop began.
+    ForEach {
+        index: Option<LocalId>,
+        var: Option<LocalId>,
+        list: Expr,
+        body: Block,
+    },
     /// Leaves the innermost loop; a `loop` used as a value gets the value.
     Break(Option<Expr>),
     Continue,
@@ -245,7 +265,7 @@ impl Stmt {
             Stmt::Let { value, .. } | Stmt::Assign { value, .. } | Stmt::Expr(value) => {
                 value.ty == Type::Never
             }
-            Stmt::While { .. } | Stmt::For { .. } | Stmt::Defer(_) => false,
+            Stmt::While { .. } | Stmt::For { .. } | Stmt::ForEach { .. } | Stmt::Defer(_) => false,
         }
     }
 }
@@ -254,8 +274,15 @@ impl Stmt {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
     pub local: LocalId,
-    /// Field indices, outermost first.
-    pub fields: Vec<usize>,
+    /// What is taken from the variable, outermost first.
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Field(usize),
+    /// `xs[i]`
+    Index(Expr),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -330,6 +357,19 @@ pub enum ExprKind {
     Coalesce {
         lhs: Box<Expr>,
         rhs: Box<Expr>,
+    },
+    /// `[a, b, c]`; empty for `[]`.
+    List(Vec<Expr>),
+    /// `list[index]`; stops the program when the index is out of range.
+    Index {
+        list: Box<Expr>,
+        index: Box<Expr>,
+    },
+    /// `list[start:end]`: a new list.
+    Slice {
+        list: Box<Expr>,
+        start: Option<Box<Expr>>,
+        end: Option<Box<Expr>>,
     },
     /// `value.field`, by field index.
     Field {
@@ -407,4 +447,15 @@ pub enum Builtin {
     Error(Box<Expr>),
     /// `e.message` of an `Error`.
     ErrorMessage(Box<Expr>),
+    /// `.len` of a list or a string.
+    Len(Box<Expr>),
+    /// `list.push(value)`; `list` is a place.
+    Push {
+        list: Box<Expr>,
+        value: Box<Expr>,
+    },
+    /// `list.pop()`: the last element, or `none` when empty; `list` is a place.
+    Pop(Box<Expr>),
+    /// `list.clear()`; `list` is a place.
+    Clear(Box<Expr>),
 }

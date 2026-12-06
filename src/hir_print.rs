@@ -54,12 +54,24 @@ pub fn print_program(program: &Program) -> String {
 fn place_text(program: &Program, func: &Function, place: &Place) -> String {
     let mut text = func.locals[place.local].name.clone();
     let mut ty = func.locals[place.local].ty;
-    for &field in &place.fields {
-        let Type::Struct(id) = ty else { break };
-        let def = &program.structs[id].fields[field];
-        text.push('.');
-        text.push_str(&def.name);
-        ty = def.ty;
+    for step in &place.steps {
+        match step {
+            Step::Field(field) => {
+                let Type::Struct(id) = ty else { break };
+                let def = &program.structs[id].fields[*field];
+                text.push('.');
+                text.push_str(&def.name);
+                ty = def.ty;
+            }
+            Step::Index(index) => {
+                let Type::List(id) = ty else { break };
+                let shown = expr_node(program, func, index)
+                    .inline()
+                    .unwrap_or_else(|| "..".into());
+                text.push_str(&format!("[{shown}]"));
+                ty = program.lists[id];
+            }
+        }
     }
     text
 }
@@ -148,6 +160,22 @@ fn stmt_node(program: &Program, func: &Function, stmt: &Stmt) -> Node {
                     ],
                 ),
             );
+            node
+        }
+        Stmt::ForEach {
+            index,
+            var,
+            list,
+            body,
+        } => {
+            let name = |id: &Option<LocalId>| id.map_or("_", |id| func.locals[id].name.as_str());
+            let label = match index {
+                Some(_) => format!("ForEach {}, {}", name(index), name(var)),
+                None => format!("ForEach {}", name(var)),
+            };
+            let mut node = block_node(program, func, label, body);
+            node.children
+                .insert(0, Node::new("In", vec![expr_node(program, func, list)]));
             node
         }
         Stmt::Break(None) => Node::leaf("Break"),
@@ -326,6 +354,22 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
         ExprKind::Coalesce { lhs, rhs } => {
             Node::new(typed(program, "??", expr.ty), children(&[lhs, rhs]))
         }
+        ExprKind::List(items) => Node::new(
+            typed(program, "list", expr.ty),
+            items.iter().map(|i| expr_node(program, func, i)).collect(),
+        ),
+        ExprKind::Index { list, index } => {
+            Node::new(typed(program, "index", expr.ty), children(&[list, index]))
+        }
+        ExprKind::Slice { list, start, end } => {
+            let mut nodes = vec![expr_node(program, func, list)];
+            for (label, bound) in [("From", start), ("To", end)] {
+                if let Some(bound) = bound {
+                    nodes.push(Node::new(label, vec![expr_node(program, func, bound)]));
+                }
+            }
+            Node::new(typed(program, "slice", expr.ty), nodes)
+        }
         ExprKind::Field { expr: base, field } => {
             let Type::Struct(id) = base.ty else {
                 unreachable!("fields are read from structs")
@@ -351,6 +395,10 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             Builtin::ToString(value) => Node::new("string", children(&[value])),
             Builtin::Error(message) => Node::new("error:Error", children(&[message])),
             Builtin::ErrorMessage(error) => Node::new("message:string", children(&[error])),
+            Builtin::Len(list) => Node::new("len:int", children(&[list])),
+            Builtin::Push { list, value } => Node::new("push", children(&[list, value])),
+            Builtin::Pop(list) => Node::new(typed(program, "pop", expr.ty), children(&[list])),
+            Builtin::Clear(list) => Node::new("clear", children(&[list])),
             Builtin::ToInt(value) => Node::new("int", children(&[value])),
             Builtin::ToFloat(value) => Node::new("float", children(&[value])),
             Builtin::Interpolate(parts) => Node::new(

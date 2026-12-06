@@ -116,7 +116,7 @@ error[E0206]: cannot call `mut fn shift` on a value that is not stored in a vari
    |     ^^^^^^
    = help: `shift` changes the value it is called on; store it with `var` first
 
-error[E0206]: cannot change a field of a value that is not stored in a variable
+error[E0206]: cannot change part of a value that is not stored in a variable
   --> tests/check/struct_errors.wh:49:5
    |
 49 |     make().x = 4

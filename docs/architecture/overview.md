@@ -29,6 +29,9 @@ Support: `diagnostic.rs` (error codes and rendering), `span.rs` (byte spans, lin
   anything, so it is not reported again.
 - **Order of evaluation is left to right.** C leaves it open, so `cgen.rs` stores anything with an effect in a
   temporary, in source order.
+- **Lists are values too.** Every `[]T` is the C type `wh_list` (length, room, pointer). The emitter writes a
+  `wh_clone_*` call where a variable holding a list (directly or inside a struct) is read as a value, so no two
+  variables share elements; looking at a list (indexing, `.len`, `for`, `==`) does not copy.
 - **Values, not references.** Structs and enums are C values, copied on assignment. References arrive with
   classes in phase 5.
 - **Integer overflow and division by zero stop the program** (`panic:`, exit code 101).

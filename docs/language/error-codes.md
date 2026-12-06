@@ -62,4 +62,7 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0238 | Type argument that does not satisfy its constraint |
 | E0239 | `implements` without all the methods of the interface |
 | E0240 | Interface used as the type of a value, or `implements` of something that is not an interface |
+| E0241 | `[]` without a type to go with |
+| E0242 | Compound assignment whose index is computed (`xs[f()] += 1`) |
+| E0243 | Index with more or fewer than one value |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it) |

@@ -26,11 +26,11 @@ error[E0299]: attributes are not supported yet
    | ^^^^^^^
    = help: this arrives in roadmap phase 10 (attributes)
 
-error[E0299]: lists are not supported yet
-  --> tests/check/unsupported.wh:15:17
+error[E0299]: fixed-size arrays are not supported yet
+  --> tests/check/unsupported.wh:15:16
    |
-15 |     let items = [1, 2, 3]
-   |                 ^^^^^^^^^
+15 |     let fixed: [3]int = [1, 2, 3]
+   |                ^^^^^^
    = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
 error[E0299]: ranges outside a `for` loop are not supported yet
@@ -45,11 +45,4 @@ error[E0299]: looping over the characters of a string is not supported yet
    |
 17 |     for c in "abc" {
    |              ^^^^^
-   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
-
-error[E0299]: `for` with several variables is not supported yet
-  --> tests/check/unsupported.wh:20:9
-   |
-20 |     for i, n in items {
-   |         ^^^^
-   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
+   = help: this arrives in roadmap phase 6 (standard library)

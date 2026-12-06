@@ -44,6 +44,9 @@ pub fn emit(program: &Program) -> String {
     out.push('\n');
 
     out.push_str("/* ---- Program ---- */\n\n");
+    for id in 0..program.lists.len() {
+        emit_list_prototypes(program, id, &mut out);
+    }
     for decl in type_order(program) {
         match decl {
             TypeDecl::Struct(id) => emit_struct(program, id, &mut out),
@@ -51,6 +54,9 @@ pub fn emit(program: &Program) -> String {
             TypeDecl::Optional(id) => emit_optional(program, id, &mut out),
             TypeDecl::Result(id) => emit_result(program, id, &mut out),
         }
+    }
+    for id in 0..program.lists.len() {
+        emit_list(program, id, &mut out);
     }
     for func in &program.functions {
         let _ = writeln!(out, "{};", signature(program, func, &param_names(func)));
@@ -112,6 +118,11 @@ fn type_order(program: &Program) -> Vec<TypeDecl> {
             ),
             Type::Optional(id) => (2, id, vec![program.optionals[id]]),
             Type::Result(id) => (3, id, vec![program.results[id]]),
+            // A list holds its elements behind a pointer: `wh_list` fits them all.
+            Type::List(id) => {
+                visit_type(program, program.lists[id], done, order);
+                return;
+            }
             _ => return,
         };
         if done[kind][id] {
@@ -154,9 +165,101 @@ fn type_order(program: &Program) -> Vec<TypeDecl> {
 fn comparable(program: &Program, ty: Type) -> bool {
     match ty {
         Type::Optional(id) => comparable(program, program.optionals[id]),
-        Type::Result(_) | Type::Failure | Type::NoneLit | Type::Void | Type::Never => false,
+        Type::List(id) => comparable(program, program.lists[id]),
+        Type::Result(_)
+        | Type::Failure
+        | Type::NoneLit
+        | Type::EmptyList
+        | Type::Void
+        | Type::Never => false,
         _ => true,
     }
+}
+
+/// Whether copying a value of this type must copy a list inside it: a list
+/// is a handle to its elements, and whope values are independent.
+fn needs_clone(program: &Program, ty: Type) -> bool {
+    match ty {
+        Type::List(_) => true,
+        Type::Optional(id) => needs_clone(program, program.optionals[id]),
+        Type::Result(id) => needs_clone(program, program.results[id]),
+        Type::Struct(id) => program.structs[id]
+            .fields
+            .iter()
+            .any(|f| needs_clone(program, f.ty)),
+        Type::Enum(id) => program.enums[id]
+            .variants
+            .iter()
+            .any(|v| v.fields.iter().any(|f| needs_clone(program, f.ty))),
+        _ => false,
+    }
+}
+
+/// C text that copies `value` of type `ty` (when it holds a list).
+fn clone_text(program: &Program, ty: Type, value: &str) -> String {
+    if !needs_clone(program, ty) {
+        return value.to_string();
+    }
+    let name = match ty {
+        Type::List(id) => format!("wh_clone_list_{id}"),
+        Type::Optional(id) => format!("wh_clone_opt_{id}"),
+        Type::Result(id) => format!("wh_clone_res_{id}"),
+        Type::Struct(id) => format!("wh_clone_{}", ident(&program.structs[id].name)),
+        Type::Enum(id) => format!("wh_clone_{}", ident(&program.enums[id].name)),
+        _ => unreachable!("needs_clone is true only for these"),
+    };
+    format!("{name}({value})")
+}
+
+/// Declares what structs may call before the lists are defined.
+fn emit_list_prototypes(program: &Program, id: usize, out: &mut String) {
+    let ty = Type::List(id);
+    let _ = writeln!(out, "static wh_str wh_show_list_{id}(wh_list v);");
+    let _ = writeln!(out, "static wh_list wh_clone_list_{id}(wh_list v);");
+    if comparable(program, ty) {
+        let _ = writeln!(out, "static bool wh_eq_list_{id}(wh_list a, wh_list b);");
+    }
+}
+
+/// `==`, `print` and copy for `[]T`, written once every element type is defined.
+fn emit_list(program: &Program, id: usize, out: &mut String) {
+    let elem = program.lists[id];
+    let ct = c_type(program, elem);
+    let at = |list: &str| format!("(({ct} *){list}.data)[i]");
+    let _ = writeln!(
+        out,
+        "static wh_list wh_clone_list_{id}(wh_list v) {{\n    wh_list r = wh_list_copy(v, sizeof({ct}));"
+    );
+    if needs_clone(program, elem) {
+        let item = at("r");
+        let cloned = clone_text(program, elem, &item);
+        let _ = writeln!(
+            out,
+            "    for (int64_t i = 0; i < r.len; i++) {item} = {cloned};"
+        );
+    }
+    let _ = writeln!(out, "    return r;\n}}\n");
+    if comparable(program, Type::List(id)) {
+        let eq = equal(program, elem, &at("a"), &at("b"));
+        let _ = writeln!(
+            out,
+            "static bool wh_eq_list_{id}(wh_list a, wh_list b) {{\n    if (a.len != b.len) return false;\n    for (int64_t i = 0; i < a.len; i++) if (!({eq})) return false;\n    return true;\n}}\n"
+        );
+    }
+    let shown = show_quoted(program, at("v"), elem);
+    let _ = writeln!(
+        out,
+        "static wh_str wh_show_list_{id}(wh_list v) {{\n    wh_str r = WH_STR(\"[\");\n    for (int64_t i = 0; i < v.len; i++) {{\n        if (i) r = wh_concat(r, WH_STR(\", \"));\n        r = wh_concat(r, {shown});\n    }}\n    return wh_concat(r, WH_STR(\"]\"));\n}}\n"
+    );
+}
+
+/// The copy of a struct, enum, optional or result that holds a list: it
+/// copies the lists inside.
+fn clone_fn_header(program: &Program, ty: Type, c_name: &str) -> Option<String> {
+    needs_clone(program, ty).then(|| {
+        let name = clone_text(program, ty, "").replace("()", "");
+        format!("static {c_name} {name}({c_name} v)")
+    })
 }
 
 /// `Some(5)` or `none`.
@@ -173,6 +276,13 @@ fn emit_optional(program: &Program, id: usize, out: &mut String) {
         let _ = writeln!(
             out,
             "static bool wh_eq_opt_{id}({c_name} a, {c_name} b) {{\n    return a.has == b.has && (!a.has || {eq});\n}}\n"
+        );
+    }
+    if let Some(header) = clone_fn_header(program, Type::Optional(id), &c_name) {
+        let value = clone_text(program, inner, "v.value");
+        let _ = writeln!(
+            out,
+            "{header} {{\n    if (v.has) v.value = {value};\n    return v;\n}}\n"
         );
     }
     let shown = show_quoted(program, "v.value".to_string(), inner);
@@ -195,6 +305,13 @@ fn emit_result(program: &Program, id: usize, out: &mut String) {
         out,
         "typedef struct {{\n    bool ok;\n{value}    wh_str error;\n}} {c_name};\n"
     );
+    if let Some(header) = clone_fn_header(program, Type::Result(id), &c_name) {
+        let value = clone_text(program, ok, "v.value");
+        let _ = writeln!(
+            out,
+            "{header} {{\n    if (v.ok) v.value = {value};\n    return v;\n}}\n"
+        );
+    }
     let ok_text = if ok == Type::Void {
         "WH_STR(\"Ok\")".to_string()
     } else {
@@ -255,6 +372,16 @@ fn emit_struct(program: &Program, id: StructId, out: &mut String) {
         "static bool wh_eq_{}({c_name} a, {c_name} b) {{\n    return {eq};\n}}\n",
         ident(&def.name)
     );
+
+    if let Some(header) = clone_fn_header(program, Type::Struct(id), &c_name) {
+        let _ = writeln!(out, "{header} {{");
+        for field in def.fields.iter().filter(|f| needs_clone(program, f.ty)) {
+            let name = field_name(&field.name);
+            let value = clone_text(program, field.ty, &format!("v.{name}"));
+            let _ = writeln!(out, "    v.{name} = {value};");
+        }
+        let _ = writeln!(out, "    return v;\n}}\n");
+    }
 
     let text = show_record(program, &def.name, &def.fields, false, |field| {
         format!("v.{}", field_name(field))
@@ -364,6 +491,23 @@ fn emit_enum(program: &Program, id: EnumId, out: &mut String) {
     }
     let _ = writeln!(out, "        default: return true;\n    }}\n}}\n");
 
+    if let Some(header) = clone_fn_header(program, Type::Enum(id), &c_name) {
+        let _ = writeln!(out, "{header} {{\n    switch (v.tag) {{");
+        for (variant, tag) in def.variants.iter().zip(&tags) {
+            if !variant.fields.iter().any(|f| needs_clone(program, f.ty)) {
+                continue;
+            }
+            let _ = writeln!(out, "        case {tag}:");
+            for field in variant.fields.iter().filter(|f| needs_clone(program, f.ty)) {
+                let place = format!("v.as.v_{}.{}", variant.name, field_name(&field.name));
+                let value = clone_text(program, field.ty, &place);
+                let _ = writeln!(out, "            {place} = {value};");
+            }
+            let _ = writeln!(out, "            break;");
+        }
+        let _ = writeln!(out, "        default: break;\n    }}\n    return v;\n}}\n");
+    }
+
     let _ = writeln!(
         out,
         "static wh_str wh_show_{}({c_name} v) {{\n    switch (v.tag) {{",
@@ -385,9 +529,10 @@ fn equal(program: &Program, ty: Type, a: &str, b: &str) -> String {
         Type::Struct(id) => format!("wh_eq_{}({a}, {b})", ident(&program.structs[id].name)),
         Type::Enum(id) => format!("wh_eq_{}({a}, {b})", ident(&program.enums[id].name)),
         Type::Optional(id) if comparable(program, ty) => format!("wh_eq_opt_{id}({a}, {b})"),
+        Type::List(id) if comparable(program, ty) => format!("wh_eq_list_{id}({a}, {b})"),
         Type::Failure => format!("wh_str_eq({a}, {b})"),
         // The checker never compares these; the C still has to compile.
-        Type::Optional(_) | Type::Result(_) => "false".to_string(),
+        Type::Optional(_) | Type::Result(_) | Type::List(_) => "false".to_string(),
         _ => format!("{a} == {b}"),
     }
 }
@@ -402,8 +547,9 @@ fn c_type(program: &Program, ty: Type) -> String {
         Type::Enum(id) => format!("wh_e_{}", ident(&program.enums[id].name)),
         Type::Optional(id) => format!("wh_opt_{id}"),
         Type::Result(id) => format!("wh_res_{id}"),
+        Type::List(_) => "wh_list".into(),
         Type::Failure => "wh_str".into(),
-        Type::Void | Type::NoneLit | Type::Never | Type::Error => "void".into(),
+        Type::Void | Type::NoneLit | Type::EmptyList | Type::Never | Type::Error => "void".into(),
     }
 }
 
@@ -730,15 +876,27 @@ impl<'p> FnEmitter<'p> {
                 self.line(format!("{ty} {name} = {value};"));
             }
             Stmt::Assign { place, value } => {
-                let value = self.expr(value);
                 let mut target = self.names[place.local].clone();
                 let mut ty = self.func.locals[place.local].ty;
-                for &field in &place.fields {
-                    let Type::Struct(id) = ty else { unreachable!() };
-                    let def = &self.program.structs[id].fields[field];
-                    target = format!("{target}.{}", field_name(&def.name));
-                    ty = def.ty;
+                for step in &place.steps {
+                    match step {
+                        Step::Field(field) => {
+                            let Type::Struct(id) = ty else { unreachable!() };
+                            let def = &self.program.structs[id].fields[*field];
+                            target = format!("{target}.{}", field_name(&def.name));
+                            ty = def.ty;
+                        }
+                        Step::Index(index) => {
+                            let Type::List(id) = ty else { unreachable!() };
+                            let elem = self.program.lists[id];
+                            let ct = c_type(self.program, elem);
+                            let index = self.expr(index);
+                            target = format!("(*({ct} *)wh_at({target}, {index}, sizeof({ct})))");
+                            ty = elem;
+                        }
+                    }
                 }
+                let value = self.expr(value);
                 self.line(format!("{target} = {value};"));
             }
             Stmt::Expr(expr) => self.effect(expr),
@@ -823,7 +981,46 @@ impl<'p> FnEmitter<'p> {
                 inclusive,
                 body,
             } => self.for_range(*var, start, end, *inclusive, body),
+            Stmt::ForEach {
+                index,
+                var,
+                list,
+                body,
+            } => self.for_each(*index, *var, list, body),
         }
+    }
+
+    /// `for x in list`: walks a copy of the list, so the body can change the original.
+    fn for_each(
+        &mut self,
+        index: Option<LocalId>,
+        var: Option<LocalId>,
+        list: &Expr,
+        body: &Block,
+    ) {
+        let Type::List(id) = list.ty else {
+            unreachable!("checked: only lists")
+        };
+        let elem = self.program.lists[id];
+        let ct = c_type(self.program, elem);
+        let value = self.expr(list);
+        let items = self.temp(list.ty, value);
+        let counter = self.fresh();
+        self.line(format!(
+            "for (int64_t {counter} = 0; {counter} < {items}.len; {counter}++) {{"
+        ));
+        self.indent += 1;
+        if let Some(index) = index {
+            let name = self.names[index].clone();
+            self.line(format!("int64_t {name} = {counter};"));
+        }
+        if let Some(var) = var {
+            let name = self.names[var].clone();
+            self.line(format!("{ct} {name} = (({ct} *){items}.data)[{counter}];"));
+        }
+        self.loop_body(body, None);
+        self.indent -= 1;
+        self.line("}");
     }
 
     fn loop_body(&mut self, body: &Block, result: Option<String>) {
@@ -947,7 +1144,8 @@ impl<'p> FnEmitter<'p> {
             ExprKind::If { .. }
             | ExprKind::Block(_)
             | ExprKind::Loop(_)
-            | ExprKind::Match { .. } => {
+            | ExprKind::Match { .. }
+            | ExprKind::Builtin(Builtin::Push { .. } | Builtin::Pop(_) | Builtin::Clear(_)) => {
                 self.expr(expr);
             }
             // A `!void` has no value to discard; `?` only checks it.
@@ -989,7 +1187,7 @@ impl<'p> FnEmitter<'p> {
 
     /// The text `print` and interpolation show for a value.
     fn string_of(&mut self, expr: &Expr) -> String {
-        let value = self.expr(expr);
+        let value = self.raw(expr);
         show(self.program, value, expr.ty)
     }
 
@@ -1015,14 +1213,25 @@ impl<'p> FnEmitter<'p> {
         let receiver_text = match receiver {
             // A `mut fn` gets the address of its receiver, a variable or a
             // field of one: computing it has no effects, so it can come first.
-            Some(receiver) if mutable => Some(format!("&{}", self.expr(receiver))),
+            Some(receiver) if mutable => Some(format!("&{}", self.raw(receiver))),
             Some(receiver) => {
                 in_order.insert(0, receiver);
                 None
             }
             None => None,
         };
-        let mut values = self.ordered(&in_order);
+        // A method that does not change its receiver only looks at it: no copy.
+        let mut values = if receiver.is_some() && !mutable {
+            let mut texts = self.ordered_with(&in_order[..1], true);
+            let later_effects = in_order[1..].iter().any(|e| has_effects(e));
+            if later_effects && !is_simple(&texts[0]) {
+                texts[0] = self.temp(in_order[0].ty, texts[0].clone());
+            }
+            texts.extend(self.ordered(&in_order[1..]));
+            texts
+        } else {
+            self.ordered(&in_order)
+        };
         let receiver_text = match receiver_text {
             Some(text) => Some(text),
             None if receiver.is_some() => Some(values.remove(0)),
@@ -1070,9 +1279,19 @@ impl<'p> FnEmitter<'p> {
     /// followed by one with effects is stored in a temporary first, so it is
     /// computed (and can stop the program) before those effects happen.
     fn ordered(&mut self, exprs: &[&Expr]) -> Vec<String> {
+        self.ordered_with(exprs, false)
+    }
+
+    /// `ordered`, where `view` leaves out the copy of a list read from a
+    /// variable: for code that only looks at the value.
+    fn ordered_with(&mut self, exprs: &[&Expr], view: bool) -> Vec<String> {
         let mut out = Vec::with_capacity(exprs.len());
         for (i, expr) in exprs.iter().enumerate() {
-            let value = self.expr(expr);
+            let value = if view {
+                self.raw(expr)
+            } else {
+                self.expr(expr)
+            };
             let later_effects = exprs[i + 1..].iter().any(|e| has_effects(e));
             if later_effects && !is_simple(&value) {
                 out.push(self.temp(expr.ty, value));
@@ -1084,7 +1303,19 @@ impl<'p> FnEmitter<'p> {
     }
 
     /// C text for a value. Statements it needs (temporaries) are written first.
+    /// A list read from a variable is copied: the value is independent of it.
     fn expr(&mut self, expr: &Expr) -> String {
+        let text = self.raw(expr);
+        match expr.kind {
+            ExprKind::Local(_) | ExprKind::Field { .. } | ExprKind::Index { .. } => {
+                clone_text(self.program, expr.ty, &text)
+            }
+            _ => text,
+        }
+    }
+
+    /// Like `expr`, but a variable is the variable itself, not a copy.
+    fn raw(&mut self, expr: &Expr) -> String {
         match &expr.kind {
             ExprKind::Int(value) => c_int(*value),
             ExprKind::Float(value) => c_float(*value),
@@ -1111,8 +1342,71 @@ impl<'p> FnEmitter<'p> {
             }
             ExprKind::Construct { .. } | ExprKind::Variant { .. } => self.call_text(expr),
             ExprKind::Match { scrutinee, arms } => self.match_expr(expr.ty, scrutinee, arms),
+            ExprKind::List(items) => {
+                let Type::List(id) = expr.ty else {
+                    unreachable!("a list of the wrong type is never emitted")
+                };
+                if items.is_empty() {
+                    return "((wh_list){0})".into();
+                }
+                let ct = c_type(self.program, self.program.lists[id]);
+                let list = self.fresh();
+                self.line(format!(
+                    "wh_list {list} = wh_list_new({}, sizeof({ct}));",
+                    items.len()
+                ));
+                for (i, item) in items.iter().enumerate() {
+                    let value = self.expr(item);
+                    self.line(format!("(({ct} *){list}.data)[{i}] = {value};"));
+                }
+                list
+            }
+            ExprKind::Index { list, index } => {
+                let Type::List(id) = list.ty else {
+                    unreachable!()
+                };
+                let ct = c_type(self.program, self.program.lists[id]);
+                let l = self.raw(list);
+                let l = if has_effects(index) && !is_simple(&l) {
+                    self.temp(list.ty, l)
+                } else {
+                    l
+                };
+                let i = self.expr(index);
+                format!("(*({ct} *)wh_at({l}, {i}, sizeof({ct})))")
+            }
+            ExprKind::Slice { list, start, end } => {
+                let Type::List(id) = list.ty else {
+                    unreachable!()
+                };
+                let elem = self.program.lists[id];
+                let ct = c_type(self.program, elem);
+                let l = self.raw(list);
+                let bounds: Vec<&Expr> = [start, end].into_iter().flatten().map(|b| &**b).collect();
+                let l = if bounds.iter().any(|b| has_effects(b)) && !is_simple(&l) {
+                    self.temp(list.ty, l)
+                } else {
+                    l
+                };
+                let mut values = self.ordered(&bounds).into_iter();
+                let start = start.as_ref().and_then(|_| values.next());
+                let end = end.as_ref().and_then(|_| values.next());
+                let slice = format!(
+                    "wh_slice({l}, {}, {}, {}, {}, sizeof({ct}))",
+                    start.is_some(),
+                    start.unwrap_or_else(|| "0".into()),
+                    end.is_some(),
+                    end.unwrap_or_else(|| "0".into()),
+                );
+                let slice = if needs_clone(self.program, elem) {
+                    format!("wh_clone_list_{id}({slice})")
+                } else {
+                    slice
+                };
+                self.temp(expr.ty, slice)
+            }
             ExprKind::Field { expr: base, field } => {
-                let value = self.expr(base);
+                let value = self.raw(base);
                 let Type::Struct(id) = base.ty else {
                     unreachable!()
                 };
@@ -1414,7 +1708,8 @@ impl<'p> FnEmitter<'p> {
         if matches!(op, And | Or) {
             return self.short_circuit(op, lhs, rhs);
         }
-        let [a, b]: [String; 2] = self.ordered(&[lhs, rhs]).try_into().unwrap();
+        let view = matches!(op, Eq | NotEq);
+        let [a, b]: [String; 2] = self.ordered_with(&[lhs, rhs], view).try_into().unwrap();
         let c_op = |op: BinaryOp| match op {
             Eq => "==",
             NotEq => "!=",
@@ -1448,7 +1743,7 @@ impl<'p> FnEmitter<'p> {
                 Pow => format!("pow({a}, {b})"),
                 op => format!("({a} {} {b})", c_op(op)),
             },
-            Type::Struct(_) | Type::Enum(_) | Type::Optional(_) => match op {
+            Type::Struct(_) | Type::Enum(_) | Type::Optional(_) | Type::List(_) => match op {
                 Eq => equal(self.program, lhs.ty, &a, &b),
                 NotEq => format!("(!{})", equal(self.program, lhs.ty, &a, &b)),
                 _ => unreachable!("the checker allows only == and != on structs and enums"),
@@ -1502,6 +1797,55 @@ impl<'p> FnEmitter<'p> {
                 self.temp(Type::Str, format!("wh_input({prompt})"))
             }
             Builtin::ToString(value) => self.string_of(value),
+            Builtin::Len(value) => {
+                let text = self.raw(value);
+                format!("({text}).len")
+            }
+            Builtin::Push { list, value } => {
+                let Type::List(id) = list.ty else {
+                    unreachable!()
+                };
+                let ct = c_type(self.program, self.program.lists[id]);
+                let place = self.raw(list);
+                let item = self.expr(value);
+                let item = if is_simple(&item) {
+                    item
+                } else {
+                    self.temp(value.ty, item)
+                };
+                let p = self.fresh();
+                self.line(format!("wh_list *{p} = &({place});"));
+                self.line(format!("wh_list_reserve({p}, sizeof({ct}));"));
+                self.line(format!("(({ct} *){p}->data)[{p}->len++] = {item};"));
+                "/* void */".into()
+            }
+            Builtin::Pop(list) => {
+                let Type::List(id) = list.ty else {
+                    unreachable!()
+                };
+                let ct = c_type(self.program, self.program.lists[id]);
+                let elem = self.program.lists[id];
+                let optional_id = self
+                    .program
+                    .optionals
+                    .iter()
+                    .position(|&t| t == elem)
+                    .expect("the checker made the `?T` of `pop`");
+                let optional = c_type(self.program, Type::Optional(optional_id));
+                let place = self.raw(list);
+                let (p, r) = (self.fresh(), self.fresh());
+                self.line(format!("wh_list *{p} = &({place});"));
+                self.line(format!("{optional} {r} = {{ .has = false }};"));
+                self.line(format!(
+                    "if ({p}->len > 0) {{ {r}.has = true; {r}.value = (({ct} *){p}->data)[--{p}->len]; }}"
+                ));
+                r
+            }
+            Builtin::Clear(list) => {
+                let place = self.raw(list);
+                self.line(format!("{place} = (wh_list){{0}};"));
+                "/* void */".into()
+            }
             Builtin::Error(message) | Builtin::ErrorMessage(message) => self.expr(message),
             Builtin::ToInt(value) => {
                 let text = self.expr(value);
@@ -1539,6 +1883,7 @@ fn show(program: &Program, value: String, ty: Type) -> String {
         Type::Enum(id) => format!("wh_show_{}({value})", ident(&program.enums[id].name)),
         Type::Optional(id) => format!("wh_show_opt_{id}({value})"),
         Type::Result(id) => format!("wh_show_res_{id}({value})"),
+        Type::List(id) => format!("wh_show_list_{id}({value})"),
         Type::Int => format!("wh_int_str({value})"),
         Type::Float => format!("wh_float_str({value})"),
         Type::Bool => format!("wh_bool_str({value})"),
@@ -1596,6 +1941,9 @@ fn has_effects(expr: &Expr) -> bool {
         | ExprKind::Local(_)
         | ExprKind::Error => false,
         ExprKind::Unary { expr, .. } | ExprKind::Field { expr, .. } => has_effects(expr),
+        ExprKind::Index { list, index } => has_effects(list) || has_effects(index),
+        // They write statements of their own.
+        ExprKind::List(_) | ExprKind::Slice { .. } => true,
         ExprKind::None | ExprKind::Ok(None) => false,
         ExprKind::Some(value) | ExprKind::Ok(Some(value)) | ExprKind::Fail(value) => {
             has_effects(value)
@@ -1613,7 +1961,12 @@ fn has_effects(expr: &Expr) -> bool {
         | ExprKind::Loop(_)
         | ExprKind::Match { .. } => true,
         ExprKind::Builtin(builtin) => match builtin {
-            Builtin::Print { .. } | Builtin::Input { .. } => true,
+            Builtin::Print { .. }
+            | Builtin::Input { .. }
+            | Builtin::Push { .. }
+            | Builtin::Pop(_)
+            | Builtin::Clear(_) => true,
+            Builtin::Len(e) => has_effects(e),
             Builtin::ToString(e)
             | Builtin::ToInt(e)
             | Builtin::ToFloat(e)

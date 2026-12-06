@@ -1,0 +1,4 @@
+1
+--- stderr
+panic: list index out of range
+--- exit code 101
