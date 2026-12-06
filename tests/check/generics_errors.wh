@@ -1,0 +1,57 @@
+interface Shape {
+    fn area() -> float
+}
+
+struct Circle implements Shape {
+    r: float
+    fn area() -> float = self.r
+}
+
+struct Blob implements Shape {
+    size: float
+}
+
+struct Wrong implements Shape {
+    fn area() -> int = 1
+}
+
+struct Plain {
+    x: int
+}
+
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn max[T: Comparable](a: T, b: T) -> T {
+    if a > b { return a }
+    return b
+}
+
+fn need[S: Shape](s: S) {
+}
+
+fn make[T]() -> int = 1
+
+fn bad_bound[T: Missing](x: T) {
+}
+
+fn twice[T, T](x: T) {
+}
+
+fn main() {
+    bad_bound(1)
+    let a: Pair = Pair(first: 1, second: 2)
+    let b: Pair[int] = Pair[int](1)
+    let c: int[string] = 1
+    let d: Shape = 1
+    print(max(Plain(x: 1), Plain(x: 2)))
+    need(Plain(x: 1))
+    need(Blob(size: 1.0))
+    make()
+    let e = max[int, int](1, 2)
+    let f = print[int](1)
+    let g = Pair
+    let h: Pair[int, Nope] = 1
+}

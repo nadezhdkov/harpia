@@ -1,0 +1,9 @@
+9 2.5 pear
+5 hi true
+Pair[string, int](first: "Hope", second: 22) Pair[int, string](first: 22, second: "Hope") (Hope, 22)
+1 2
+Just(value: 5) Nothing 5 7
+15.0
+circle 12.0
+square 9.0
+2.0

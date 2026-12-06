@@ -8,7 +8,7 @@
 use crate::ast::{BinaryOp, UnaryOp};
 use crate::span::Span;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Type {
     Int,
     Float,

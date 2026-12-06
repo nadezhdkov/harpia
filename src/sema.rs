@@ -108,6 +108,44 @@ struct EnumInfo {
     methods: HashMap<String, usize>,
 }
 
+/// A generic `struct` or `enum`, kept as written until it is used with types.
+#[derive(Debug, Clone)]
+enum GenericType {
+    Struct(ast::TypeDecl),
+    Enum(ast::EnumDecl),
+}
+
+/// A function or method whose body still has to be checked, with the types its
+/// type parameters stand for (empty for ordinary code).
+struct Pending {
+    id: usize,
+    decl: ast::FnDecl,
+    env: HashMap<String, Type>,
+}
+
+/// A method an interface asks for.
+#[derive(Debug, Clone)]
+struct InterfaceMethod {
+    name: String,
+    mutable: bool,
+    params: Vec<Type>,
+    ret: Type,
+}
+
+#[derive(Debug, Clone)]
+struct InterfaceInfo {
+    name: String,
+    methods: Vec<InterfaceMethod>,
+}
+
+/// A constraint that could not be checked yet because methods were not declared.
+struct LateBound {
+    ty: Type,
+    interface: usize,
+    param: String,
+    span: Span,
+}
+
 /// What `match_args` is matching: messages speak of arguments or of fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ArgsOf {
@@ -156,6 +194,22 @@ struct Checker {
     /// The `T` of every `?T` and `!T` used so far (see `hir::Program`).
     optionals: Vec<Type>,
     results: Vec<Type>,
+    /// Generic functions, structs and enums by name, as written.
+    generic_fns: HashMap<String, ast::FnDecl>,
+    generic_types: HashMap<String, GenericType>,
+    /// What the type parameters of the code being checked stand for.
+    type_env: HashMap<String, Type>,
+    /// The function or type made from a generic and these types.
+    fn_instances: HashMap<(String, Vec<Type>), usize>,
+    type_instances: HashMap<(String, Vec<Type>), Type>,
+    /// The generic and the types an instance was made from.
+    instance_args: HashMap<Type, (String, Vec<Type>)>,
+    pending: Vec<Pending>,
+    interfaces: Vec<InterfaceInfo>,
+    interface_ids: HashMap<String, usize>,
+    /// Set once every method is declared; constraints on interfaces wait for it.
+    signatures_ready: bool,
+    late_bounds: Vec<LateBound>,
     consts: HashMap<String, Expr>,
     /// Declarations already reported as not supported yet: uses of their
     /// names are not reported again.
@@ -442,6 +496,14 @@ impl Checker {
         // function signatures, then bodies.
         let mut structs = Vec::new();
         let mut enums = Vec::new();
+        let mut interface_decls = Vec::new();
+        for item in &program.items {
+            if let ast::ItemKind::Interface(decl) = &item.kind
+                && let Some(id) = self.declare_interface(decl)
+            {
+                interface_decls.push((id, decl));
+            }
+        }
         for item in &program.items {
             if let ast::ItemKind::Struct(decl) = &item.kind
                 && let Some(id) = self.declare_struct(decl)
@@ -465,17 +527,27 @@ impl Checker {
         for &(id, decl) in &enums {
             self.enum_variants(id, decl);
         }
+        for &(id, decl) in &interface_decls {
+            self.interface_methods(id, decl);
+        }
         self.check_cycles();
 
-        let mut bodies = Vec::new();
+        let mut implements = Vec::new();
         for item in &program.items {
             if let Some(attr) = item.attrs.first() {
                 self.unsupported("attributes are", 10, attr.span);
             }
             match &item.kind {
+                ast::ItemKind::Fn(decl) if !decl.generics.is_empty() => {
+                    self.declare_generic_fn(decl)
+                }
                 ast::ItemKind::Fn(decl) => {
                     if let Some(id) = self.declare_fn(decl, None) {
-                        bodies.push((id, decl));
+                        self.pending.push(Pending {
+                            id,
+                            decl: decl.clone(),
+                            env: HashMap::new(),
+                        });
                     }
                 }
                 ast::ItemKind::Const(_) => {}
@@ -484,18 +556,28 @@ impl Checker {
                     else {
                         continue;
                     };
+                    for interface in &decl.implements {
+                        implements.push((Type::Struct(owner), interface.clone()));
+                    }
                     for member in &decl.members {
                         if let Some(attr) = member.attrs.first() {
                             self.unsupported("attributes are", 10, attr.span);
                         }
                         match &member.kind {
+                            ast::MemberKind::Method(method) if !method.generics.is_empty() => {
+                                self.unsupported("generic methods are", 4, method.generics[0].name.span)
+                            }
                             ast::MemberKind::Method(method) => {
                                 let receiver = Receiver {
                                     owner: Type::Struct(owner),
                                     mutable: method.is_mut,
                                 };
                                 if let Some(id) = self.declare_fn(method, Some(receiver)) {
-                                    bodies.push((id, method));
+                                    self.pending.push(Pending {
+                                        id,
+                                        decl: method.clone(),
+                                        env: HashMap::new(),
+                                    });
                                 }
                             }
                             ast::MemberKind::Init { .. } => self.report(
@@ -526,13 +608,23 @@ impl Checker {
                             self.unsupported("attributes are", 10, attr.span);
                         }
                         match &member.kind {
+                            ast::MemberKind::Method(method) if !method.generics.is_empty() => self
+                                .unsupported(
+                                    "generic methods are",
+                                    4,
+                                    method.generics[0].name.span,
+                                ),
                             ast::MemberKind::Method(method) => {
                                 let receiver = Receiver {
                                     owner: Type::Enum(owner),
                                     mutable: method.is_mut,
                                 };
                                 if let Some(id) = self.declare_fn(method, Some(receiver)) {
-                                    bodies.push((id, method));
+                                    self.pending.push(Pending {
+                                        id,
+                                        decl: method.clone(),
+                                        env: HashMap::new(),
+                                    });
                                 }
                             }
                             ast::MemberKind::Field(_) => self.report(
@@ -552,10 +644,7 @@ impl Checker {
                         }
                     }
                 }
-                ast::ItemKind::Interface(decl) => {
-                    self.unsupported("interfaces are", 4, decl.name.span);
-                    self.unsupported_names.insert(decl.name.name.clone());
-                }
+                ast::ItemKind::Interface(_) => {}
                 ast::ItemKind::Import(import) => self.unsupported("imports are", 6, import.span),
                 ast::ItemKind::ExternFn { decl, .. } => {
                     self.unsupported("extern functions are", 8, decl.name.span);
@@ -565,12 +654,43 @@ impl Checker {
         }
 
         let main = self.check_main();
-        // Methods come after the functions in `bodies`; ids follow declaration order.
-        bodies.sort_by_key(|(id, _)| *id);
-        let mut functions = Vec::with_capacity(bodies.len());
-        for (id, decl) in bodies {
-            debug_assert_eq!(id, functions.len());
-            functions.push(self.check_fn(id, decl));
+
+        // Every method is declared: `implements` and constraints can be checked.
+        self.signatures_ready = true;
+        for (ty, interface) in implements {
+            self.check_implements(ty, &interface);
+        }
+        for bound in std::mem::take(&mut self.late_bounds) {
+            self.check_interface_bound(bound.ty, bound.interface, &bound.param, bound.span);
+        }
+
+        // Bodies are checked one by one; checking one can make instances of
+        // generics, whose bodies join the queue.
+        let mut checked: HashMap<usize, Function> = HashMap::new();
+        while let Some(pending) = self.pending.pop() {
+            let before = self.diagnostics.len();
+            let function = self.check_fn(pending.id, &pending.decl, pending.env.clone());
+            if !pending.env.is_empty() {
+                let name = self.functions[pending.id].name.clone();
+                for diagnostic in &mut self.diagnostics[before..] {
+                    let note = format!("while checking `{name}`");
+                    diagnostic.help = Some(match diagnostic.help.take() {
+                        Some(help) => format!("{help} ({note})"),
+                        None => note,
+                    });
+                }
+            }
+            checked.insert(pending.id, function);
+        }
+        // Instances made while checking bodies can hold themselves too.
+        self.check_cycles();
+        let mut functions = Vec::with_capacity(self.functions.len());
+        for id in 0..self.functions.len() {
+            functions.push(
+                checked
+                    .remove(&id)
+                    .expect("every declared function has a body"),
+            );
         }
         Some(hir::Program {
             structs: self.structs.clone(),
@@ -585,13 +705,13 @@ impl Checker {
     /// Registers a struct's name; its fields come later, once every type name is known.
     fn declare_struct(&mut self, decl: &ast::TypeDecl) -> Option<StructId> {
         let name = &decl.name.name;
-        if let Some(generic) = decl.generics.first() {
-            self.unsupported("generic structs are", 4, generic.name.span);
-            self.unsupported_names.insert(name.clone());
+        if !decl.generics.is_empty() {
+            self.declare_generic_type(
+                &decl.name,
+                &decl.generics,
+                GenericType::Struct(decl.clone()),
+            );
             return None;
-        }
-        if let Some(interface) = decl.implements.first() {
-            self.unsupported("`implements` is", 4, interface.span);
         }
         let taken = if BUILTIN_TYPES.contains(&name.as_str()) {
             Some(format!("`{name}` is a built-in type"))
@@ -599,6 +719,10 @@ impl Checker {
             Some(format!("the struct `{name}` is defined twice"))
         } else if self.enum_ids.contains_key(name) {
             Some(format!("`{name}` is already the name of an enum"))
+        } else if self.name_is_generic_or_interface(name) {
+            Some(format!(
+                "`{name}` is already the name of a generic or an interface"
+            ))
         } else {
             None
         };
@@ -626,9 +750,8 @@ impl Checker {
     /// Registers an enum's name; its variants come later, once every type name is known.
     fn declare_enum(&mut self, decl: &ast::EnumDecl) -> Option<EnumId> {
         let name = &decl.name.name;
-        if let Some(generic) = decl.generics.first() {
-            self.unsupported("generic enums are", 4, generic.name.span);
-            self.unsupported_names.insert(name.clone());
+        if !decl.generics.is_empty() {
+            self.declare_generic_type(&decl.name, &decl.generics, GenericType::Enum(decl.clone()));
             return None;
         }
         let taken = if BUILTIN_TYPES.contains(&name.as_str()) {
@@ -637,6 +760,10 @@ impl Checker {
             Some(format!("the enum `{name}` is defined twice"))
         } else if self.struct_ids.contains_key(name) {
             Some(format!("`{name}` is already the name of a struct"))
+        } else if self.name_is_generic_or_interface(name) {
+            Some(format!(
+                "`{name}` is already the name of a generic or an interface"
+            ))
         } else {
             None
         };
@@ -902,6 +1029,9 @@ impl Checker {
     fn resolve_type(&mut self, ty: &ast::TypeExpr) -> Type {
         match &ty.kind {
             ast::TypeKind::Named { path, args } if path.len() == 1 && args.is_empty() => {
+                if let Some(&ty) = self.type_env.get(&path[0].name) {
+                    return ty;
+                }
                 match path[0].name.as_str() {
                     "int" | "i64" => Type::Int,
                     "float" | "f64" => Type::Float,
@@ -919,6 +1049,33 @@ impl Checker {
                         Type::Struct(self.struct_ids[name])
                     }
                     name if self.enum_ids.contains_key(name) => Type::Enum(self.enum_ids[name]),
+                    name if self.generic_types.contains_key(name) => {
+                        let needs = self.generic_params_of(name).join(", ");
+                        self.report(
+                            Diagnostic::error(
+                                "E0235",
+                                format!("`{name}` needs type arguments"),
+                                ty.span,
+                            )
+                            .with_help(format!(
+                                "write `{name}[{needs}]` with the types it should hold"
+                            )),
+                        );
+                        Type::Error
+                    }
+                    name if self.interface_ids.contains_key(name) => {
+                        self.report(
+                            Diagnostic::error(
+                                "E0240",
+                                format!("`{name}` is an interface, which cannot be the type of a value yet"),
+                                ty.span,
+                            )
+                            .with_help(format!(
+                                "use it as a constraint instead: `fn show[T: {name}](item: T)`; values of an interface type need references, which arrive with classes in roadmap phase 5"
+                            )),
+                        );
+                        Type::Error
+                    }
                     name => {
                         let mut diagnostic =
                             Diagnostic::error("E0204", format!("unknown type `{name}`"), ty.span);
@@ -934,8 +1091,34 @@ impl Checker {
                     }
                 }
             }
+            ast::TypeKind::Named { path, args } if path.len() == 1 && !args.is_empty() => {
+                let name = path[0].name.clone();
+                let types: Vec<Type> = args.iter().map(|a| self.resolve_type(a)).collect();
+                if types.contains(&Type::Error) {
+                    return Type::Error;
+                }
+                if self.generic_types.contains_key(&name) {
+                    return self.instantiate_type(&name, types, ty.span);
+                }
+                let known = self.struct_ids.contains_key(&name)
+                    || self.enum_ids.contains_key(&name)
+                    || matches!(name.as_str(), "int" | "float" | "bool" | "string" | "void");
+                if known {
+                    self.report(
+                        Diagnostic::error("E0235", format!("`{name}` is not generic"), ty.span)
+                            .with_help("remove the type arguments"),
+                    );
+                } else {
+                    self.report(Diagnostic::error(
+                        "E0204",
+                        format!("unknown type `{name}`"),
+                        ty.span,
+                    ));
+                }
+                Type::Error
+            }
             ast::TypeKind::Named { args, .. } if !args.is_empty() => {
-                self.unsupported("generic types are", 4, ty.span);
+                self.unsupported("module paths in types are", 6, ty.span);
                 Type::Error
             }
             ast::TypeKind::Named { .. } => {
@@ -991,7 +1174,18 @@ impl Checker {
     }
 
     fn declare_fn(&mut self, decl: &ast::FnDecl, receiver: Option<Receiver>) -> Option<usize> {
-        let name = &decl.name.name;
+        self.declare_fn_as(decl, receiver, None)
+    }
+
+    /// Declares a function; `instance_name` names an instance of a generic, which
+    /// no name clash can concern.
+    fn declare_fn_as(
+        &mut self,
+        decl: &ast::FnDecl,
+        receiver: Option<Receiver>,
+        instance_name: Option<&str>,
+    ) -> Option<usize> {
+        let name = &instance_name.map_or_else(|| decl.name.name.clone(), str::to_string);
         let taken = match receiver {
             Some(Receiver {
                 owner: Type::Struct(owner),
@@ -1035,9 +1229,14 @@ impl Checker {
             None if self.function_ids.contains_key(name) => {
                 Some(format!("the function `{name}` is defined twice"))
             }
+            None if instance_name.is_none() && self.name_is_generic_or_interface(name) => Some(
+                format!("`{name}` is already the name of a generic or an interface"),
+            ),
             None => None,
         };
-        if let Some(message) = taken {
+        if instance_name.is_none()
+            && let Some(message) = taken
+        {
             let what = if receiver.is_some() {
                 "method"
             } else {
@@ -1049,10 +1248,6 @@ impl Checker {
             );
             return None;
         }
-        if let Some(generic) = decl.generics.first() {
-            self.unsupported("generic functions are", 4, generic.name.span);
-        }
-
         let mut params: Vec<ParamSig> = Vec::new();
         for param in &decl.params {
             let ty = self.resolve_type(&param.ty);
@@ -1086,11 +1281,11 @@ impl Checker {
             None => Type::Void,
         };
 
-        let id = self.functions.len();
         let full_name = match receiver {
             Some(r) => format!("{}.{name}", self.tn(r.owner)),
             None => name.clone(),
         };
+        let id = self.functions.len();
         self.functions.push(Signature {
             name: full_name,
             span: decl.name.span,
@@ -1178,7 +1373,8 @@ impl Checker {
         names
     }
 
-    fn check_fn(&mut self, id: usize, decl: &ast::FnDecl) -> Function {
+    fn check_fn(&mut self, id: usize, decl: &ast::FnDecl, env: HashMap<String, Type>) -> Function {
+        self.type_env = env;
         let sig = self.functions[id].clone();
         self.locals = Vec::new();
         self.scopes = vec![HashMap::new()];
@@ -2018,6 +2214,15 @@ impl Checker {
         if !optional && let Some(id) = self.enum_path(base) {
             return self.variant_expr(id, name, None, span);
         }
+        if !optional && let Some((generic, explicit)) = self.generic_enum_base(base) {
+            return match explicit {
+                Some(targs) => match self.instantiate_type(&generic, targs, span) {
+                    Type::Enum(id) => self.variant_expr(id, name, None, span),
+                    _ => error_expr(span),
+                },
+                None => self.generic_variant_infer(&generic, Some(name), None, &[], span),
+            };
+        }
         let value = self.expr(base);
         if optional {
             return self.opt_chain(value, base, name, None, span);
@@ -2269,6 +2474,16 @@ impl Checker {
     }
 
     fn construct(&mut self, id: StructId, args: &[ast::Arg], span: Span) -> Expr {
+        self.construct_with(id, args, None, span)
+    }
+
+    fn construct_with(
+        &mut self,
+        id: StructId,
+        args: &[ast::Arg],
+        values: Option<Vec<Expr>>,
+        span: Span,
+    ) -> Expr {
         let params: Vec<ParamSig> = self.structs[id]
             .fields
             .iter()
@@ -2280,7 +2495,7 @@ impl Checker {
             })
             .collect();
         let name = self.structs[id].name.clone();
-        match self.match_args(&name, &params, args, span, ArgsOf::Struct) {
+        match self.match_args_with(&name, &params, args, values, span, ArgsOf::Struct) {
             Some((args, order)) => Expr {
                 kind: ExprKind::Construct { id, args, order },
                 ty: Type::Struct(id),
@@ -2335,6 +2550,17 @@ impl Checker {
         id: EnumId,
         name: &ast::Ident,
         args: Option<&[ast::Arg]>,
+        span: Span,
+    ) -> Expr {
+        self.variant_expr_with(id, name, args, None, span)
+    }
+
+    fn variant_expr_with(
+        &mut self,
+        id: EnumId,
+        name: &ast::Ident,
+        args: Option<&[ast::Arg]>,
+        values: Option<Vec<Expr>>,
         span: Span,
     ) -> Expr {
         let Some(variant) = self.variant_index(id, &name.name) else {
@@ -2394,10 +2620,11 @@ impl Checker {
             })
             .collect();
         let full_name = format!("{}.{}", self.enums[id].name, name.name);
-        match self.match_args(
+        match self.match_args_with(
             &full_name,
             &params,
             args.unwrap_or(&[]),
+            values,
             span,
             ArgsOf::Struct,
         ) {
@@ -3316,6 +3543,837 @@ impl Checker {
         })
     }
 
+    // -----------------------------------------------------------------------
+    // Generics and interfaces
+    // -----------------------------------------------------------------------
+
+    fn name_is_generic_or_interface(&self, name: &str) -> bool {
+        self.generic_fns.contains_key(name)
+            || self.generic_types.contains_key(name)
+            || self.interface_ids.contains_key(name)
+    }
+
+    /// The type parameter names of a generic struct or enum.
+    fn generic_params_of(&self, name: &str) -> Vec<String> {
+        let generics = match self.generic_types.get(name) {
+            Some(GenericType::Struct(decl)) => &decl.generics,
+            Some(GenericType::Enum(decl)) => &decl.generics,
+            None => return Vec::new(),
+        };
+        generics.iter().map(|g| g.name.name.clone()).collect()
+    }
+
+    fn declare_generic_fn(&mut self, decl: &ast::FnDecl) {
+        let name = &decl.name.name;
+        let taken = BUILTINS.contains(&name.as_str())
+            || self.function_ids.contains_key(name)
+            || self.struct_ids.contains_key(name)
+            || self.enum_ids.contains_key(name)
+            || self.name_is_generic_or_interface(name);
+        if taken {
+            self.report(
+                Diagnostic::error(
+                    "E0213",
+                    format!("`{name}` is already taken by another function, type or built-in"),
+                    decl.name.span,
+                )
+                .with_help("choose another name for this function"),
+            );
+            return;
+        }
+        if name == "main" {
+            self.report(Diagnostic::error(
+                "E0212",
+                "`main` cannot be generic",
+                decl.name.span,
+            ));
+            return;
+        }
+        self.check_generic_params(&decl.generics);
+        self.generic_fns.insert(name.clone(), decl.clone());
+    }
+
+    fn declare_generic_type(
+        &mut self,
+        name: &ast::Ident,
+        generics: &[ast::GenericParam],
+        kind: GenericType,
+    ) {
+        let taken = BUILTIN_TYPES.contains(&name.name.as_str())
+            || self.struct_ids.contains_key(&name.name)
+            || self.enum_ids.contains_key(&name.name)
+            || self.function_ids.contains_key(&name.name)
+            || self.name_is_generic_or_interface(&name.name);
+        if taken {
+            self.report(
+                Diagnostic::error(
+                    "E0213",
+                    format!(
+                        "`{}` is already taken by another type, function or built-in",
+                        name.name
+                    ),
+                    name.span,
+                )
+                .with_help("choose another name for this type"),
+            );
+            return;
+        }
+        self.check_generic_params(generics);
+        self.generic_types.insert(name.name.clone(), kind);
+    }
+
+    /// Type parameters have distinct names that no type already has.
+    fn check_generic_params(&mut self, generics: &[ast::GenericParam]) {
+        let mut seen: Vec<&str> = Vec::new();
+        for generic in generics {
+            if seen.contains(&generic.name.name.as_str()) {
+                self.report(Diagnostic::error(
+                    "E0207",
+                    format!(
+                        "the type parameter `{}` is declared twice",
+                        generic.name.name
+                    ),
+                    generic.name.span,
+                ));
+            }
+            seen.push(&generic.name.name);
+        }
+    }
+
+    // ----- interfaces
+
+    fn declare_interface(&mut self, decl: &ast::InterfaceDecl) -> Option<usize> {
+        let name = &decl.name.name;
+        if let Some(generic) = decl.generics.first() {
+            self.unsupported("generic interfaces are", 4, generic.name.span);
+            return None;
+        }
+        let taken = BUILTIN_TYPES.contains(&name.as_str())
+            || self.interface_ids.contains_key(name)
+            || self.struct_ids.contains_key(name)
+            || self.enum_ids.contains_key(name);
+        if taken {
+            self.report(
+                Diagnostic::error(
+                    "E0213",
+                    format!("`{name}` is already the name of a type, an interface or a built-in"),
+                    decl.name.span,
+                )
+                .with_help("choose another name for this interface"),
+            );
+            return None;
+        }
+        let id = self.interfaces.len();
+        self.interfaces.push(InterfaceInfo {
+            name: name.clone(),
+            methods: Vec::new(),
+        });
+        self.interface_ids.insert(name.clone(), id);
+        Some(id)
+    }
+
+    fn interface_methods(&mut self, id: usize, decl: &ast::InterfaceDecl) {
+        for method in &decl.methods {
+            if method.body.is_some() {
+                self.unsupported("default methods in interfaces are", 4, method.name.span);
+            }
+            if !method.generics.is_empty() {
+                self.unsupported("generic methods are", 4, method.generics[0].name.span);
+                continue;
+            }
+            if self.interfaces[id]
+                .methods
+                .iter()
+                .any(|m| m.name == method.name.name)
+            {
+                self.report(Diagnostic::error(
+                    "E0207",
+                    format!("the method `{}` is declared twice", method.name.name),
+                    method.name.span,
+                ));
+                continue;
+            }
+            let params: Vec<Type> = method
+                .params
+                .iter()
+                .map(|p| self.resolve_type(&p.ty))
+                .collect();
+            let ret = match &method.ret {
+                Some(ty) => self.resolve_type(ty),
+                None => Type::Void,
+            };
+            self.interfaces[id].methods.push(InterfaceMethod {
+                name: method.name.name.clone(),
+                mutable: method.is_mut,
+                params,
+                ret,
+            });
+        }
+    }
+
+    /// `Ok` when `ty` has every method of the interface; else what is wrong.
+    fn implements(&self, ty: Type, interface: usize) -> Result<(), String> {
+        let methods = match ty {
+            Type::Struct(id) => &self.struct_info[id].methods,
+            Type::Enum(id) => &self.enum_info[id].methods,
+            other => {
+                return Err(format!("{} has no methods", self.a_type(other)));
+            }
+        };
+        for wanted in &self.interfaces[interface].methods {
+            let Some(&func) = methods.get(&wanted.name) else {
+                return Err(format!("it has no method `{}`", wanted.name));
+            };
+            let sig = &self.functions[func];
+            let mutable = sig.receiver.is_some_and(|r| r.mutable);
+            if mutable != wanted.mutable {
+                let (has, wants) = if mutable {
+                    ("mut fn", "fn")
+                } else {
+                    ("fn", "mut fn")
+                };
+                return Err(format!(
+                    "`{}` is a `{has}`, but the interface wants a `{wants}`",
+                    wanted.name
+                ));
+            }
+            let have: Vec<Type> = sig.params.iter().map(|p| p.ty).collect();
+            if have != wanted.params {
+                let list = |types: &[Type]| {
+                    types
+                        .iter()
+                        .map(|&t| self.tn(t))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                return Err(format!(
+                    "`{}` takes ({}), but the interface wants ({})",
+                    wanted.name,
+                    list(&have),
+                    list(&wanted.params)
+                ));
+            }
+            if sig.ret != wanted.ret {
+                return Err(format!(
+                    "`{}` returns `{}`, but the interface wants `{}`",
+                    wanted.name,
+                    self.tn(sig.ret),
+                    self.tn(wanted.ret)
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// `struct S implements I`: `S` must have the methods of `I`.
+    fn check_implements(&mut self, ty: Type, interface: &ast::TypeExpr) {
+        let name = match &interface.kind {
+            ast::TypeKind::Named { path, args } if path.len() == 1 && args.is_empty() => {
+                path[0].name.clone()
+            }
+            _ => {
+                self.report(Diagnostic::error(
+                    "E0240",
+                    "`implements` needs the name of an interface",
+                    interface.span,
+                ));
+                return;
+            }
+        };
+        let Some(&id) = self.interface_ids.get(&name) else {
+            if !self.unsupported_names.contains(&name) {
+                let mut diagnostic = Diagnostic::error(
+                    "E0240",
+                    format!("`{name}` is not an interface"),
+                    interface.span,
+                );
+                if let Some(similar) = closest(&name, self.interface_ids.keys().map(String::as_str))
+                {
+                    diagnostic = diagnostic.with_help(format!("did you mean `{similar}`?"));
+                }
+                self.report(diagnostic);
+            }
+            return;
+        };
+        if let Err(reason) = self.implements(ty, id) {
+            self.report(
+                Diagnostic::error(
+                    "E0239",
+                    format!("`{}` does not implement `{name}`", self.tn(ty)),
+                    interface.span,
+                )
+                .with_help(reason),
+            );
+        }
+    }
+
+    fn check_interface_bound(&mut self, ty: Type, interface: usize, param: &str, span: Span) {
+        if let Err(reason) = self.implements(ty, interface) {
+            let name = self.interfaces[interface].name.clone();
+            self.report(
+                Diagnostic::error(
+                    "E0238",
+                    format!(
+                        "`{}` cannot be used for `{param}`, which must implement `{name}`",
+                        self.tn(ty)
+                    ),
+                    span,
+                )
+                .with_help(reason),
+            );
+        }
+    }
+
+    /// Whether `ty` is allowed for a type parameter with this bound (`T: Comparable`).
+    fn check_bound(&mut self, ty: Type, generic: &ast::GenericParam, span: Span) -> bool {
+        let Some(bound) = &generic.bound else {
+            return true;
+        };
+        let errors = self.diagnostics.len();
+        let name = match &bound.kind {
+            ast::TypeKind::Named { path, args } if path.len() == 1 && args.is_empty() => {
+                path[0].name.as_str()
+            }
+            _ => {
+                self.report(Diagnostic::error(
+                    "E0237",
+                    "a constraint is the name of an interface or of a built-in constraint",
+                    bound.span,
+                ));
+                return false;
+            }
+        };
+        let param = &generic.name.name;
+        let (ok, wants) = match name {
+            "Comparable" => (
+                matches!(ty, Type::Int | Type::Float | Type::Str),
+                "numbers and strings, which can be ordered with `<` and `>`",
+            ),
+            "Numeric" => (matches!(ty, Type::Int | Type::Float), "`int` and `float`"),
+            "Equatable" => (self.comparable(ty), "types that can be compared with `==`"),
+            other => {
+                match self.interface_ids.get(other).copied() {
+                    Some(id) if self.signatures_ready => self.check_interface_bound(ty, id, param, span),
+                    Some(id) => self.late_bounds.push(LateBound {
+                        ty,
+                        interface: id,
+                        param: param.clone(),
+                        span,
+                    }),
+                    None => self.report(
+                        Diagnostic::error("E0237", format!("unknown constraint `{other}`"), bound.span)
+                            .with_help("a constraint is an interface, or `Comparable`, `Numeric` or `Equatable`"),
+                    ),
+                }
+                return self.diagnostics.len() == errors;
+            }
+        };
+        if !ok {
+            self.report(
+                Diagnostic::error(
+                    "E0238",
+                    format!(
+                        "`{}` cannot be used for `{param}`, which must be `{name}`",
+                        self.tn(ty)
+                    ),
+                    span,
+                )
+                .with_help(format!("`{name}` is for {wants}")),
+            );
+        }
+        ok
+    }
+
+    // ----- instances
+
+    /// `Pair[string, int]`: the struct or enum made from the generic.
+    fn instantiate_type(&mut self, name: &str, targs: Vec<Type>, span: Span) -> Type {
+        let key = (name.to_string(), targs.clone());
+        if let Some(&ty) = self.type_instances.get(&key) {
+            return ty;
+        }
+        let generic = self.generic_types[name].clone();
+        let generics = match &generic {
+            GenericType::Struct(decl) => decl.generics.clone(),
+            GenericType::Enum(decl) => decl.generics.clone(),
+        };
+        if generics.len() != targs.len() {
+            let wanted = generics.len();
+            let plural = if wanted == 1 { "" } else { "s" };
+            self.report(Diagnostic::error(
+                "E0235",
+                format!(
+                    "`{name}` takes {wanted} type argument{plural}, but {} were given",
+                    targs.len()
+                ),
+                span,
+            ));
+            return Type::Error;
+        }
+        let mut bounds_ok = true;
+        for (generic, &ty) in generics.iter().zip(&targs) {
+            bounds_ok &= self.check_bound(ty, generic, span);
+        }
+        if !bounds_ok {
+            return Type::Error;
+        }
+        let env: HashMap<String, Type> = generics
+            .iter()
+            .map(|g| g.name.name.clone())
+            .zip(targs.iter().copied())
+            .collect();
+        let shown: Vec<String> = targs.iter().map(|&t| self.tn(t)).collect();
+        let full_name = format!("{name}[{}]", shown.join(", "));
+        let saved = std::mem::replace(&mut self.type_env, env.clone());
+        let ty = match generic {
+            GenericType::Struct(decl) => {
+                let id = self.structs.len();
+                self.structs.push(StructDef {
+                    name: full_name,
+                    fields: Vec::new(),
+                });
+                self.struct_info.push(StructInfo {
+                    span: decl.name.span,
+                    defaults: Vec::new(),
+                    methods: HashMap::new(),
+                });
+                let ty = Type::Struct(id);
+                self.type_instances.insert(key, ty);
+                self.instance_args.insert(ty, (name.to_string(), targs));
+                self.struct_fields(id, &decl);
+                for member in &decl.members {
+                    self.instance_member(member, ty, &env);
+                }
+                ty
+            }
+            GenericType::Enum(decl) => {
+                let id = self.enums.len();
+                self.enums.push(EnumDef {
+                    name: full_name,
+                    variants: Vec::new(),
+                });
+                self.enum_info.push(EnumInfo {
+                    span: decl.name.span,
+                    defaults: Vec::new(),
+                    methods: HashMap::new(),
+                });
+                let ty = Type::Enum(id);
+                self.type_instances.insert(key, ty);
+                self.instance_args.insert(ty, (name.to_string(), targs));
+                self.enum_variants(id, &decl);
+                for member in &decl.methods {
+                    self.instance_member(member, ty, &env);
+                }
+                ty
+            }
+        };
+        self.type_env = saved;
+        ty
+    }
+
+    /// A method of an instance: declared now, checked later with the type arguments.
+    fn instance_member(&mut self, member: &ast::Member, owner: Type, env: &HashMap<String, Type>) {
+        match &member.kind {
+            ast::MemberKind::Method(method) if !method.generics.is_empty() => {
+                self.unsupported("generic methods are", 4, method.generics[0].name.span)
+            }
+            ast::MemberKind::Method(method) => {
+                let receiver = Receiver {
+                    owner,
+                    mutable: method.is_mut,
+                };
+                if let Some(id) = self.declare_fn(method, Some(receiver)) {
+                    self.pending.push(Pending {
+                        id,
+                        decl: method.clone(),
+                        env: env.clone(),
+                    });
+                }
+            }
+            ast::MemberKind::Init { .. } => {
+                self.unsupported("`init` is", 5, member.span);
+            }
+            ast::MemberKind::Deinit(_) => {
+                self.unsupported("`deinit` is", 5, member.span);
+            }
+            ast::MemberKind::Field(_) => {}
+        }
+    }
+
+    /// `max[int]`: the function made from the generic `max`.
+    fn instantiate_fn(&mut self, name: &str, targs: Vec<Type>, span: Span) -> Option<usize> {
+        let key = (name.to_string(), targs.clone());
+        if let Some(&id) = self.fn_instances.get(&key) {
+            return Some(id);
+        }
+        let decl = self.generic_fns[name].clone();
+        if decl.generics.len() != targs.len() {
+            let wanted = decl.generics.len();
+            let plural = if wanted == 1 { "" } else { "s" };
+            self.report(Diagnostic::error(
+                "E0235",
+                format!(
+                    "`{name}` takes {wanted} type argument{plural}, but {} were given",
+                    targs.len()
+                ),
+                span,
+            ));
+            return None;
+        }
+        let mut bounds_ok = true;
+        for (generic, &ty) in decl.generics.iter().zip(&targs) {
+            bounds_ok &= self.check_bound(ty, generic, span);
+        }
+        if !bounds_ok {
+            return None;
+        }
+        let env: HashMap<String, Type> = decl
+            .generics
+            .iter()
+            .map(|g| g.name.name.clone())
+            .zip(targs.iter().copied())
+            .collect();
+        let shown: Vec<String> = targs.iter().map(|&t| self.tn(t)).collect();
+        let full_name = format!("{name}[{}]", shown.join(", "));
+        let saved = std::mem::replace(&mut self.type_env, env.clone());
+        let id = self.declare_fn_as(&decl, None, Some(&full_name));
+        self.type_env = saved;
+        let id = id?;
+        self.fn_instances.insert(key, id);
+        self.pending.push(Pending { id, decl, env });
+        Some(id)
+    }
+
+    /// Learns what the type parameters are from a value of type `arg` passed
+    /// where `pattern` is written.
+    fn unify(
+        &mut self,
+        pattern: &ast::TypeExpr,
+        arg: Type,
+        generics: &[ast::GenericParam],
+        bindings: &mut HashMap<String, Type>,
+    ) {
+        match &pattern.kind {
+            ast::TypeKind::Named { path, args } if path.len() == 1 => {
+                let name = &path[0].name;
+                if args.is_empty() && generics.iter().any(|g| &g.name.name == name) {
+                    if arg.has_value() {
+                        bindings.entry(name.clone()).or_insert(arg);
+                    }
+                } else if !args.is_empty()
+                    && let Some((generic, targs)) = self.instance_args.get(&arg).cloned()
+                    && &generic == name
+                    && targs.len() == args.len()
+                {
+                    for (pattern, targ) in args.iter().zip(targs) {
+                        self.unify(pattern, targ, generics, bindings);
+                    }
+                }
+            }
+            ast::TypeKind::Optional(inner) => match arg {
+                Type::Optional(id) => {
+                    let inner_ty = self.optionals[id];
+                    self.unify(inner, inner_ty, generics, bindings);
+                }
+                Type::NoneLit | Type::Error => {}
+                other => self.unify(inner, other, generics, bindings),
+            },
+            ast::TypeKind::Fallible(inner) => match arg {
+                Type::Result(id) => {
+                    let inner_ty = self.results[id];
+                    self.unify(inner, inner_ty, generics, bindings);
+                }
+                Type::Failure | Type::Error => {}
+                other => self.unify(inner, other, generics, bindings),
+            },
+            _ => {}
+        }
+    }
+
+    /// The type arguments learned from the arguments of a call, or `None` after
+    /// reporting the parameters that stay unknown.
+    fn infer(
+        &mut self,
+        what: &str,
+        generics: &[ast::GenericParam],
+        params: &[(&ast::TypeExpr, &str)],
+        args: &[ast::Arg],
+        values: &[Expr],
+        span: Span,
+    ) -> Option<Vec<Type>> {
+        let mut bindings = HashMap::new();
+        let mut positional = 0;
+        for (arg, value) in args.iter().zip(values) {
+            let index = match &arg.name {
+                None => {
+                    positional += 1;
+                    positional - 1
+                }
+                Some(name) => params
+                    .iter()
+                    .position(|p| p.1 == name.name)
+                    .unwrap_or(usize::MAX),
+            };
+            if let Some((pattern, _)) = params.get(index) {
+                self.unify(pattern, value.ty, generics, &mut bindings);
+            }
+        }
+        let missing: Vec<&str> = generics
+            .iter()
+            .map(|g| g.name.name.as_str())
+            .filter(|name| !bindings.contains_key(*name))
+            .collect();
+        if !missing.is_empty() {
+            let list: Vec<String> = missing.iter().map(|m| format!("`{m}`")).collect();
+            let all: Vec<&str> = generics.iter().map(|g| g.name.name.as_str()).collect();
+            self.report(
+                Diagnostic::error(
+                    "E0236",
+                    format!(
+                        "cannot tell what {} stand{} for in this use of `{what}`",
+                        list.join(" and "),
+                        if list.len() == 1 { "s" } else { "" }
+                    ),
+                    span,
+                )
+                .with_help(format!(
+                    "write the types: `{what}[{}]`",
+                    all.iter().map(|_| "...").collect::<Vec<_>>().join(", ")
+                )),
+            );
+            return None;
+        }
+        Some(generics.iter().map(|g| bindings[&g.name.name]).collect())
+    }
+
+    /// `max(a, b)` with a generic `max`; `explicit` holds the types of `max[int](a, b)`.
+    fn generic_call(
+        &mut self,
+        name: &str,
+        explicit: Option<Vec<Type>>,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        let decl = self.generic_fns[name].clone();
+        let values: Vec<Expr> = args.iter().map(|a| self.expr(&a.value)).collect();
+        let targs = match explicit {
+            Some(targs) => targs,
+            None => {
+                let params: Vec<(&ast::TypeExpr, &str)> = decl
+                    .params
+                    .iter()
+                    .map(|p| (&p.ty, p.name.name.as_str()))
+                    .collect();
+                match self.infer(name, &decl.generics, &params, args, &values, span) {
+                    Some(targs) => targs,
+                    None => return error_expr(span),
+                }
+            }
+        };
+        let Some(func) = self.instantiate_fn(name, targs, span) else {
+            return error_expr(span);
+        };
+        let sig = self.functions[func].clone();
+        match self.match_args_with(
+            &sig.name,
+            &sig.params,
+            args,
+            Some(values),
+            span,
+            ArgsOf::Function,
+        ) {
+            Some((args, order)) => Expr {
+                kind: ExprKind::Call { func, args, order },
+                ty: sig.ret,
+                span,
+            },
+            None => error_expr(span),
+        }
+    }
+
+    /// `Pair(first: 1, second: "a")` with a generic `Pair`, or `Pair[int, string](...)`.
+    fn generic_construct(
+        &mut self,
+        name: &str,
+        explicit: Option<Vec<Type>>,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        let GenericType::Struct(decl) = self.generic_types[name].clone() else {
+            return self.generic_variant_infer(name, None, explicit, args, span);
+        };
+        let values: Vec<Expr> = args.iter().map(|a| self.expr(&a.value)).collect();
+        let targs = match explicit {
+            Some(targs) => targs,
+            None => {
+                let fields: Vec<(&ast::TypeExpr, &str)> = decl
+                    .members
+                    .iter()
+                    .filter_map(|m| match &m.kind {
+                        ast::MemberKind::Field(f) => Some((&f.ty, f.name.name.as_str())),
+                        _ => None,
+                    })
+                    .collect();
+                match self.infer(name, &decl.generics, &fields, args, &values, span) {
+                    Some(targs) => targs,
+                    None => return error_expr(span),
+                }
+            }
+        };
+        match self.instantiate_type(name, targs, span) {
+            Type::Struct(id) => self.construct_with(id, args, Some(values), span),
+            _ => error_expr(span),
+        }
+    }
+
+    /// `Maybe.Just(5)` or `Maybe[int].Nothing` with a generic enum. `variant` is
+    /// `None` when the variant comes from `callee`; used for construction of enums
+    /// by name only to report a clear error.
+    fn generic_variant_infer(
+        &mut self,
+        name: &str,
+        variant: Option<&ast::Ident>,
+        explicit: Option<Vec<Type>>,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        let Some(variant) = variant else {
+            self.report(
+                Diagnostic::error(
+                    "E0209",
+                    format!("`{name}` is an enum, not a function"),
+                    span,
+                )
+                .with_help(format!("use one of its variants: `{name}.Variant(...)`")),
+            );
+            return error_expr(span);
+        };
+        let GenericType::Enum(decl) = self.generic_types[name].clone() else {
+            return error_expr(span);
+        };
+        let values: Vec<Expr> = args.iter().map(|a| self.expr(&a.value)).collect();
+        let targs = match explicit {
+            Some(targs) => targs,
+            None => {
+                let Some(found) = decl.variants.iter().find(|v| v.name.name == variant.name) else {
+                    let names: Vec<String> = decl
+                        .variants
+                        .iter()
+                        .map(|v| format!("`{}`", v.name.name))
+                        .collect();
+                    self.report(
+                        Diagnostic::error(
+                            "E0222",
+                            format!("the enum `{name}` has no variant named `{}`", variant.name),
+                            variant.span,
+                        )
+                        .with_help(format!("its variants are {}", names.join(", "))),
+                    );
+                    return error_expr(span);
+                };
+                let params: Vec<(&ast::TypeExpr, &str)> = found
+                    .fields
+                    .iter()
+                    .map(|f| (&f.ty, f.name.name.as_str()))
+                    .collect();
+                match self.infer(name, &decl.generics, &params, args, &values, span) {
+                    Some(targs) => targs,
+                    None => return error_expr(span),
+                }
+            }
+        };
+        match self.instantiate_type(name, targs, span) {
+            Type::Enum(id) => self.variant_expr_with(id, variant, Some(args), Some(values), span),
+            _ => error_expr(span),
+        }
+    }
+
+    /// `Maybe` in `Maybe.Just(5)` or `Maybe[int]` in `Maybe[int].Nothing`.
+    fn generic_enum_base(&mut self, base: &ast::Expr) -> Option<(String, Option<Vec<Type>>)> {
+        let (name, items) = match &base.kind {
+            ast::ExprKind::Name(name) => (name, None),
+            ast::ExprKind::Index { expr, items } => match &expr.kind {
+                ast::ExprKind::Name(name) => (name, Some(items)),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        if self.lookup(name).is_some()
+            || !matches!(self.generic_types.get(name), Some(GenericType::Enum(_)))
+        {
+            return None;
+        }
+        let name = name.clone();
+        let explicit = match items {
+            None => None,
+            Some(items) => Some(self.type_args_of(items)?),
+        };
+        Some((name, explicit))
+    }
+
+    /// The types written between brackets in an expression: `[int, string]`.
+    fn type_args_of(&mut self, items: &[ast::Expr]) -> Option<Vec<Type>> {
+        let mut types = Vec::with_capacity(items.len());
+        for item in items {
+            let Some(type_expr) = expr_as_type(item) else {
+                self.report(Diagnostic::error("E0204", "this is not a type", item.span));
+                return None;
+            };
+            let ty = self.resolve_type(&type_expr);
+            if ty == Type::Error {
+                return None;
+            }
+            types.push(ty);
+        }
+        Some(types)
+    }
+
+    /// `f[int](x)`, `Pair[int, string](...)`: a call with its type arguments written out.
+    fn call_with_type_args(
+        &mut self,
+        base: &ast::Expr,
+        items: &[ast::Expr],
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        let ast::ExprKind::Name(name) = &base.kind else {
+            self.report(Diagnostic::error(
+                "E0209",
+                "this cannot be called",
+                base.span,
+            ));
+            return error_expr(span);
+        };
+        let is_fn = self.generic_fns.contains_key(name);
+        let is_type = self.generic_types.contains_key(name);
+        if !is_fn && !is_type {
+            let message = if self.function_ids.contains_key(name)
+                || self.struct_ids.contains_key(name)
+                || self.enum_ids.contains_key(name)
+            {
+                format!("`{name}` is not generic")
+            } else {
+                format!("unknown name `{name}`")
+            };
+            self.report(Diagnostic::error("E0235", message, base.span));
+            for arg in args {
+                self.expr(&arg.value);
+            }
+            return error_expr(span);
+        }
+        let Some(targs) = self.type_args_of(items) else {
+            for arg in args {
+                self.expr(&arg.value);
+            }
+            return error_expr(span);
+        };
+        if is_fn {
+            self.generic_call(name, Some(targs), args, span)
+        } else {
+            self.generic_construct(name, Some(targs), args, span)
+        }
+    }
+
     fn int_too_large(&mut self, text: &str, span: Span) -> Expr {
         self.report(
             Diagnostic::error(
@@ -3403,6 +4461,28 @@ impl Checker {
                     Diagnostic::error("E0209", format!("`{name}` is a struct, not a value"), span)
                         .with_help(format!("create one with `{name}(field: value, ...)`")),
                 );
+                error_expr(span)
+            }
+            None if self.generic_types.contains_key(name)
+                || self.generic_fns.contains_key(name) =>
+            {
+                let what = match self.generic_types.get(name) {
+                    Some(GenericType::Struct(_)) => "a generic struct",
+                    Some(GenericType::Enum(_)) => "a generic enum",
+                    None => "a generic function",
+                };
+                self.report(
+                    Diagnostic::error("E0209", format!("`{name}` is {what}, not a value"), span)
+                        .with_help("generics are used by calling them or writing their types"),
+                );
+                error_expr(span)
+            }
+            None if self.interface_ids.contains_key(name) => {
+                self.report(Diagnostic::error(
+                    "E0209",
+                    format!("`{name}` is an interface, not a value"),
+                    span,
+                ));
                 error_expr(span)
             }
             None if self.enum_ids.contains_key(name) => {
@@ -3576,7 +4656,16 @@ impl Checker {
                 if !*optional && let Some(id) = self.enum_path(base) {
                     return self.variant_expr(id, name, Some(args), span);
                 }
+                if !*optional && let Some((generic, explicit)) = self.generic_enum_base(base) {
+                    return self.generic_variant_infer(&generic, Some(name), explicit, args, span);
+                }
                 return self.method_call(base, name, *optional, args, span);
+            }
+            ast::ExprKind::Index { expr: base, items }
+                if matches!(&base.kind, ast::ExprKind::Name(n)
+                    if self.lookup(n).is_none() && self.name_is_generic_or_interface(n)) =>
+            {
+                return self.call_with_type_args(base, items, args, span);
             }
             _ => {
                 self.report(Diagnostic::error(
@@ -3643,6 +4732,12 @@ impl Checker {
         if let Some(&id) = self.struct_ids.get(name) {
             return self.construct(id, args, span);
         }
+        if self.generic_fns.contains_key(name) {
+            return self.generic_call(name, None, args, span);
+        }
+        if self.generic_types.contains_key(name) {
+            return self.generic_construct(name, None, args, span);
+        }
 
         let Some(&func) = self.function_ids.get(name) else {
             self.unknown_name(name, callee.span);
@@ -3672,6 +4767,24 @@ impl Checker {
         span: Span,
         of: ArgsOf,
     ) -> Option<(Vec<Expr>, Vec<usize>)> {
+        self.match_args_with(fn_name, params, args, None, span, of)
+    }
+
+    /// `match_args` with the arguments already checked (`values`), when the
+    /// caller had to look at them first, as a call to a generic does.
+    fn match_args_with(
+        &mut self,
+        fn_name: &str,
+        params: &[ParamSig],
+        args: &[ast::Arg],
+        values: Option<Vec<Expr>>,
+        span: Span,
+        of: ArgsOf,
+    ) -> Option<(Vec<Expr>, Vec<usize>)> {
+        let mut values: Vec<Option<Expr>> = match values {
+            Some(values) => values.into_iter().map(Some).collect(),
+            None => args.iter().map(|_| None).collect(),
+        };
         let (arg_word, param_word) = match of {
             ArgsOf::Function => ("argument", "parameter"),
             ArgsOf::Struct => ("field", "field"),
@@ -3680,8 +4793,11 @@ impl Checker {
         let mut order = Vec::with_capacity(params.len());
         let mut ok = true;
         let mut positional = 0;
-        for arg in args {
-            let value = self.expr(&arg.value);
+        for (arg_index, arg) in args.iter().enumerate() {
+            let value = match values[arg_index].take() {
+                Some(value) => value,
+                None => self.expr(&arg.value),
+            };
             let index = match &arg.name {
                 None => {
                     if positional >= params.len() {
@@ -3903,6 +5019,40 @@ impl Checker {
             }
             Err(None) => None,
         }
+    }
+}
+
+/// An expression that is written like a type: `int`, `Pair[int, string]`.
+fn expr_as_type(expr: &ast::Expr) -> Option<ast::TypeExpr> {
+    let span = expr.span;
+    match &expr.kind {
+        ast::ExprKind::Name(name) => Some(ast::TypeExpr {
+            kind: ast::TypeKind::Named {
+                path: vec![ast::Ident {
+                    name: name.clone(),
+                    span,
+                }],
+                args: Vec::new(),
+            },
+            span,
+        }),
+        ast::ExprKind::Index { expr: base, items } => {
+            let ast::ExprKind::Name(name) = &base.kind else {
+                return None;
+            };
+            let args = items.iter().map(expr_as_type).collect::<Option<Vec<_>>>()?;
+            Some(ast::TypeExpr {
+                kind: ast::TypeKind::Named {
+                    path: vec![ast::Ident {
+                        name: name.clone(),
+                        span: base.span,
+                    }],
+                    args,
+                },
+                span,
+            })
+        }
+        _ => None,
     }
 }
 

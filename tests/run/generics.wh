@@ -1,0 +1,65 @@
+interface Shape {
+    fn area() -> float
+    fn name() -> string
+}
+
+struct Circle implements Shape {
+    r: float
+    fn area() -> float = 3.0 * self.r * self.r
+    fn name() -> string = "circle"
+}
+
+struct Square {
+    side: float
+    fn area() -> float = self.side * self.side
+    fn name() -> string = "square"
+}
+
+struct Pair[A, B] {
+    first: A
+    second: B
+
+    fn swap() -> Pair[B, A] = Pair(first: self.second, second: self.first)
+    fn describe() -> string = "({self.first}, {self.second})"
+}
+
+enum Maybe[T] {
+    Just(value: T)
+    Nothing
+
+    fn or_else(fallback: T) -> T = match self {
+        Just(v) => v
+        Nothing => fallback
+    }
+}
+
+fn max[T: Comparable](a: T, b: T) -> T {
+    if a > b { return a }
+    return b
+}
+
+fn identity[T](x: T) -> T = x
+
+fn total_area[S: Shape](a: S, b: S) -> float = a.area() + b.area()
+
+fn show[S: Shape](item: S) {
+    print(item.name(), item.area())
+}
+
+fn first_of[T](pair: Pair[T, T]) -> T = pair.first
+
+fn main() {
+    print(max(3, 9), max(2.5, 1.5), max("apple", "pear"))
+    print(identity(5), identity("hi"), identity(true))
+    let p = Pair(first: "Hope", second: 22)
+    print(p, p.swap(), p.describe())
+    let q: Pair[int, int] = Pair[int, int](1, 2)
+    print(first_of(q), q.swap().first)
+    let m = Maybe.Just(5)
+    let n = Maybe[int].Nothing
+    print(m, n, m.or_else(0), n.or_else(7))
+    print(total_area(Circle(r: 1.0), Circle(r: 2.0)))
+    show(Circle(r: 2.0))
+    show(Square(side: 3.0))
+    print(max[float](1.0, 2.0))
+}
