@@ -1,0 +1,55 @@
+# Error codes
+
+Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` from the checker.
+
+| Code  | Meaning |
+| ----- | ------- |
+| E0101 | Unterminated string |
+| E0102 | Unexpected character |
+| E0103 | Invalid number (missing digits, unknown suffix) |
+| E0104 | Unknown or invalid escape |
+| E0105 | Unmatched `}` in a string |
+| E0106 | Unterminated block comment |
+| E0107 | Unmatched or unclosed bracket |
+| E0108 | Invalid character literal |
+| E0109 | Empty or unterminated interpolation |
+| E0110 | Expected a specific token |
+| E0111 | Expected an expression |
+| E0112 | Expected a type |
+| E0113 | Expected a pattern |
+| E0114 | Expected a declaration at the top level |
+| E0115 | Two statements on one line without `;` |
+| E0116 | Assignment to something that is not a variable, field or element |
+| E0117 | Chained comparison |
+| E0118 | Positional argument after a named argument |
+| E0201 | Operator used on types it does not work on |
+| E0202 | Value of the wrong type |
+| E0203 | Unknown name |
+| E0204 | Unknown type |
+| E0205 | Wrong number of arguments or fields |
+| E0206 | Change to a `let`, a parameter, a `const`, a function, or `self` outside `mut fn` |
+| E0207 | Name declared twice |
+| E0208 | Function can end without returning its value |
+| E0209 | Call of something that is not a function, or a function used as a value |
+| E0210 | Integer literal too large for `int` |
+| E0211 | `const` not computable at compile time |
+| E0212 | Missing or invalid `main` |
+| E0213 | Function, method or struct defined twice, or named like a built-in |
+| E0214 | Use of something with no value: a call that returns nothing, a `loop` without `break value` |
+| E0215 | Unknown or repeated named argument |
+| E0216 | `break` or `continue` outside a loop |
+| E0217 | `break` with a value in a `while` or `for` loop |
+| E0218 | Branches of an `if`, or `break`s of a `loop`, with different types |
+| E0219 | `if` without `else` used as a value |
+| E0220 | `return`, `break` or `continue` leaving a `defer` |
+| E0221 | `for` over something that is not a range |
+| E0222 | Unknown field or method, or a field used as a method (or the reverse) |
+| E0223 | Struct or enum that contains itself |
+| E0224 | `self` outside a method |
+| E0225 | `float` used as a pattern |
+| E0226 | `match` without arms |
+| E0227 | `match` that does not cover every case |
+| E0228 | Variant pattern with the wrong number of fields |
+| E0229 | Field in an enum |
+| E0230 | Range pattern that matches nothing |
+| E0299 | Feature not supported yet (names the roadmap phase that adds it) |

@@ -1,0 +1,30 @@
+name: Bug
+description: The compiler crashes, rejects valid code, accepts invalid code or generates wrong C
+labels: [bug]
+body:
+  - type: textarea
+    id: program
+    attributes:
+      label: Program
+      description: The smallest `.wh` program that shows the problem.
+      render: whope
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: Error output, wrong result or crash. `whope inspect --hir` or `--emit-c` help.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `whope --version`, and your C compiler.
