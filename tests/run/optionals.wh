@@ -1,0 +1,151 @@
+struct User {
+    name: string
+    age: int
+    nickname: ?string = none
+}
+
+enum Role {
+    Admin
+    Guest(name: string)
+}
+
+fn find_user(id: int) -> ?User {
+    if id == 1 {
+        return User(name: "Ana", age: 30, nickname: "an")
+    }
+    if id == 2 {
+        return User(name: "Bia", age: 25)
+    }
+    return none
+}
+
+fn half(n: int) -> ?int {
+    if n % 2 == 0 {
+        return n / 2
+    }
+    return none
+}
+
+fn quarter(n: int) -> ?int {
+    let h = half(n)?
+    return half(h)
+}
+
+fn calculate(a: float, b: float, op: string) -> !float {
+    return match op {
+        "+" => a + b
+        "/" => {
+            if b == 0.0 {
+                return error("Division by zero")
+            }
+            a / b
+        }
+        _ => { return error("Invalid operator: {op}") }
+    }
+}
+
+fn double_sum(a: float, b: float) -> !float {
+    let sum = calculate(a, b, "+")?
+    defer print("  (double_sum done)")
+    return sum * 2.0
+}
+
+fn checked_div(a: float, b: float) -> !float {
+    defer print("  (checked_div done)")
+    let q = calculate(a, b, "/")?
+    print("  quotient ok")
+    return q
+}
+
+fn validate(age: int) -> !void {
+    if age < 0 {
+        return error("negative age")
+    }
+    if age > 150 {
+        return error("too old")
+    }
+}
+
+fn register(age: int) -> !void {
+    validate(age)?
+    print("  registered {age}")
+}
+
+fn role_name(role: ?Role) -> string = match role {
+    Some(Role.Admin) => "admin"
+    Some(Role.Guest(name)) => "guest {name}"
+    none => "nobody"
+}
+
+fn main() -> !void {
+    // optionals
+    print(half(4), half(3))
+    print(quarter(8), quarter(6), quarter(3))
+    let missing: ?int = none
+    print(missing, missing == none, half(4) != none, half(4) == 2)
+
+    // `??` and `?.`
+    print(half(3) ?? -1, half(10) ?? -1)
+    print(find_user(1)?.name ?? "unknown", find_user(3)?.name ?? "unknown")
+    print(find_user(1)?.nickname ?? "no nickname", find_user(2)?.nickname ?? "no nickname")
+    print(find_user(2)?.nickname, find_user(3)?.age)
+
+    // `if let`
+    if let user = find_user(1) {
+        print("found", user.name, user.age)
+    } else {
+        print("nobody")
+    }
+    if let user = find_user(9) {
+        print("found", user.name)
+    } else {
+        print("nobody home")
+    }
+    if let n = half(8) {
+        print("half is", n)
+    }
+    let label = if let n = half(5) { "half {n}" } else { "odd" }
+    print(label)
+
+    // match on optionals
+    print(role_name(Role.Admin), role_name(Role.Guest("zed")), role_name(none))
+    match half(6) {
+        Some(n) if n > 5 => print("big", n)
+        Some(n) => print("small", n)
+        none => print("none")
+    }
+
+    // errors
+    print(calculate(1.0, 2.0, "+"))
+    print(calculate(1.0, 0.0, "/"))
+    match calculate(8.0, 2.0, "/") {
+        Ok(v) => print("ok", v)
+        Err(e) => print("failed:", e.message)
+    }
+    match calculate(8.0, 0.0, "/") {
+        Ok(v) => print("ok", v)
+        Err(e) => print("failed:", e.message)
+    }
+    if let v = calculate(3.0, 4.0, "+") {
+        print("sum", v)
+    }
+    if let Err(e) = calculate(3.0, 4.0, "^") {
+        print(e)
+    }
+    print(double_sum(1.0, 2.0))
+    print(checked_div(6.0, 3.0))
+    print(checked_div(6.0, 0.0))
+    match register(30) {
+        Ok => print("fine")
+        Err(e) => print("bad", e)
+    }
+    match register(-4) {
+        Ok => print("fine")
+        Err(e) => print("bad", e)
+    }
+    let result = validate(200)
+    print(result)
+    register(1)?
+    register(151)?
+    print("not reached")
+}

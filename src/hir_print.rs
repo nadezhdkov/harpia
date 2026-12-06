@@ -16,13 +16,7 @@ pub fn print_program(program: &Program) -> String {
         let fields = def
             .fields
             .iter()
-            .map(|f| {
-                Node::leaf(format!(
-                    "{}: {}",
-                    f.name,
-                    f.ty.name(&program.structs, &program.enums)
-                ))
-            })
+            .map(|f| Node::leaf(format!("{}: {}", f.name, f.ty.name(&program.names()))))
             .collect();
         Node::block(format!("Struct {}", def.name), fields).render(0, &mut out);
         out.push('\n');
@@ -35,13 +29,7 @@ pub fn print_program(program: &Program) -> String {
                 let fields: Vec<String> = v
                     .fields
                     .iter()
-                    .map(|f| {
-                        format!(
-                            "{}: {}",
-                            f.name,
-                            f.ty.name(&program.structs, &program.enums)
-                        )
-                    })
+                    .map(|f| format!("{}: {}", f.name, f.ty.name(&program.names())))
                     .collect();
                 if fields.is_empty() {
                     Node::leaf(v.name.clone())
@@ -84,7 +72,7 @@ fn function_node(program: &Program, func: &Function) -> Node {
             format!(
                 "{}: {}",
                 func.locals[id].name,
-                func.locals[id].ty.name(&program.structs, &program.enums)
+                func.locals[id].ty.name(&program.names())
             )
         })
         .collect();
@@ -95,10 +83,7 @@ fn function_node(program: &Program, func: &Function) -> Node {
     }
     let mut label = format!("Fn {}({})", func.name, params.join(", "));
     if func.ret != Type::Void {
-        label.push_str(&format!(
-            " -> {}",
-            func.ret.name(&program.structs, &program.enums)
-        ));
+        label.push_str(&format!(" -> {}", func.ret.name(&program.names())));
     }
     block_node(program, func, label, &func.body)
 }
@@ -125,7 +110,7 @@ fn stmt_node(program: &Program, func: &Function, stmt: &Stmt) -> Node {
                 format!(
                     "{keyword} {}: {}",
                     local.name,
-                    local.ty.name(&program.structs, &program.enums)
+                    local.ty.name(&program.names())
                 ),
                 vec![expr_node(program, func, value)],
             )
@@ -200,6 +185,22 @@ fn pat_text(program: &Program, func: &Function, pat: &Pat, ty: Type) -> String {
                 .collect();
             format!("{name}({})", subs.join(", "))
         }
+        Pat::Some(sub) => {
+            let Type::Optional(id) = ty else {
+                unreachable!()
+            };
+            format!(
+                "Some({})",
+                pat_text(program, func, sub, program.optionals[id])
+            )
+        }
+        Pat::None => "none".into(),
+        Pat::Ok(None) => "Ok".into(),
+        Pat::Ok(Some(sub)) => {
+            let Type::Result(id) = ty else { unreachable!() };
+            format!("Ok({})", pat_text(program, func, sub, program.results[id]))
+        }
+        Pat::Err(sub) => format!("Err({})", pat_text(program, func, sub, Type::Failure)),
         Pat::Or(alts) => alts
             .iter()
             .map(|alt| pat_text(program, func, alt, ty))
@@ -209,7 +210,7 @@ fn pat_text(program: &Program, func: &Function, pat: &Pat, ty: Type) -> String {
 }
 
 fn typed(program: &Program, label: impl std::fmt::Display, ty: Type) -> String {
-    format!("{label}:{}", ty.name(&program.structs, &program.enums))
+    format!("{label}:{}", ty.name(&program.names()))
 }
 
 fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
@@ -316,6 +317,15 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             }
             Node::block(typed(program, "Match", expr.ty), nodes)
         }
+        ExprKind::None => Node::leaf(typed(program, "none", expr.ty)),
+        ExprKind::Some(value) => Node::new(typed(program, "some", expr.ty), children(&[value])),
+        ExprKind::Ok(None) => Node::leaf(typed(program, "ok", expr.ty)),
+        ExprKind::Ok(Some(value)) => Node::new(typed(program, "ok", expr.ty), children(&[value])),
+        ExprKind::Fail(error) => Node::new(typed(program, "fail", expr.ty), children(&[error])),
+        ExprKind::Try(value) => Node::new(typed(program, "try", expr.ty), children(&[value])),
+        ExprKind::Coalesce { lhs, rhs } => {
+            Node::new(typed(program, "??", expr.ty), children(&[lhs, rhs]))
+        }
         ExprKind::Field { expr: base, field } => {
             let Type::Struct(id) = base.ty else {
                 unreachable!("fields are read from structs")
@@ -339,6 +349,8 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             }
             Builtin::Input { prompt } => Node::new("input:string", children(&[prompt])),
             Builtin::ToString(value) => Node::new("string", children(&[value])),
+            Builtin::Error(message) => Node::new("error:Error", children(&[message])),
+            Builtin::ErrorMessage(error) => Node::new("message:string", children(&[error])),
             Builtin::ToInt(value) => Node::new("int", children(&[value])),
             Builtin::ToFloat(value) => Node::new("float", children(&[value])),
             Builtin::Interpolate(parts) => Node::new(

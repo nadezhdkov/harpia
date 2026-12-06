@@ -1,0 +1,222 @@
+error[E0223]: the struct `Cell` contains itself, through `inside`
+ --> tests/check/optional_errors.wh:1:8
+  |
+1 | struct Cell {
+  |        ^^^^
+  = help: values hold their fields directly, so their size would be infinite; classes, which hold references, arrive in roadmap phase 5
+
+error[E0202]: the default value should be `?int`, but this is `string`
+ --> tests/check/optional_errors.wh:7:17
+  |
+7 |     bad: ?int = "x"
+  |                 ^^^
+
+error[E0202]: `void` cannot be optional
+  --> tests/check/optional_errors.wh:10:17
+   |
+10 | fn nothing() -> ?void {
+   |                 ^^^^^
+   = help: a function that returns nothing has no `?void`; use `!void` if it can fail
+
+error[E0202]: `!` cannot be applied to a type that already is `!T`
+  --> tests/check/optional_errors.wh:13:15
+   |
+13 | fn twice() -> !!int {
+   |               ^^^^^
+
+error[E0231]: cannot tell which type this `none` is
+  --> tests/check/optional_errors.wh:18:13
+   |
+18 |     let x = none
+   |             ^^^^
+   = help: give it a type: `let x: ?int = none`
+
+error[E0231]: cannot tell which type this `none` is
+  --> tests/check/optional_errors.wh:19:11
+   |
+19 |     print(none)
+   |           ^^^^
+   = help: give it a type: `let x: ?int = none`
+
+error[E0202]: the value should be `?int`, but this is `string`
+  --> tests/check/optional_errors.wh:23:19
+   |
+23 |     let a: ?int = "text"
+   |                   ^^^^^^
+
+error[E0202]: the value should be `int`, but this is `none`
+  --> tests/check/optional_errors.wh:24:18
+   |
+24 |     let b: int = none
+   |                  ^^^^
+
+error[E0202]: the value should be `?string`, but this is `int`
+  --> tests/check/optional_errors.wh:25:22
+   |
+25 |     let c: ?string = 5
+   |                      ^
+
+error[E0202]: the value should be `!int`, but this is `string`
+  --> tests/check/optional_errors.wh:26:19
+   |
+26 |     let d: !int = "no"
+   |                   ^^^^
+
+error[E0202]: the value should be `int`, but this is `?int`
+  --> tests/check/optional_errors.wh:28:18
+   |
+28 |     let f: int = e
+   |                  ^
+
+error[E0202]: this function returns `?int`, so `return` needs a value
+  --> tests/check/optional_errors.wh:36:5
+   |
+36 |     return
+   |     ^^^^^^
+
+error[E0232]: `?` returns the error to the caller, but this function returns `int`
+  --> tests/check/optional_errors.wh:40:13
+   |
+40 |     let a = parse("1")?
+   |             ^^^^^^^^^^^
+   = help: make the function return a fallible type, like `-> !T`, or handle the value here
+
+error[E0232]: `?` returns `none` to the caller, but this function returns `int`
+  --> tests/check/optional_errors.wh:41:13
+   |
+41 |     let b = half(4)?
+   |             ^^^^^^^^
+   = help: make the function return an optional, like `-> ?T`, or handle the value here
+
+error[E0233]: `?` works on `?T` and `!T`, but this is an `int`
+  --> tests/check/optional_errors.wh:53:13
+   |
+53 |     let a = n?
+   |             ^
+   = help: a value that cannot be missing or fail needs no `?`
+
+error[E0234]: `?.` needs an optional on its left, but this is an `int`
+  --> tests/check/optional_errors.wh:54:13
+   |
+54 |     let b = n?.foo
+   |             ^
+   = help: use `.foo`; only a `?T` can be `none`
+
+error[E0201]: `??` needs an optional on its left, but this is an `int`
+  --> tests/check/optional_errors.wh:55:13
+   |
+55 |     let c = n ?? 1
+   |             ^
+   = help: only a `?T` can be `none`, so only it has something to fall back from
+
+error[E0222]: `int` has no fields
+  --> tests/check/optional_errors.wh:56:21
+   |
+56 |     return half(n)?.foo
+   |                     ^^^
+
+error[E0222]: `?Cell` may be `none`, so it has no fields
+  --> tests/check/optional_errors.wh:60:13
+   |
+60 |     print(o.inside)
+   |             ^^^^^^
+   = help: use `?.inside` to get `none` when it is missing, or unwrap it with `if let`
+
+error[E0201]: cannot compare `!int` with `!int`
+  --> tests/check/optional_errors.wh:61:11
+   |
+61 |     print(e == e, o == o)
+   |           ^^^^^^
+
+error[E0222]: `?int` may be `none`, so it has no fields
+  --> tests/check/optional_errors.wh:62:13
+   |
+62 |     print(n.foo)
+   |             ^^^
+   = help: use `?.foo` to get `none` when it is missing, or unwrap it with `if let`
+
+error[E0222]: an `Error` has only the field `message`
+  --> tests/check/optional_errors.wh:63:22
+   |
+63 |     print(error("x").nope)
+   |                      ^^^^
+   = help: read it with `e.message`
+
+error[E0201]: `??` needs an optional on its left, but this is a `!int`
+  --> tests/check/optional_errors.wh:64:11
+   |
+64 |     print(e ?? 0)
+   |           ^
+   = help: only a `?T` can be `none`, so only it has something to fall back from
+
+error[E0227]: this `match` does not cover every case: `none` is missing
+  --> tests/check/optional_errors.wh:68:11
+   |
+68 |     match n {
+   |           ^
+   = help: add an arm for `none`, or a catch-all `_ => ...`
+
+error[E0227]: this `match` does not cover every case: `Err(_)` is missing
+  --> tests/check/optional_errors.wh:71:11
+   |
+71 |     match r {
+   |           ^
+   = help: add an arm for `Err(_)`, or a catch-all `_ => ...`
+
+error[E0228]: `Ok` has 0 fields, but this pattern has 1
+  --> tests/check/optional_errors.wh:75:9
+   |
+75 |         Ok(1) => print("one")
+   |         ^^^^^
+
+error[E0228]: `Some` has 1 field, but this pattern has 2
+  --> tests/check/optional_errors.wh:80:9
+   |
+80 |         Some(a, b) => print(a)
+   |         ^^^^^^^^^^
+
+error[E0202]: this pattern is a `string`, but the value matched is a `?int`
+  --> tests/check/optional_errors.wh:84:9
+   |
+84 |         "text" => print("t")
+   |         ^^^^^^
+
+error[E0202]: `Some` is a variant of an enum, but the value matched is a `!int`
+  --> tests/check/optional_errors.wh:88:12
+   |
+88 |     if let Some(x) = r {
+   |            ^^^^^^^
+
+error[E0202]: a `!void` has no value to bind
+  --> tests/check/optional_errors.wh:91:12
+   |
+91 |     if let v = rv {
+   |            ^
+   = help: use `Err(e)` to get the error
+
+error[E0220]: `?` cannot leave a `defer`
+  --> tests/check/optional_errors.wh:99:17
+   |
+99 |         let v = half(4)?
+   |                 ^^^^^^^^
+   = help: deferred code runs while a block ends, so it must run to its end
+
+error[E0212]: `main` must take no parameters and return nothing (or `!void`)
+   --> tests/check/optional_errors.wh:104:4
+    |
+104 | fn main() -> int {
+    |    ^^^^
+    = help: declare it as `fn main() { ... }` or `fn main() -> !void { ... }`
+
+error[E0202]: the value should be `Error`, but this is `string`
+   --> tests/check/optional_errors.wh:110:20
+    |
+110 |     let y: Error = "a"
+    |                    ^^^
+
+error[E0202]: the argument `message` should be `string`, but this is `int`
+   --> tests/check/optional_errors.wh:111:18
+    |
+111 |     return error(5)
+    |                  ^
+    = help: convert it with `string(x)`, or use interpolation: "{x}"

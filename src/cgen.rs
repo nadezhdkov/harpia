@@ -19,6 +19,10 @@
 //! `wh_show_<name>` for `print`. A method is a function whose first
 //! parameter is `self`: a copy for `fn`, a pointer for `mut fn`.
 //!
+//! `?T` is a C struct `{ has, value }` and `!T` is `{ ok, value, error }`, where
+//! an `Error` is its message. `value?` stores the value, and when it is `none`
+//! or an error, runs the deferred code and returns at once.
+//!
 //! An enum is a tagged union: a C struct with the variant's number in `tag`
 //! and a union of the fields of each variant that has any. It gets the same
 //! `wh_eq_` and `wh_show_` functions. A `match` becomes a chain of
@@ -44,6 +48,8 @@ pub fn emit(program: &Program) -> String {
         match decl {
             TypeDecl::Struct(id) => emit_struct(program, id, &mut out),
             TypeDecl::Enum(id) => emit_enum(program, id, &mut out),
+            TypeDecl::Optional(id) => emit_optional(program, id, &mut out),
+            TypeDecl::Result(id) => emit_result(program, id, &mut out),
         }
     }
     for func in &program.functions {
@@ -53,11 +59,22 @@ pub fn emit(program: &Program) -> String {
         out.push('\n');
         FnEmitter::new(program, func).emit(&mut out);
     }
-    let _ = write!(
-        out,
-        "\nint main(void) {{\n    {}();\n    return 0;\n}}\n",
-        fn_name(&program.functions[program.main])
-    );
+    let main = &program.functions[program.main];
+    if matches!(main.ret, Type::Result(_)) {
+        // `main` can fail: the error goes to standard error and the exit code is 1.
+        let _ = write!(
+            out,
+            "\nint main(void) {{\n    {} result = {}();\n    if (!result.ok) {{\n        fflush(stdout);\n        fprintf(stderr, \"error: %.*s\\n\", (int)result.error.len, result.error.ptr);\n        return 1;\n    }}\n    return 0;\n}}\n",
+            c_type(program, main.ret),
+            fn_name(main)
+        );
+    } else {
+        let _ = write!(
+            out,
+            "\nint main(void) {{\n    {}();\n    return 0;\n}}\n",
+            fn_name(main)
+        );
+    }
     out
 }
 
@@ -65,15 +82,17 @@ pub fn emit(program: &Program) -> String {
 enum TypeDecl {
     Struct(StructId),
     Enum(EnumId),
+    Optional(usize),
+    Result(usize),
 }
 
-/// Structs and enums in an order C accepts: each after the types its fields
-/// hold. The checker rejects types that hold themselves, so there is one.
+/// Structs, enums, `?T` and `!T` types in an order C accepts: each after the
+/// types it holds. The checker rejects types that hold themselves, so there is one.
 fn type_order(program: &Program) -> Vec<TypeDecl> {
     fn visit_type(
         program: &Program,
         ty: Type,
-        done: &mut [Vec<bool>; 2],
+        done: &mut [Vec<bool>; 4],
         order: &mut Vec<TypeDecl>,
     ) {
         let (kind, id, fields): (usize, usize, Vec<Type>) = match ty {
@@ -91,6 +110,8 @@ fn type_order(program: &Program) -> Vec<TypeDecl> {
                     .flat_map(|v| v.fields.iter().map(|f| f.ty))
                     .collect(),
             ),
+            Type::Optional(id) => (2, id, vec![program.optionals[id]]),
+            Type::Result(id) => (3, id, vec![program.results[id]]),
             _ => return,
         };
         if done[kind][id] {
@@ -100,15 +121,18 @@ fn type_order(program: &Program) -> Vec<TypeDecl> {
         for field in fields {
             visit_type(program, field, done, order);
         }
-        order.push(if kind == 0 {
-            TypeDecl::Struct(id)
-        } else {
-            TypeDecl::Enum(id)
+        order.push(match kind {
+            0 => TypeDecl::Struct(id),
+            1 => TypeDecl::Enum(id),
+            2 => TypeDecl::Optional(id),
+            _ => TypeDecl::Result(id),
         });
     }
     let mut done = [
         vec![false; program.structs.len()],
         vec![false; program.enums.len()],
+        vec![false; program.optionals.len()],
+        vec![false; program.results.len()],
     ];
     let mut order = Vec::new();
     for id in 0..program.structs.len() {
@@ -117,7 +141,80 @@ fn type_order(program: &Program) -> Vec<TypeDecl> {
     for id in 0..program.enums.len() {
         visit_type(program, Type::Enum(id), &mut done, &mut order);
     }
+    for id in 0..program.optionals.len() {
+        visit_type(program, Type::Optional(id), &mut done, &mut order);
+    }
+    for id in 0..program.results.len() {
+        visit_type(program, Type::Result(id), &mut done, &mut order);
+    }
     order
+}
+
+/// Whether `==` works on `ty` (the checker allows it only then).
+fn comparable(program: &Program, ty: Type) -> bool {
+    match ty {
+        Type::Optional(id) => comparable(program, program.optionals[id]),
+        Type::Result(_) | Type::Failure | Type::NoneLit | Type::Void | Type::Never => false,
+        _ => true,
+    }
+}
+
+/// `Some(5)` or `none`.
+fn emit_optional(program: &Program, id: usize, out: &mut String) {
+    let inner = program.optionals[id];
+    let c_name = c_type(program, Type::Optional(id));
+    let _ = writeln!(
+        out,
+        "typedef struct {{\n    bool has;\n    {} value;\n}} {c_name};\n",
+        c_type(program, inner)
+    );
+    if comparable(program, inner) {
+        let eq = equal(program, inner, "a.value", "b.value");
+        let _ = writeln!(
+            out,
+            "static bool wh_eq_opt_{id}({c_name} a, {c_name} b) {{\n    return a.has == b.has && (!a.has || {eq});\n}}\n"
+        );
+    }
+    let shown = show_quoted(program, "v.value".to_string(), inner);
+    let _ = writeln!(
+        out,
+        "static wh_str wh_show_opt_{id}({c_name} v) {{\n    return v.has ? wh_concat(WH_STR(\"Some(\"), wh_concat({shown}, WH_STR(\")\"))) : WH_STR(\"none\");\n}}\n"
+    );
+}
+
+/// `Ok(5)` or `Err(message)`.
+fn emit_result(program: &Program, id: usize, out: &mut String) {
+    let ok = program.results[id];
+    let c_name = c_type(program, Type::Result(id));
+    let value = if ok == Type::Void {
+        String::new()
+    } else {
+        format!("    {} value;\n", c_type(program, ok))
+    };
+    let _ = writeln!(
+        out,
+        "typedef struct {{\n    bool ok;\n{value}    wh_str error;\n}} {c_name};\n"
+    );
+    let ok_text = if ok == Type::Void {
+        "WH_STR(\"Ok\")".to_string()
+    } else {
+        let shown = show_quoted(program, "v.value".to_string(), ok);
+        format!("wh_concat(WH_STR(\"Ok(\"), wh_concat({shown}, WH_STR(\")\")))")
+    };
+    let _ = writeln!(
+        out,
+        "static wh_str wh_show_res_{id}({c_name} v) {{\n    return v.ok ? {ok_text} : wh_concat(WH_STR(\"Err(\"), wh_concat(v.error, WH_STR(\")\")));\n}}\n"
+    );
+}
+
+/// Like `show`, with strings in quotes: how a value looks inside `Some(..)` and `Ok(..)`.
+fn show_quoted(program: &Program, value: String, ty: Type) -> String {
+    let text = show(program, value, ty);
+    if ty == Type::Str {
+        format!("wh_concat(WH_STR(\"\\\"\"), wh_concat({text}, WH_STR(\"\\\"\")))")
+    } else {
+        text
+    }
 }
 
 /// The C struct, its `==` and its text for `print`: `Point(x: 1, y: 2)`,
@@ -287,6 +384,10 @@ fn equal(program: &Program, ty: Type, a: &str, b: &str) -> String {
         Type::Str => format!("wh_str_eq({a}, {b})"),
         Type::Struct(id) => format!("wh_eq_{}({a}, {b})", program.structs[id].name),
         Type::Enum(id) => format!("wh_eq_{}({a}, {b})", program.enums[id].name),
+        Type::Optional(id) if comparable(program, ty) => format!("wh_eq_opt_{id}({a}, {b})"),
+        Type::Failure => format!("wh_str_eq({a}, {b})"),
+        // The checker never compares these; the C still has to compile.
+        Type::Optional(_) | Type::Result(_) => "false".to_string(),
         _ => format!("{a} == {b}"),
     }
 }
@@ -299,7 +400,10 @@ fn c_type(program: &Program, ty: Type) -> String {
         Type::Str => "wh_str".into(),
         Type::Struct(id) => struct_name(program, id),
         Type::Enum(id) => format!("wh_e_{}", program.enums[id].name),
-        Type::Void | Type::Never | Type::Error => "void".into(),
+        Type::Optional(id) => format!("wh_opt_{id}"),
+        Type::Result(id) => format!("wh_res_{id}"),
+        Type::Failure => "wh_str".into(),
+        Type::Void | Type::NoneLit | Type::Never | Type::Error => "void".into(),
     }
 }
 
@@ -483,6 +587,11 @@ impl<'p> FnEmitter<'p> {
 
     fn emit(mut self, out: &mut String) {
         self.block(&self.func.body, None);
+        if self.returns_void_result() {
+            // Reaching the end of a `!void` function is success.
+            let ok = self.ok_void();
+            self.line(format!("return {ok};"));
+        }
         let params: Vec<String> = self
             .func
             .params
@@ -495,6 +604,15 @@ impl<'p> FnEmitter<'p> {
             out.push('\n');
         }
         out.push_str("}\n");
+    }
+
+    /// Whether the function returns `!void`.
+    fn returns_void_result(&self) -> bool {
+        matches!(self.func.ret, Type::Result(id) if self.program.results[id] == Type::Void)
+    }
+
+    fn ok_void(&self) -> String {
+        format!("({}){{ .ok = true }}", c_type(self.program, self.func.ret))
     }
 
     fn line(&mut self, text: impl AsRef<str>) {
@@ -625,6 +743,10 @@ impl<'p> FnEmitter<'p> {
                 self.run_deferred(deferred.iter());
                 match value {
                     Some(value) => self.line(format!("return {value};")),
+                    None if self.returns_void_result() => {
+                        let ok = self.ok_void();
+                        self.line(format!("return {ok};"));
+                    }
                     None => self.line("return;"),
                 }
             }
@@ -808,6 +930,10 @@ impl<'p> FnEmitter<'p> {
             | ExprKind::Match { .. } => {
                 self.expr(expr);
             }
+            // A `!void` has no value to discard; `?` only checks it.
+            ExprKind::Try(_) if expr.ty == Type::Void => {
+                self.expr(expr);
+            }
             _ => {
                 let value = self.expr(expr);
                 self.line(format!("(void)({value});"));
@@ -974,6 +1100,33 @@ impl<'p> FnEmitter<'p> {
                 format!("{value}.{name}")
             }
             ExprKind::Builtin(builtin) => self.builtin(builtin),
+            ExprKind::None => format!("({}){{ .has = false }}", c_type(self.program, expr.ty)),
+            ExprKind::Some(value) => {
+                let value = self.expr(value);
+                format!(
+                    "({}){{ .has = true, .value = {value} }}",
+                    c_type(self.program, expr.ty)
+                )
+            }
+            ExprKind::Ok(value) => {
+                let c_name = c_type(self.program, expr.ty);
+                match value {
+                    Some(value) => {
+                        let value = self.expr(value);
+                        format!("({c_name}){{ .ok = true, .value = {value} }}")
+                    }
+                    None => format!("({c_name}){{ .ok = true }}"),
+                }
+            }
+            ExprKind::Fail(error) => {
+                let error = self.expr(error);
+                format!(
+                    "({}){{ .ok = false, .error = {error} }}",
+                    c_type(self.program, expr.ty)
+                )
+            }
+            ExprKind::Try(value) => self.try_expr(value),
+            ExprKind::Coalesce { lhs, rhs } => self.coalesce(expr.ty, lhs, rhs),
             ExprKind::If {
                 cond,
                 then_block,
@@ -1003,6 +1156,62 @@ impl<'p> FnEmitter<'p> {
             }
             ExprKind::Error => unreachable!("the HIR of a program with errors is never emitted"),
         }
+    }
+
+    /// `value?`: when `value` is `none` or an error, the deferred code runs and
+    /// the function returns it; else the result is what is inside.
+    fn try_expr(&mut self, value: &Expr) -> String {
+        let text = self.expr(value);
+        let tmp = self.temp(value.ty, text);
+        let ret = c_type(self.program, self.func.ret);
+        let (test, early, inner) = match value.ty {
+            Type::Optional(id) => (
+                format!("!{tmp}.has"),
+                format!("({ret}){{ .has = false }}"),
+                self.program.optionals[id],
+            ),
+            Type::Result(id) => (
+                format!("!{tmp}.ok"),
+                format!("({ret}){{ .ok = false, .error = {tmp}.error }}"),
+                self.program.results[id],
+            ),
+            _ => unreachable!("the checker allows `?` on optionals and results"),
+        };
+        self.line(format!("if ({test}) {{"));
+        self.indent += 1;
+        let deferred = self.deferred_after(0);
+        self.run_deferred(deferred.iter());
+        self.line(format!("return {early};"));
+        self.indent -= 1;
+        self.line("}");
+        if inner == Type::Void {
+            "/* void */".into()
+        } else {
+            format!("{tmp}.value")
+        }
+    }
+
+    /// `a ?? b`: `b` is computed only when `a` is `none`.
+    fn coalesce(&mut self, ty: Type, lhs: &Expr, rhs: &Expr) -> String {
+        let text = self.expr(lhs);
+        let tmp = self.temp(lhs.ty, text);
+        let result = self.result_temp(ty).expect("a `??` has a value");
+        let present = if lhs.ty == ty {
+            tmp.clone()
+        } else {
+            format!("{tmp}.value")
+        };
+        self.line(format!("if ({tmp}.has) {{"));
+        self.indent += 1;
+        self.line(format!("{result} = {present};"));
+        self.indent -= 1;
+        self.line("} else {");
+        self.indent += 1;
+        let fallback = self.expr(rhs);
+        self.line(format!("{result} = {fallback};"));
+        self.indent -= 1;
+        self.line("}");
+        result
     }
 
     /// `match`: the scrutinee is stored once, then each arm tests its
@@ -1093,6 +1302,36 @@ impl<'p> FnEmitter<'p> {
                 }
                 tests
             }
+            Pat::Some(sub) => {
+                let Type::Optional(id) = ty else {
+                    unreachable!()
+                };
+                let mut tests = vec![format!("{path}.has")];
+                tests.extend(self.pattern_tests(
+                    sub,
+                    &format!("{path}.value"),
+                    self.program.optionals[id],
+                ));
+                tests
+            }
+            Pat::None => vec![format!("!{path}.has")],
+            Pat::Ok(sub) => {
+                let Type::Result(id) = ty else { unreachable!() };
+                let mut tests = vec![format!("{path}.ok")];
+                if let Some(sub) = sub {
+                    tests.extend(self.pattern_tests(
+                        sub,
+                        &format!("{path}.value"),
+                        self.program.results[id],
+                    ));
+                }
+                tests
+            }
+            Pat::Err(sub) => {
+                let mut tests = vec![format!("!{path}.ok")];
+                tests.extend(self.pattern_tests(sub, &format!("{path}.error"), Type::Failure));
+                tests
+            }
             Pat::Or(alts) => {
                 let options: Vec<String> = alts
                     .iter()
@@ -1126,6 +1365,24 @@ impl<'p> FnEmitter<'p> {
                     );
                     self.pattern_binds(sub, &sub_path, field.ty, out);
                 }
+            }
+            Pat::Some(sub) => {
+                let Type::Optional(id) = ty else {
+                    unreachable!()
+                };
+                self.pattern_binds(
+                    sub,
+                    &format!("{path}.value"),
+                    self.program.optionals[id],
+                    out,
+                );
+            }
+            Pat::Ok(Some(sub)) => {
+                let Type::Result(id) = ty else { unreachable!() };
+                self.pattern_binds(sub, &format!("{path}.value"), self.program.results[id], out);
+            }
+            Pat::Err(sub) => {
+                self.pattern_binds(sub, &format!("{path}.error"), Type::Failure, out);
             }
             _ => {}
         }
@@ -1170,7 +1427,7 @@ impl<'p> FnEmitter<'p> {
                 Pow => format!("pow({a}, {b})"),
                 op => format!("({a} {} {b})", c_op(op)),
             },
-            Type::Struct(_) | Type::Enum(_) => match op {
+            Type::Struct(_) | Type::Enum(_) | Type::Optional(_) => match op {
                 Eq => equal(self.program, lhs.ty, &a, &b),
                 NotEq => format!("(!{})", equal(self.program, lhs.ty, &a, &b)),
                 _ => unreachable!("the checker allows only == and != on structs and enums"),
@@ -1224,6 +1481,7 @@ impl<'p> FnEmitter<'p> {
                 self.temp(Type::Str, format!("wh_input({prompt})"))
             }
             Builtin::ToString(value) => self.string_of(value),
+            Builtin::Error(message) | Builtin::ErrorMessage(message) => self.expr(message),
             Builtin::ToInt(value) => {
                 let text = self.expr(value);
                 match value.ty {
@@ -1258,6 +1516,8 @@ fn show(program: &Program, value: String, ty: Type) -> String {
     match ty {
         Type::Struct(id) => format!("wh_show_{}({value})", program.structs[id].name),
         Type::Enum(id) => format!("wh_show_{}({value})", program.enums[id].name),
+        Type::Optional(id) => format!("wh_show_opt_{id}({value})"),
+        Type::Result(id) => format!("wh_show_res_{id}({value})"),
         Type::Int => format!("wh_int_str({value})"),
         Type::Float => format!("wh_float_str({value})"),
         Type::Bool => format!("wh_bool_str({value})"),
@@ -1315,6 +1575,11 @@ fn has_effects(expr: &Expr) -> bool {
         | ExprKind::Local(_)
         | ExprKind::Error => false,
         ExprKind::Unary { expr, .. } | ExprKind::Field { expr, .. } => has_effects(expr),
+        ExprKind::None | ExprKind::Ok(None) => false,
+        ExprKind::Some(value) | ExprKind::Ok(Some(value)) | ExprKind::Fail(value) => {
+            has_effects(value)
+        }
+        ExprKind::Try(_) | ExprKind::Coalesce { .. } => true,
         ExprKind::Construct { args, .. } | ExprKind::Variant { args, .. } => {
             args.iter().any(has_effects)
         }
@@ -1328,7 +1593,11 @@ fn has_effects(expr: &Expr) -> bool {
         | ExprKind::Match { .. } => true,
         ExprKind::Builtin(builtin) => match builtin {
             Builtin::Print { .. } | Builtin::Input { .. } => true,
-            Builtin::ToString(e) | Builtin::ToInt(e) | Builtin::ToFloat(e) => has_effects(e),
+            Builtin::ToString(e)
+            | Builtin::ToInt(e)
+            | Builtin::ToFloat(e)
+            | Builtin::Error(e)
+            | Builtin::ErrorMessage(e) => has_effects(e),
             Builtin::Interpolate(parts) => parts.iter().any(has_effects),
         },
     }

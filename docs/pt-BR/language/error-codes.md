@@ -49,7 +49,11 @@ Todo diagnóstico tem um código. Os `E01xx` vêm do lexer e do parser, os `E02x
 | E0225 | `float` usado como padrão |
 | E0226 | `match` sem braços |
 | E0227 | `match` que não cobre todos os casos |
-| E0228 | Padrão de variante com número errado de campos |
+| E0228 | Padrão de variante, `Some`, `Ok` ou `Err` com número errado de campos |
 | E0229 | Campo num enum |
 | E0230 | Padrão de intervalo que não combina com nada |
+| E0231 | `none` sem um tipo que o acompanhe |
+| E0232 | `?` numa função que não devolve o mesmo tipo (`?T` ou `!T`) |
+| E0233 | `?` num valor que não é `?T` nem `!T` |
+| E0234 | `?.` num valor que não é um optional |
 | E0299 | Recurso ainda não suportado (diz a fase do roadmap que o traz) |

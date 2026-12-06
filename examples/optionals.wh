@@ -1,0 +1,31 @@
+struct User {
+    name: string
+    nickname: ?string = none              // `?T` is a `T` or `none`
+}
+
+fn find_user(id: int) -> ?User {
+    if id == 1 { return User(name: "Ana") }   // a `T` becomes a `?T` by itself
+    return none
+}
+
+fn divide(a: float, b: float) -> !float {     // `!T` is a `T` or an error
+    if b == 0.0 { return error("division by zero") }
+    return a / b
+}
+
+fn ratio(a: float, b: float) -> !float {
+    let q = divide(a, b)?                     // `?` returns the error at once
+    return q * 100.0
+}
+
+fn main() -> !void {
+    let name = find_user(1)?.name ?? "unknown"   // `?.` chains, `??` falls back
+    if let user = find_user(1) {                 // `if let` unwraps
+        print(user.name)
+    }
+    match divide(1.0, 0.0) {
+        Ok(v) => print("ok", v)
+        Err(e) => print("failed:", e.message)
+    }
+    print(ratio(1.0, 4.0)?)                      // in `main`, an error ends the program
+}

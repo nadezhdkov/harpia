@@ -1,0 +1,27 @@
+struct Node {
+    value: int
+    next: ?int = none
+}
+
+fn first(items: int) -> ?Node {
+    if items > 0 {
+        return Node(value: items)
+    }
+    return none
+}
+
+fn parse(text: string) -> !int {
+    if text == "" {
+        return error("empty")
+    }
+    return 42
+}
+
+fn main() -> !void {
+    let n = parse("x")?
+    let maybe: ?int = n
+    if let node = first(n) {
+        print(node.value, node.next ?? 0, maybe)
+    }
+    print(first(0)?.value)
+}

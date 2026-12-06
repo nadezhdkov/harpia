@@ -148,6 +148,61 @@ fn main() {
 - Um enum não pode conter a si mesmo, nem por meio de outro tipo. Enums genéricos chegam depois, na fase 4.
   Métodos funcionam como nas structs, mas um `mut fn` num enum ainda não pode atribuir a `self`.
 
+### Optionals e erros
+
+```whope
+struct User {
+    name: string
+    nickname: ?string = none              // `?T` é um `T` ou `none`
+}
+
+fn find_user(id: int) -> ?User {
+    if id == 1 { return User(name: "Ana") }   // um `T` vira `?T` sozinho
+    return none
+}
+
+fn divide(a: float, b: float) -> !float {     // `!T` é um `T` ou um erro
+    if b == 0.0 { return error("division by zero") }
+    return a / b
+}
+
+fn ratio(a: float, b: float) -> !float {
+    let q = divide(a, b)?                     // `?` devolve o erro na hora
+    return q * 100.0
+}
+
+fn main() -> !void {
+    let name = find_user(1)?.name ?? "unknown"   // `?.` encadeia, `??` dá um valor reserva
+    if let user = find_user(1) {                 // `if let` desembrulha
+        print(user.name)
+    }
+    match divide(1.0, 0.0) {
+        Ok(v) => print("ok", v)
+        Err(e) => print("failed:", e.message)
+    }
+    print(ratio(1.0, 4.0)?)                      // no `main`, um erro encerra o programa
+}
+```
+
+- `?T` guarda um `T` ou `none`; `!T` guarda um `T` ou um `Error`; `!void` é uma função que não devolve nada mas pode
+  falhar. Não existe `null`: só um `?T` pode ser `none`.
+- Um `T` vira `?T` e `!T` sozinho (`return 5`, `let x: ?int = 5`, argumentos, campos); `none` serve para qualquer `?T` e
+  `error("mensagem")` para qualquer `!T`. Sem um tipo para acompanhar, `none` é um erro: `let x = none` precisa de
+  `let x: ?int = none`.
+- `error("mensagem")` cria um `Error`; `e.message` o lê. O `print` mostra `Some(5)`, `none`, `Ok(5)`, `Err(mensagem)`.
+- `valor?` desembrulha um `?T` ou `!T`, ou faz a função devolver `none` ou o erro na hora, executando antes o código
+  dos seus `defer`. A função deve devolver o mesmo tipo: `?U` para um `?T`, `!U` para um `!T`.
+- `a ?? b` é `a`, a menos que seja `none`, e só então `b` é executado. `a?.campo` e `a?.metodo()` dão `none` quando `a` é
+  `none`, e um `?T` caso contrário.
+- `if let x = valor { ... } else { ... }` liga o que está dentro de um `?T` (ou o valor de um `!T`). Qualquer padrão
+  serve: `if let Shape.Circle(r) = shape`. `Some(p)`, `none`, `Ok(p)` e `Err(p)` casam com o próprio embrulho.
+- `match` também funciona: um `?T` precisa de `Some` e `none`, um `!T` de `Ok` e `Err` (ou de um caso geral).
+- `==` e `!=` funcionam em optionals, inclusive contra `none` ou um valor simples: `x == none`, `x == 5`.
+- O `main` pode devolver `!void`; se falhar, a mensagem vai para a saída de erro e o código de saída é 1.
+- Um `?T` ou `!T` guarda o `T` dentro de si, então uma struct não pode conter um optional de si mesma.
+- Ainda não: um `if` ou `match` cujos ramos são `T` e `none` não é unificado (use `return` ou dê um tipo à
+  variável), e o `Result[T, E]` genérico com seu próprio enum de erros chega com os generics.
+
 ## Comandos e quebras de linha
 
 Uma quebra de linha termina um comando, exceto quando:
