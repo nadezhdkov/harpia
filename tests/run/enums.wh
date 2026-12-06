@@ -1,0 +1,125 @@
+enum Direction {
+    North
+    East
+    South
+    West
+
+    fn turn_right() -> Direction = match self {
+        Direction.North => Direction.East
+        Direction.East => Direction.South
+        Direction.South => Direction.West
+        Direction.West => Direction.North
+    }
+
+    fn is_vertical() -> bool = self == Direction.North or self == Direction.South
+}
+
+enum Shape {
+    Circle(radius: float)
+    Rect(width: float, height: float)
+    Named(label: string, sides: int)
+    Empty
+
+    fn area() -> float = match self {
+        Circle(r) => 3.0 * r * r
+        Rect(w, h) => w * h
+        Named(_, _) => 0.0
+        Empty => 0.0
+    }
+}
+
+struct Wall {
+    facing: Direction
+    shape: Shape
+}
+
+const LIMIT = 100
+
+fn classify(n: int) -> string {
+    return match n {
+        0 => "zero"
+        1 | 2 | 3 => "small"
+        4..=9 => "medium"
+        10..100 => "large"
+        LIMIT => "limit"
+        -5 => "minus five"
+        x if x < 0 => "negative"
+        _ => "huge"
+    }
+}
+
+fn describe(s: Shape) -> string {
+    match s {
+        Shape.Circle(r) if r > 10.0 => { return "big circle" }
+        Shape.Circle(_) => { return "circle" }
+        Shape.Rect(w, h) if w == h => { return "square {w}" }
+        Shape.Rect(_, _) => { return "rect" }
+        Shape.Named(label, 4) => { return "{label} with four sides" }
+        Shape.Named(label, n) => { return "{label} with {n} sides" }
+        Shape.Empty => { return "nothing" }
+    }
+}
+
+fn yes_no(flag: bool, other: bool) -> int = match flag {
+    true => match other {
+        true => 3
+        false => 2
+    }
+    false => 0
+}
+
+fn greet(name: string) -> string = match name {
+    "ana" | "bia" => "hi, {name}!"
+    _ => "who?"
+}
+
+fn first_positive(limit: int) -> int {
+    var i = 0
+    loop {
+        match i {
+            n if n > limit => { return n }
+            _ => {}
+        }
+        i += 1
+    }
+}
+
+fn main() {
+    var d = Direction.North
+    for _ in 0..5 {
+        print(d, d.is_vertical())
+        d = d.turn_right()
+    }
+    print(d == Direction.East, d != Direction.East)
+
+    var shapes = Shape.Circle(radius: 2.0)
+    print(shapes, shapes.area())
+    print(Shape.Rect(3.0, 4.0), Shape.Rect(width: 3.0, height: 4.0).area())
+    print(Shape.Rect(2.0, 2.0) == Shape.Rect(2.0, 2.0), Shape.Circle(1.0) == Shape.Rect(1.0, 1.0))
+    print(Shape.Named("tri", 3), Shape.Empty)
+
+    let wall = Wall(facing: Direction.South, shape: Shape.Circle(11.0))
+    print(wall)
+    print(describe(wall.shape), describe(Shape.Rect(2.0, 2.0)), describe(Shape.Rect(2.0, 3.0)))
+    print(describe(Shape.Circle(1.0)), describe(Shape.Named("sq", 4)), describe(Shape.Named("pent", 5)))
+    print(describe(Shape.Empty))
+
+    for n in 0..1 {
+        print(n, classify(n))
+    }
+    print(classify(2), classify(7), classify(50), classify(100), classify(-5), classify(-9), classify(1000))
+    print(yes_no(true, true), yes_no(true, false), yes_no(false, true))
+    print(greet("ana"), greet("bia"), greet("cy"))
+    print(first_positive(4))
+
+    // `match` as a statement with side effects, and its value in a `let`.
+    let label = match d {
+        Direction.North | Direction.South => "vertical"
+        Direction.East | Direction.West => "horizontal"
+    }
+    print(label)
+    match d {
+        Direction.East => print("east")
+        other => print("not east:", other)
+    }
+}

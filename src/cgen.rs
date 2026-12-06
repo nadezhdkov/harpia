@@ -18,6 +18,12 @@
 //! semantics for free. Each one also gets `wh_eq_<name>` for `==` and
 //! `wh_show_<name>` for `print`. A method is a function whose first
 //! parameter is `self`: a copy for `fn`, a pointer for `mut fn`.
+//!
+//! An enum is a tagged union: a C struct with the variant's number in `tag`
+//! and a union of the fields of each variant that has any. It gets the same
+//! `wh_eq_` and `wh_show_` functions. A `match` becomes a chain of
+//! `if (pattern fits) { ... goto end; }`, one per arm, with the pattern's
+//! tests written over paths into the matched value (`v.as.v_Circle.radius`).
 
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -34,9 +40,11 @@ pub fn emit(program: &Program) -> String {
     out.push('\n');
 
     out.push_str("/* ---- Program ---- */\n\n");
-    let order = struct_order(program);
-    for &id in &order {
-        emit_struct(program, id, &mut out);
+    for decl in type_order(program) {
+        match decl {
+            TypeDecl::Struct(id) => emit_struct(program, id, &mut out),
+            TypeDecl::Enum(id) => emit_enum(program, id, &mut out),
+        }
     }
     for func in &program.functions {
         let _ = writeln!(out, "{};", signature(program, func, &param_names(func)));
@@ -53,25 +61,61 @@ pub fn emit(program: &Program) -> String {
     out
 }
 
-/// Structs in an order C accepts: each after the structs its fields hold.
-/// The checker rejects structs that hold themselves, so there is one.
-fn struct_order(program: &Program) -> Vec<StructId> {
-    fn visit(program: &Program, id: StructId, done: &mut Vec<bool>, order: &mut Vec<StructId>) {
-        if done[id] {
+#[derive(Clone, Copy)]
+enum TypeDecl {
+    Struct(StructId),
+    Enum(EnumId),
+}
+
+/// Structs and enums in an order C accepts: each after the types its fields
+/// hold. The checker rejects types that hold themselves, so there is one.
+fn type_order(program: &Program) -> Vec<TypeDecl> {
+    fn visit_type(
+        program: &Program,
+        ty: Type,
+        done: &mut [Vec<bool>; 2],
+        order: &mut Vec<TypeDecl>,
+    ) {
+        let (kind, id, fields): (usize, usize, Vec<Type>) = match ty {
+            Type::Struct(id) => (
+                0,
+                id,
+                program.structs[id].fields.iter().map(|f| f.ty).collect(),
+            ),
+            Type::Enum(id) => (
+                1,
+                id,
+                program.enums[id]
+                    .variants
+                    .iter()
+                    .flat_map(|v| v.fields.iter().map(|f| f.ty))
+                    .collect(),
+            ),
+            _ => return,
+        };
+        if done[kind][id] {
             return;
         }
-        done[id] = true;
-        for field in &program.structs[id].fields {
-            if let Type::Struct(inner) = field.ty {
-                visit(program, inner, done, order);
-            }
+        done[kind][id] = true;
+        for field in fields {
+            visit_type(program, field, done, order);
         }
-        order.push(id);
+        order.push(if kind == 0 {
+            TypeDecl::Struct(id)
+        } else {
+            TypeDecl::Enum(id)
+        });
     }
-    let mut done = vec![false; program.structs.len()];
+    let mut done = [
+        vec![false; program.structs.len()],
+        vec![false; program.enums.len()],
+    ];
     let mut order = Vec::new();
     for id in 0..program.structs.len() {
-        visit(program, id, &mut done, &mut order);
+        visit_type(program, Type::Struct(id), &mut done, &mut order);
+    }
+    for id in 0..program.enums.len() {
+        visit_type(program, Type::Enum(id), &mut done, &mut order);
     }
     order
 }
@@ -115,29 +159,9 @@ fn emit_struct(program: &Program, id: StructId, out: &mut String) {
         def.name
     );
 
-    // Literal text waits in `pending`, so neighbouring pieces become one literal.
-    let mut text: Option<String> = None;
-    let mut pending = format!("{}(", def.name);
-    let join = |text: Option<String>, piece: String| match text {
-        Some(text) => format!("wh_concat({text}, {piece})"),
-        None => piece,
-    };
-    for (i, field) in def.fields.iter().enumerate() {
-        let sep = if i == 0 { "" } else { ", " };
-        pending.push_str(&format!("{sep}{}: ", field.name));
-        if field.ty == Type::Str {
-            pending.push('"');
-        }
-        text = Some(join(text, format!("WH_STR({})", c_string(&pending))));
-        pending.clear();
-        let value = show(program, format!("v.{}", field_name(&field.name)), field.ty);
-        text = Some(join(text, value));
-        if field.ty == Type::Str {
-            pending.push('"');
-        }
-    }
-    pending.push(')');
-    let text = join(text, format!("WH_STR({})", c_string(&pending)));
+    let text = show_record(program, &def.name, &def.fields, false, |field| {
+        format!("v.{}", field_name(field))
+    });
     let _ = writeln!(
         out,
         "static wh_str wh_show_{}({c_name} v) {{\n    return {text};\n}}\n",
@@ -145,11 +169,124 @@ fn emit_struct(program: &Program, id: StructId, out: &mut String) {
     );
 }
 
+/// The C expression for the text of a struct or variant: `Point(x: 1, y: 2)`,
+/// strings in quotes. A variant without fields shows as its bare name.
+fn show_record(
+    program: &Program,
+    name: &str,
+    fields: &[FieldDef],
+    bare_when_empty: bool,
+    access: impl Fn(&str) -> String,
+) -> String {
+    if fields.is_empty() && bare_when_empty {
+        return format!("WH_STR({})", c_string(name));
+    }
+    // Literal text waits in `pending`, so neighbouring pieces become one literal.
+    let mut text: Option<String> = None;
+    let mut pending = format!("{name}(");
+    let join = |text: Option<String>, piece: String| match text {
+        Some(text) => format!("wh_concat({text}, {piece})"),
+        None => piece,
+    };
+    for (i, field) in fields.iter().enumerate() {
+        let sep = if i == 0 { "" } else { ", " };
+        pending.push_str(&format!("{sep}{}: ", field.name));
+        if field.ty == Type::Str {
+            pending.push('"');
+        }
+        text = Some(join(text, format!("WH_STR({})", c_string(&pending))));
+        pending.clear();
+        let value = show(program, access(&field.name), field.ty);
+        text = Some(join(text, value));
+        if field.ty == Type::Str {
+            pending.push('"');
+        }
+    }
+    pending.push(')');
+    join(text, format!("WH_STR({})", c_string(&pending)))
+}
+
+/// The C enum: a tag and a union with the fields of each variant, its `==`
+/// and its text for `print`.
+fn emit_enum(program: &Program, id: EnumId, out: &mut String) {
+    let def = &program.enums[id];
+    let c_name = c_type(program, Type::Enum(id));
+    let tags: Vec<String> = def
+        .variants
+        .iter()
+        .map(|v| format!("wh_tag_{}_{}", def.name, v.name))
+        .collect();
+    if tags.is_empty() {
+        // C has no empty enums; nothing can be built, so the tag is never read.
+        let _ = writeln!(out, "enum {{ wh_tag_{}_none }};", def.name);
+    } else {
+        let _ = writeln!(out, "enum {{ {} }};", tags.join(", "));
+    }
+    let _ = writeln!(out, "typedef struct {{\n    int tag;");
+    if def.variants.iter().any(|v| !v.fields.is_empty()) {
+        let _ = writeln!(out, "    union {{");
+        for variant in def.variants.iter().filter(|v| !v.fields.is_empty()) {
+            let _ = write!(out, "        struct {{");
+            for field in &variant.fields {
+                let _ = write!(
+                    out,
+                    " {} {};",
+                    c_type(program, field.ty),
+                    field_name(&field.name)
+                );
+            }
+            let _ = writeln!(out, " }} v_{};", variant.name);
+        }
+        let _ = writeln!(out, "    }} as;");
+    }
+    let _ = writeln!(out, "}} {c_name};\n");
+
+    let _ = writeln!(
+        out,
+        "static bool wh_eq_{}({c_name} a, {c_name} b) {{\n    if (a.tag != b.tag) return false;\n    switch (a.tag) {{",
+        def.name
+    );
+    for (variant, tag) in def.variants.iter().zip(&tags) {
+        if variant.fields.is_empty() {
+            continue;
+        }
+        let eq: Vec<String> = variant
+            .fields
+            .iter()
+            .map(|f| {
+                let name = field_name(&f.name);
+                equal(
+                    program,
+                    f.ty,
+                    &format!("a.as.v_{}.{name}", variant.name),
+                    &format!("b.as.v_{}.{name}", variant.name),
+                )
+            })
+            .collect();
+        let _ = writeln!(out, "        case {tag}: return {};", eq.join(" && "));
+    }
+    let _ = writeln!(out, "        default: return true;\n    }}\n}}\n");
+
+    let _ = writeln!(
+        out,
+        "static wh_str wh_show_{}({c_name} v) {{\n    switch (v.tag) {{",
+        def.name
+    );
+    for (variant, tag) in def.variants.iter().zip(&tags) {
+        let text = show_record(program, &variant.name, &variant.fields, true, |field| {
+            format!("v.as.v_{}.{}", variant.name, field_name(field))
+        });
+        let _ = writeln!(out, "        case {tag}: return {text};");
+    }
+    let _ = writeln!(out, "        default: return WH_STR(\"\");\n    }}\n}}\n");
+}
+
 /// `a == b` in C for two values of type `ty`.
 fn equal(program: &Program, ty: Type, a: &str, b: &str) -> String {
     match ty {
         Type::Str => format!("wh_str_eq({a}, {b})"),
         Type::Struct(id) => format!("wh_eq_{}({a}, {b})", program.structs[id].name),
+        Type::Enum(id) => format!("wh_eq_{}({a}, {b})", program.enums[id].name),
         _ => format!("{a} == {b}"),
     }
 }
@@ -161,6 +298,7 @@ fn c_type(program: &Program, ty: Type) -> String {
         Type::Bool => "bool".into(),
         Type::Str => "wh_str".into(),
         Type::Struct(id) => struct_name(program, id),
+        Type::Enum(id) => format!("wh_e_{}", program.enums[id].name),
         Type::Void | Type::Never | Type::Error => "void".into(),
     }
 }
@@ -242,7 +380,7 @@ fn signature(program: &Program, func: &Function, params: &[String]) -> String {
         let pointer = if receiver.mutable { "*" } else { "" };
         params.insert(
             0,
-            format!("{} {pointer}self", struct_name(program, receiver.owner)),
+            format!("{} {pointer}self", c_type(program, receiver.owner)),
         );
     }
     let params = if params.is_empty() {
@@ -664,7 +802,10 @@ impl<'p> FnEmitter<'p> {
                 let call = self.call_text(expr);
                 self.line(format!("{call};"));
             }
-            ExprKind::If { .. } | ExprKind::Block(_) | ExprKind::Loop(_) => {
+            ExprKind::If { .. }
+            | ExprKind::Block(_)
+            | ExprKind::Loop(_)
+            | ExprKind::Match { .. } => {
                 self.expr(expr);
             }
             _ => {
@@ -716,7 +857,9 @@ impl<'p> FnEmitter<'p> {
                 args,
                 order,
             } => (Some(*func), Some(&**receiver), args, order),
-            ExprKind::Construct { args, order, .. } => (None, None, args, order),
+            ExprKind::Construct { args, order, .. } | ExprKind::Variant { args, order, .. } => {
+                (None, None, args, order)
+            }
             _ => unreachable!(),
         };
         let mutable = callee
@@ -757,6 +900,21 @@ impl<'p> FnEmitter<'p> {
                     texts.join(", ")
                 };
                 format!("({}){{{fields}}}", struct_name(self.program, *id))
+            }
+            (None, ExprKind::Variant { id, variant, .. }) => {
+                let enum_def = &self.program.enums[*id];
+                let def = &enum_def.variants[*variant];
+                let tag = format!(".tag = wh_tag_{}_{}", enum_def.name, def.name);
+                let c_name = c_type(self.program, Type::Enum(*id));
+                if texts.is_empty() {
+                    format!("({c_name}){{ {tag} }}")
+                } else {
+                    format!(
+                        "({c_name}){{ {tag}, .as.v_{} = {{ {} }} }}",
+                        def.name,
+                        texts.join(", ")
+                    )
+                }
             }
             _ => unreachable!(),
         }
@@ -805,7 +963,8 @@ impl<'p> FnEmitter<'p> {
                 }
                 self.temp(expr.ty, call)
             }
-            ExprKind::Construct { .. } => self.call_text(expr),
+            ExprKind::Construct { .. } | ExprKind::Variant { .. } => self.call_text(expr),
+            ExprKind::Match { scrutinee, arms } => self.match_expr(expr.ty, scrutinee, arms),
             ExprKind::Field { expr: base, field } => {
                 let value = self.expr(base);
                 let Type::Struct(id) = base.ty else {
@@ -843,6 +1002,132 @@ impl<'p> FnEmitter<'p> {
                 result.unwrap_or_else(|| "/* void */".into())
             }
             ExprKind::Error => unreachable!("the HIR of a program with errors is never emitted"),
+        }
+    }
+
+    /// `match`: the scrutinee is stored once, then each arm tests its
+    /// pattern, binds its names and, with a guard, tests that too. The arm that
+    /// runs jumps past the others.
+    fn match_expr(&mut self, ty: Type, scrutinee: &Expr, arms: &[Arm]) -> String {
+        let value = self.expr(scrutinee);
+        let subject = self.temp(scrutinee.ty, value);
+        let result = self.result_temp(ty);
+        let end = format!("{}_end", self.fresh());
+        for arm in arms {
+            let tests = self.pattern_tests(&arm.pattern, &subject, scrutinee.ty);
+            let cond = if tests.is_empty() {
+                "1".to_string()
+            } else {
+                tests.join(" && ")
+            };
+            self.line(format!("if ({cond}) {{"));
+            self.indent += 1;
+            let mut binds = Vec::new();
+            self.pattern_binds(&arm.pattern, &subject, scrutinee.ty, &mut binds);
+            for (local, path) in binds {
+                let ty = c_type(self.program, self.func.locals[local].ty);
+                let name = self.names[local].clone();
+                self.line(format!("{ty} {name} = {path};"));
+            }
+            if let Some(guard) = &arm.guard {
+                let guard = self.expr(guard);
+                self.line(format!("if ({}) {{", unwrap_parens(&guard)));
+                self.indent += 1;
+            }
+            match &result {
+                Some(result) if arm.body.ty.has_value() => {
+                    let value = self.expr(&arm.body);
+                    self.line(format!("{result} = {value};"));
+                }
+                _ => self.effect(&arm.body),
+            }
+            self.line(format!("goto {end};"));
+            if arm.guard.is_some() {
+                self.indent -= 1;
+                self.line("}");
+            }
+            self.indent -= 1;
+            self.line("}");
+        }
+        // The checker made sure an arm fits; this is for the C compiler.
+        self.line("wh_panic(\"no `match` arm fits\");");
+        self.line(format!("{end}:;"));
+        result.unwrap_or_else(|| "/* void */".into())
+    }
+
+    /// C conditions, all of which must hold for `pat` to fit the value at `path`.
+    fn pattern_tests(&self, pat: &Pat, path: &str, ty: Type) -> Vec<String> {
+        match pat {
+            Pat::Wild | Pat::Bind(_) => Vec::new(),
+            Pat::Int(value) => vec![format!("{path} == {}", c_int(*value))],
+            Pat::Bool(true) => vec![path.to_string()],
+            Pat::Bool(false) => vec![format!("!{path}")],
+            Pat::Str(text) => vec![format!("wh_str_eq({path}, WH_STR({}))", c_string(text))],
+            Pat::Range {
+                start,
+                end,
+                inclusive,
+            } => {
+                let upper = if *inclusive { "<=" } else { "<" };
+                vec![format!(
+                    "({path} >= {} && {path} {upper} {})",
+                    c_int(*start),
+                    c_int(*end)
+                )]
+            }
+            Pat::Variant { variant, fields } => {
+                let Type::Enum(id) = ty else { unreachable!() };
+                let def = &self.program.enums[id];
+                let variant_def = &def.variants[*variant];
+                let mut tests = vec![format!(
+                    "{path}.tag == wh_tag_{}_{}",
+                    def.name, variant_def.name
+                )];
+                for (field, sub) in variant_def.fields.iter().zip(fields) {
+                    let sub_path = format!(
+                        "{path}.as.v_{}.{}",
+                        variant_def.name,
+                        field_name(&field.name)
+                    );
+                    tests.extend(self.pattern_tests(sub, &sub_path, field.ty));
+                }
+                tests
+            }
+            Pat::Or(alts) => {
+                let options: Vec<String> = alts
+                    .iter()
+                    .map(|alt| {
+                        let tests = self.pattern_tests(alt, path, ty);
+                        if tests.is_empty() {
+                            "1".to_string()
+                        } else {
+                            format!("({})", tests.join(" && "))
+                        }
+                    })
+                    .collect();
+                vec![format!("({})", options.join(" || "))]
+            }
+        }
+    }
+
+    /// The names `pat` binds, each with the path of the value it takes.
+    fn pattern_binds(&self, pat: &Pat, path: &str, ty: Type, out: &mut Vec<(LocalId, String)>) {
+        match pat {
+            Pat::Bind(local) => out.push((*local, path.to_string())),
+            Pat::Variant { variant, fields } => {
+                let Type::Enum(id) = ty else { unreachable!() };
+                let def = &self.program.enums[id];
+                let variant_def = &def.variants[*variant];
+                for (field, sub) in variant_def.fields.iter().zip(fields) {
+                    let sub_path = format!(
+                        "{path}.as.v_{}.{}",
+                        variant_def.name,
+                        field_name(&field.name)
+                    );
+                    self.pattern_binds(sub, &sub_path, field.ty, out);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -885,10 +1170,10 @@ impl<'p> FnEmitter<'p> {
                 Pow => format!("pow({a}, {b})"),
                 op => format!("({a} {} {b})", c_op(op)),
             },
-            Type::Struct(_) => match op {
+            Type::Struct(_) | Type::Enum(_) => match op {
                 Eq => equal(self.program, lhs.ty, &a, &b),
                 NotEq => format!("(!{})", equal(self.program, lhs.ty, &a, &b)),
-                _ => unreachable!("the checker allows only == and != on structs"),
+                _ => unreachable!("the checker allows only == and != on structs and enums"),
             },
             Type::Str => match op {
                 Add => format!("wh_concat({a}, {b})"),
@@ -972,6 +1257,7 @@ impl<'p> FnEmitter<'p> {
 fn show(program: &Program, value: String, ty: Type) -> String {
     match ty {
         Type::Struct(id) => format!("wh_show_{}({value})", program.structs[id].name),
+        Type::Enum(id) => format!("wh_show_{}({value})", program.enums[id].name),
         Type::Int => format!("wh_int_str({value})"),
         Type::Float => format!("wh_float_str({value})"),
         Type::Bool => format!("wh_bool_str({value})"),
@@ -1029,14 +1315,17 @@ fn has_effects(expr: &Expr) -> bool {
         | ExprKind::Local(_)
         | ExprKind::Error => false,
         ExprKind::Unary { expr, .. } | ExprKind::Field { expr, .. } => has_effects(expr),
-        ExprKind::Construct { args, .. } => args.iter().any(has_effects),
+        ExprKind::Construct { args, .. } | ExprKind::Variant { args, .. } => {
+            args.iter().any(has_effects)
+        }
         ExprKind::Binary { lhs, rhs, .. } => has_effects(lhs) || has_effects(rhs),
         // Conservative: they hold statements of their own.
         ExprKind::Call { .. }
         | ExprKind::MethodCall { .. }
         | ExprKind::If { .. }
         | ExprKind::Block(_)
-        | ExprKind::Loop(_) => true,
+        | ExprKind::Loop(_)
+        | ExprKind::Match { .. } => true,
         ExprKind::Builtin(builtin) => match builtin {
             Builtin::Print { .. } | Builtin::Input { .. } => true,
             Builtin::ToString(e) | Builtin::ToInt(e) | Builtin::ToFloat(e) => has_effects(e),

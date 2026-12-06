@@ -44,14 +44,14 @@ error[E0223]: the struct `Node` contains itself, through `next`
    |
 21 | struct Node {
    |        ^^^^
-   = help: a struct holds its fields by value, so its size would be infinite; classes, which hold references, arrive in roadmap phase 5
+   = help: values hold their fields directly, so their size would be infinite; classes, which hold references, arrive in roadmap phase 5
 
 error[E0223]: the struct `A` contains itself, through `b.a`
   --> tests/check/struct_errors.wh:25:8
    |
 25 | struct A { b: B }
    |        ^
-   = help: a struct holds its fields by value, so its size would be infinite; classes, which hold references, arrive in roadmap phase 5
+   = help: values hold their fields directly, so their size would be infinite; classes, which hold references, arrive in roadmap phase 5
 
 error[E0213]: `int` is a built-in type
   --> tests/check/struct_errors.wh:28:8
@@ -222,7 +222,7 @@ error[E0201]: cannot compare `Point` with `Point`
    |
 64 |     print(p < p)
    |           ^^^^^
-   = help: structs can be compared only with `==` and `!=`; compare their fields instead
+   = help: structs and enums can be compared only with `==` and `!=`
 
 error[E0201]: cannot compare `Point` with `int`
   --> tests/check/struct_errors.wh:65:11

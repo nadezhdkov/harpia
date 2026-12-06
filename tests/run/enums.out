@@ -1,0 +1,21 @@
+North true
+East false
+South true
+West false
+North true
+true false
+Circle(radius: 2.0) 12.0
+Rect(width: 3.0, height: 4.0) 12.0
+true false
+Named(label: "tri", sides: 3) Empty
+Wall(facing: South, shape: Circle(radius: 11.0))
+big circle square 2.0 rect
+circle sq with four sides pent with 5 sides
+nothing
+0 zero
+small medium large limit minus five negative huge
+3 2 0
+hi, ana! hi, bia! who?
+5
+horizontal
+east

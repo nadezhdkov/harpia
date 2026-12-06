@@ -11,10 +11,10 @@ fn main() {
 }
 ```
 
-> **Status:** roadmap phase 4, part 1 of 4. whope compiles small programs to native executables
+> **Status:** roadmap phase 4, part 2 of 4. whope compiles small programs to native executables
 > through C: variables, functions, `int` / `float` / `bool` / `string`, operators, `print`,
-> control flow (`if`, `while`, `for`, `loop`, `break`, `continue`, `defer`), and structs with
-> methods. Enums and `match` are next. The parser already reads the whole language; the compiler names the roadmap phase
+> control flow (`if`, `while`, `for`, `loop`, `break`, `continue`, `defer`), structs with
+> methods, and enums with `match`. Optionals and errors are next. The parser already reads the whole language; the compiler names the roadmap phase
 > that brings each feature it does not support yet.
 
 The language design lives in the *whope — Language Design v0.3* document.
@@ -185,6 +185,49 @@ fn main() {
   Generic structs and `implements` arrive later in phase 4; `init`, `deinit` and classes in
   phase 5.
 
+### Enums and `match`
+
+```whope
+enum Shape {
+    Circle(radius: float)
+    Rect(width: float, height: float)
+    Dot                                   // a variant without data
+
+    fn area() -> float = match self {
+        Circle(r) => 3.14 * r * r
+        Rect(w, h) => w * h
+        Dot => 0.0
+    }
+}
+
+fn grade(score: int) -> string = match score {
+    90..=100 => "A"
+    60..90 => "pass"
+    0 | 1 => "zero"
+    n if n < 0 => "invalid"
+    _ => "fail"
+}
+
+fn main() {
+    let shape = Shape.Rect(width: 2.0, height: 3.0)
+    print(shape, shape.area())            // Rect(width: 2.0, height: 3.0) 6.0
+    print(shape == Shape.Dot)             // false
+}
+```
+
+- A variant is built as `Enum.Variant`, with its fields by name or in order when it has any.
+  An enum is a value, like a struct, and `==` compares the variant and its fields.
+- `match` is an expression: every arm gives a value of the same type (or none, as a statement).
+  The first arm that fits runs; an arm may end in `if condition` to add a guard.
+- Patterns: `_`, a name that takes the value, a literal (`int`, `bool`, `string`), a range
+  (`1..=9`, `1..9`), a variant with a pattern per field (`Circle(r)`, `Shape.Rect(_, h)`), a
+  `const`, and `a | b` (without names). Inside a `match` on an enum, a variant may be written
+  without its enum name.
+- A `match` must cover every case, or the program does not compile; arms with a guard do not
+  count. A capitalised name that is not a variant is an error, not a new variable.
+- An enum cannot hold itself, even through another type. Generic enums arrive later in phase 4.
+  Methods work as in structs, but `mut fn` on an enum cannot assign `self` yet.
+
 ## Statements and line breaks
 
 A line break ends a statement, except when:
@@ -319,8 +362,14 @@ git diff tests/
 | E0220 | `return`, `break` or `continue` leaving a `defer` |
 | E0221 | `for` over something that is not a range |
 | E0222 | Unknown field or method, or a field used as a method (or the reverse) |
-| E0223 | Struct that contains itself |
+| E0223 | Struct or enum that contains itself |
 | E0224 | `self` outside a method |
+| E0225 | `float` used as a pattern |
+| E0226 | `match` without arms |
+| E0227 | `match` that does not cover every case |
+| E0228 | Variant pattern with the wrong number of fields |
+| E0229 | Field in an enum |
+| E0230 | Range pattern that matches nothing |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it) |
 
 ## Roadmap
@@ -328,6 +377,6 @@ git diff tests/
 1. **Lexer, parser and AST** ← done
 2. **Minimal compiler: variables, functions, `print`, C output** ← done
 3. **Control flow: `if`, `while`, `for`, `loop`, `break`, `continue`, `defer`** ← done
-4. Structs (**done**), enums and `match`, optionals and errors, interfaces and generics
+4. Structs (**done**), enums and `match` (**done**), optionals and errors, interfaces and generics
 5. Runtime: classes, ARC, strings, lists, maps
 6. Standard library, then tooling, interop, concurrency, attributes

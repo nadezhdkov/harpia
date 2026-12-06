@@ -17,7 +17,7 @@ error[E0299]: generic structs are not supported yet
   |
 7 | struct Pair[A, B] {
   |             ^
-  = help: this arrives in roadmap phase 4 (enums, match, optionals, errors, interfaces and generics)
+  = help: this arrives in roadmap phase 4 (optionals, errors, interfaces and generics)
 
 error[E0299]: attributes are not supported yet
   --> tests/check/unsupported.wh:12:1
@@ -31,14 +31,14 @@ error[E0299]: optional types are not supported yet
    |
 13 | fn pick(flag: bool) -> ?int = none
    |                        ^^^^
-   = help: this arrives in roadmap phase 4 (enums, match, optionals, errors, interfaces and generics)
+   = help: this arrives in roadmap phase 4 (optionals, errors, interfaces and generics)
 
 error[E0299]: optionals are not supported yet
   --> tests/check/unsupported.wh:13:31
    |
 13 | fn pick(flag: bool) -> ?int = none
    |                               ^^^^
-   = help: this arrives in roadmap phase 4 (enums, match, optionals, errors, interfaces and generics)
+   = help: this arrives in roadmap phase 4 (optionals, errors, interfaces and generics)
 
 error[E0299]: lists are not supported yet
   --> tests/check/unsupported.wh:16:17
@@ -73,4 +73,4 @@ error[E0299]: `if let` is not supported yet
    |
 24 |     if let x = pick(true) {
    |            ^
-   = help: this arrives in roadmap phase 4 (enums, match, optionals, errors, interfaces and generics)
+   = help: this arrives in roadmap phase 4 (optionals, errors, interfaces and generics)

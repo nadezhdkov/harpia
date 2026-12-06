@@ -1,0 +1,20 @@
+enum Shape {
+    Circle(radius: float)
+    Square(side: float = 1.0)
+    Dot
+
+    fn sides() -> int = match self {
+        Circle(_) => 0
+        Square(_) => 4
+        Dot => 1
+    }
+}
+
+fn main() {
+    let s = Shape.Square()
+    match s {
+        Shape.Circle(r) if r > 1.0 => print("big")
+        Shape.Circle(_) | Shape.Dot => print("round")
+        Shape.Square(side) => print(side, s.sides())
+    }
+}

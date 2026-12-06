@@ -1,0 +1,83 @@
+enum Color {
+    Red
+    Green
+    Blue
+    Rgb(r: int, g: int, b: int)
+    Red
+}
+
+enum Tree {
+    Leaf
+    Node(left: Tree, right: Tree)
+}
+
+struct Color2 {
+    c: Color
+}
+
+enum Color2 {
+    A
+}
+
+fn names(c: Color) -> string {
+    return match c {
+        Color.Red => "red"
+        Color.Green => "green"
+    }
+}
+
+fn typo(c: Color) -> int = match c {
+    Color.Red => 1
+    Gren => 2
+    _ => 3
+}
+
+fn arity(c: Color) -> int = match c {
+    Color.Rgb(r) => r
+    Color.Red(x) => 1
+    Color.Blue => 3
+    _ => 0
+}
+
+fn types(c: Color, n: int) -> int {
+    match n {
+        "one" => print("a")
+        true => print("b")
+        1.5 => print("c")
+        Color.Red => print("d")
+        _ => print("e")
+    }
+    match c {
+        1 => print("f")
+        _ => print("g")
+    }
+    return match c {
+        Color.Red => 1
+        _ => "two"
+    }
+}
+
+fn guards(n: int, b: bool) -> int {
+    let a = match n {
+        x if x > 0 => 1
+        x if x <= 0 => 2
+    }
+    match b {
+        true => print("t")
+    }
+    match n {
+        5..2 => print("empty")
+        1 | y => print("or")
+        z => print(z)
+    }
+    return match n {}
+}
+
+fn main() {
+    let c = Color.Purple
+    let d = Color.Rgb(1, 2)
+    let e = Color.Rgb
+    let f = Color
+    let g = Color.Red < Color.Blue
+    print(c, d, e, f, g)
+}

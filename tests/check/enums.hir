@@ -1,0 +1,22 @@
+Enum Shape
+  Circle(radius: float)
+  Square(side: float)
+  Dot
+
+Fn Shape.sides(self) -> int
+  Return
+    Match:int
+      On(self)
+      Arm Shape.Circle(_) => 0
+      Arm Shape.Square(_) => 4
+      Arm Shape.Dot => 1
+
+Fn main()
+  Let s: Shape(Shape.Square(side: 1.0))
+  Match:void
+    On(s)
+    Arm Shape.Circle(r)
+      If(>:bool(r, 1.0))
+      print("big", sep(" "), end("\n"))
+    Arm Shape.Circle(_) | Shape.Dot => print("round", sep(" "), end("\n"))
+    Arm Shape.Square(side) => print(side, method Shape.sides:int(s), sep(" "), end("\n"))

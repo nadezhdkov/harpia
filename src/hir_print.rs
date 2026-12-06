@@ -16,9 +16,41 @@ pub fn print_program(program: &Program) -> String {
         let fields = def
             .fields
             .iter()
-            .map(|f| Node::leaf(format!("{}: {}", f.name, f.ty.name(&program.structs))))
+            .map(|f| {
+                Node::leaf(format!(
+                    "{}: {}",
+                    f.name,
+                    f.ty.name(&program.structs, &program.enums)
+                ))
+            })
             .collect();
         Node::block(format!("Struct {}", def.name), fields).render(0, &mut out);
+        out.push('\n');
+    }
+    for def in &program.enums {
+        let variants = def
+            .variants
+            .iter()
+            .map(|v| {
+                let fields: Vec<String> = v
+                    .fields
+                    .iter()
+                    .map(|f| {
+                        format!(
+                            "{}: {}",
+                            f.name,
+                            f.ty.name(&program.structs, &program.enums)
+                        )
+                    })
+                    .collect();
+                if fields.is_empty() {
+                    Node::leaf(v.name.clone())
+                } else {
+                    Node::leaf(format!("{}({})", v.name, fields.join(", ")))
+                }
+            })
+            .collect();
+        Node::block(format!("Enum {}", def.name), variants).render(0, &mut out);
         out.push('\n');
     }
     for (i, func) in program.functions.iter().enumerate() {
@@ -52,7 +84,7 @@ fn function_node(program: &Program, func: &Function) -> Node {
             format!(
                 "{}: {}",
                 func.locals[id].name,
-                func.locals[id].ty.name(&program.structs)
+                func.locals[id].ty.name(&program.structs, &program.enums)
             )
         })
         .collect();
@@ -63,7 +95,10 @@ fn function_node(program: &Program, func: &Function) -> Node {
     }
     let mut label = format!("Fn {}({})", func.name, params.join(", "));
     if func.ret != Type::Void {
-        label.push_str(&format!(" -> {}", func.ret.name(&program.structs)));
+        label.push_str(&format!(
+            " -> {}",
+            func.ret.name(&program.structs, &program.enums)
+        ));
     }
     block_node(program, func, label, &func.body)
 }
@@ -90,7 +125,7 @@ fn stmt_node(program: &Program, func: &Function, stmt: &Stmt) -> Node {
                 format!(
                     "{keyword} {}: {}",
                     local.name,
-                    local.ty.name(&program.structs)
+                    local.ty.name(&program.structs, &program.enums)
                 ),
                 vec![expr_node(program, func, value)],
             )
@@ -137,8 +172,44 @@ fn stmt_node(program: &Program, func: &Function, stmt: &Stmt) -> Node {
     }
 }
 
+/// A pattern as written: `Shape.Circle(r)`, `1..=9`, `_`.
+fn pat_text(program: &Program, func: &Function, pat: &Pat, ty: Type) -> String {
+    match pat {
+        Pat::Wild => "_".into(),
+        Pat::Bind(local) => func.locals[*local].name.clone(),
+        Pat::Int(value) => value.to_string(),
+        Pat::Bool(value) => value.to_string(),
+        Pat::Str(text) => format!("{text:?}"),
+        Pat::Range {
+            start,
+            end,
+            inclusive,
+        } => format!("{start}{}{end}", if *inclusive { "..=" } else { ".." }),
+        Pat::Variant { variant, fields } => {
+            let Type::Enum(id) = ty else { unreachable!() };
+            let def = &program.enums[id];
+            let variant_def = &def.variants[*variant];
+            let name = format!("{}.{}", def.name, variant_def.name);
+            if fields.is_empty() {
+                return name;
+            }
+            let subs: Vec<String> = fields
+                .iter()
+                .zip(&variant_def.fields)
+                .map(|(p, f)| pat_text(program, func, p, f.ty))
+                .collect();
+            format!("{name}({})", subs.join(", "))
+        }
+        Pat::Or(alts) => alts
+            .iter()
+            .map(|alt| pat_text(program, func, alt, ty))
+            .collect::<Vec<_>>()
+            .join(" | "),
+    }
+}
+
 fn typed(program: &Program, label: impl std::fmt::Display, ty: Type) -> String {
-    format!("{label}:{}", ty.name(&program.structs))
+    format!("{label}:{}", ty.name(&program.structs, &program.enums))
 }
 
 fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
@@ -197,6 +268,54 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
                 })
                 .collect(),
         ),
+        ExprKind::Variant {
+            id, variant, args, ..
+        } => {
+            let def = &program.enums[*id];
+            let variant_def = &def.variants[*variant];
+            let label = format!("{}.{}", def.name, variant_def.name);
+            if args.is_empty() {
+                return Node::leaf(label);
+            }
+            Node::new(
+                label,
+                variant_def
+                    .fields
+                    .iter()
+                    .zip(args)
+                    .map(|(f, a)| {
+                        let value = expr_node(program, func, a);
+                        match value.inline() {
+                            Some(text) => Node::leaf(format!("{}: {text}", f.name)),
+                            None => Node::new(format!("{}:", f.name), vec![value]),
+                        }
+                    })
+                    .collect(),
+            )
+        }
+        ExprKind::Match { scrutinee, arms } => {
+            let mut nodes = vec![Node::new("On", vec![expr_node(program, func, scrutinee)])];
+            for arm in arms {
+                let mut label = format!(
+                    "Arm {}",
+                    pat_text(program, func, &arm.pattern, scrutinee.ty)
+                );
+                let mut children = Vec::new();
+                if let Some(guard) = &arm.guard {
+                    children.push(Node::new("If", vec![expr_node(program, func, guard)]));
+                }
+                children.push(expr_node(program, func, &arm.body));
+                if children.len() == 1
+                    && let Some(text) = children[0].inline()
+                {
+                    label.push_str(&format!(" => {text}"));
+                    nodes.push(Node::leaf(label));
+                } else {
+                    nodes.push(Node::block(label, children));
+                }
+            }
+            Node::block(typed(program, "Match", expr.ty), nodes)
+        }
         ExprKind::Field { expr: base, field } => {
             let Type::Struct(id) = base.ty else {
                 unreachable!("fields are read from structs")
