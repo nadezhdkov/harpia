@@ -49,7 +49,11 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0225 | `float` used as a pattern |
 | E0226 | `match` without arms |
 | E0227 | `match` that does not cover every case |
-| E0228 | Variant pattern with the wrong number of fields |
+| E0228 | Variant, `Some`, `Ok` or `Err` pattern with the wrong number of fields |
 | E0229 | Field in an enum |
 | E0230 | Range pattern that matches nothing |
+| E0231 | `none` without a type to go with |
+| E0232 | `?` in a function that does not return the same kind (`?T` or `!T`) |
+| E0233 | `?` on a value that is neither `?T` nor `!T` |
+| E0234 | `?.` on a value that is not an optional |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it) |

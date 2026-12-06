@@ -18,6 +18,16 @@ pub enum Type {
     Struct(StructId),
     /// A value of an `enum`, by its index in `Program::enums`.
     Enum(EnumId),
+    /// `?T`: a `T` or `none`. The index is in `Program::optionals`, which holds `T`;
+    /// equal types have equal indices.
+    Optional(usize),
+    /// `!T`: a `T` or an error. The index is in `Program::results`, which holds `T`
+    /// (`void` for `!void`).
+    Result(usize),
+    /// The built-in `Error` type, made by `error("message")`.
+    Failure,
+    /// The type of the literal `none` until it meets a `?T` that gives it a type.
+    NoneLit,
     #[default]
     Void,
     /// The type of code that never finishes normally: a `return`, a `break`, a
@@ -29,10 +39,23 @@ pub enum Type {
     Error,
 }
 
+/// The tables that name the types made of other types.
+pub struct TypeNames<'a> {
+    pub structs: &'a [StructDef],
+    pub enums: &'a [EnumDef],
+    pub optionals: &'a [Type],
+    pub results: &'a [Type],
+}
+
 impl Type {
-    /// The name the programmer writes; `structs` and `enums` name those types.
-    pub fn name(self, structs: &[StructDef], enums: &[EnumDef]) -> String {
+    /// The name the programmer writes.
+    pub fn name(self, names: &TypeNames) -> String {
+        let (structs, enums) = (names.structs, names.enums);
         match self {
+            Type::Optional(id) => return format!("?{}", names.optionals[id].name(names)),
+            Type::Result(id) => return format!("!{}", names.results[id].name(names)),
+            Type::Failure => "Error",
+            Type::NoneLit => "none",
             Type::Int => "int",
             Type::Float => "float",
             Type::Bool => "bool",
@@ -57,6 +80,9 @@ impl Type {
                 | Type::Str
                 | Type::Struct(_)
                 | Type::Enum(_)
+                | Type::Optional(_)
+                | Type::Result(_)
+                | Type::Failure
                 | Type::Error
         )
     }
@@ -65,7 +91,15 @@ impl Type {
     pub fn has_value(self) -> bool {
         matches!(
             self,
-            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Struct(_) | Type::Enum(_)
+            Type::Int
+                | Type::Float
+                | Type::Bool
+                | Type::Str
+                | Type::Struct(_)
+                | Type::Enum(_)
+                | Type::Optional(_)
+                | Type::Result(_)
+                | Type::Failure
         )
     }
 }
@@ -81,8 +115,23 @@ pub struct Program {
     pub structs: Vec<StructDef>,
     /// Enums are separate from structs; C orders both by what they hold.
     pub enums: Vec<EnumDef>,
+    /// The `T` of every `?T` the program uses.
+    pub optionals: Vec<Type>,
+    /// The `T` of every `!T` the program uses.
+    pub results: Vec<Type>,
     pub functions: Vec<Function>,
     pub main: FuncId,
+}
+
+impl Program {
+    pub fn names(&self) -> TypeNames<'_> {
+        TypeNames {
+            structs: &self.structs,
+            enums: &self.enums,
+            optionals: &self.optionals,
+            results: &self.results,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -266,6 +315,22 @@ pub enum ExprKind {
         scrutinee: Box<Expr>,
         arms: Vec<Arm>,
     },
+    /// `none`, typed `?T` once it met its `?T`.
+    None,
+    /// A `T` made into a `?T`.
+    Some(Box<Expr>),
+    /// A `T` made into a `!T`; `None` is the success of a `!void`.
+    Ok(Option<Box<Expr>>),
+    /// An `Error` made into a `!T`.
+    Fail(Box<Expr>),
+    /// `value?`: the `T` of a `?T` or `!T`, or the function returns `none` or
+    /// the error right away.
+    Try(Box<Expr>),
+    /// `a ?? b`: `a` unless it is `none`; `b` runs only then.
+    Coalesce {
+        lhs: Box<Expr>,
+        rhs: Box<Expr>,
+    },
     /// `value.field`, by field index.
     Field {
         expr: Box<Expr>,
@@ -311,6 +376,14 @@ pub enum Pat {
         variant: usize,
         fields: Vec<Pat>,
     },
+    /// `Some(p)` on a `?T`.
+    Some(Box<Pat>),
+    /// `none` on a `?T`.
+    None,
+    /// `Ok(p)` on a `!T`; `Ok` alone for `!void`.
+    Ok(Option<Box<Pat>>),
+    /// `Err(p)` on a `!T`: `p` matches the `Error`.
+    Err(Box<Pat>),
     /// `1 | 2 | 3`; the alternatives bind no names.
     Or(Vec<Pat>),
 }
@@ -330,4 +403,8 @@ pub enum Builtin {
     ToFloat(Box<Expr>),
     /// `"a {b} c"`: the parts joined, each converted to a string.
     Interpolate(Vec<Expr>),
+    /// `error("message")`
+    Error(Box<Expr>),
+    /// `e.message` of an `Error`.
+    ErrorMessage(Box<Expr>),
 }

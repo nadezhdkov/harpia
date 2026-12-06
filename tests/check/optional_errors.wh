@@ -1,0 +1,112 @@
+struct Cell {
+    inside: ?Cell
+}
+
+struct Holder {
+    maybe: ?int = 5
+    bad: ?int = "x"
+}
+
+fn nothing() -> ?void {
+}
+
+fn twice() -> !!int {
+    return 1
+}
+
+fn lonely() {
+    let x = none
+    print(none)
+}
+
+fn conversions() {
+    let a: ?int = "text"
+    let b: int = none
+    let c: ?string = 5
+    let d: !int = "no"
+    let e: ?int = 3
+    let f: int = e
+}
+
+fn parse(text: string) -> !int {
+    return 1
+}
+
+fn no_value() -> ?int {
+    return
+}
+
+fn question() -> int {
+    let a = parse("1")?
+    let b = half(4)?
+    return a
+}
+
+fn half(n: int) -> ?int {
+    if n > 1 {
+        return n / 2
+    }
+    return none
+}
+
+fn on_plain(n: int) -> ?int {
+    let a = n?
+    let b = n?.foo
+    let c = n ?? 1
+    return half(n)?.foo
+}
+
+fn on_optional(o: ?Cell, e: !int, n: ?int) {
+    print(o.inside)
+    print(e == e, o == o)
+    print(n.foo)
+    print(error("x").nope)
+    print(e ?? 0)
+}
+
+fn matches(n: ?int, r: !int, rv: !void) -> int {
+    match n {
+        Some(x) => print(x)
+    }
+    match r {
+        Ok(v) => print(v)
+    }
+    match rv {
+        Ok(1) => print("one")
+        Err(e) => print(e)
+    }
+    match n {
+        none => print("none")
+        Some(a, b) => print(a)
+        Some(_) => print("some")
+    }
+    match n {
+        "text" => print("t")
+        none => print("none")
+        _ => print("other")
+    }
+    if let Some(x) = r {
+        print(x)
+    }
+    if let v = rv {
+        print(v)
+    }
+    return 0
+}
+
+fn with_defer() -> ?int {
+    defer {
+        let v = half(4)?
+    }
+    return none
+}
+
+fn main() -> int {
+    return 0
+}
+
+fn also() -> !float {
+    let x: Error = error("a")
+    let y: Error = "a"
+    return error(5)
+}

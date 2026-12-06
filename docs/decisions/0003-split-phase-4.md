@@ -13,7 +13,7 @@ pull request would be too big to review and would hide design mistakes.
 | ---- | ------- | ------ |
 | 4a | structs and methods | merged (#3) |
 | 4b | enums and `match` | merged (#4) |
-| 4c | optionals and errors: `?T`, `!T`, `?`, `if let` | next |
+| 4c | optionals and errors: `?T`, `!T`, `?`, `if let` | done (pull request open) |
 | 4d | interfaces and generics | planned |
 
 ## Consequences
