@@ -1,0 +1,55 @@
+class Node {
+    name: string
+    next: ?Node = none
+    weak parent: ?Node = none
+
+    init(name: string) {
+        self.name = name
+        print("init", name)
+    }
+
+    deinit {
+        print("deinit", self.name)
+    }
+
+    fn describe() -> string = "Node({self.name})"
+}
+
+fn make(name: string) -> Node = Node(name)
+
+fn pass(n: Node) -> Node = n
+
+fn main() {
+    print("start")
+    let a = Node("a")
+    if true {
+        let b = Node("b")
+        print(b.describe())
+    }
+    print("after b")
+    var c = Node("c")
+    c = Node("c2")
+    print("after c")
+    let d = pass(make("d"))
+    print(d.describe())
+    make("temp")
+    print("after temp")
+    let parent = Node("parent")
+    let child = Node("child")
+    child.parent = parent
+    parent.next = child
+    print(child.parent?.name, parent.next?.name)
+    for i in 0..2 {
+        let t = Node("loop")
+        if i == 0 { continue }
+        print("end of iteration")
+    }
+    var e: ?Node = Node("e")
+    e = none
+    print("e gone")
+    let lone = Node("lone")
+    let w = Node("w")
+    w.parent = lone
+    print(w.parent?.name)
+    print("end")
+}

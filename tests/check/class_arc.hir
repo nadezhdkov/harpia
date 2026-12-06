@@ -1,0 +1,74 @@
+Struct Node
+  name: string
+  next: ?Node
+  parent: ?Node
+
+Fn Node.init(mut self, name: string)
+  Assign self.name(name)
+  print("init", name, sep(" "), end("\n"))
+
+Fn Node.deinit(mut self)
+  print("deinit", .name:string(self), sep(" "), end("\n"))
+
+Fn Node.describe(self) -> string
+  Return(interpolate("Node(", .name:string(self), ")"))
+
+Fn make(name: string) -> Node
+  Return(Node(name: name))
+
+Fn pass(n: Node) -> Node
+  Return(n)
+
+Fn main()
+  print("start", sep(" "), end("\n"))
+  Let a: Node(Node(name: "a"))
+  If:void
+    Cond(true)
+    Then
+      Let b: Node(Node(name: "b"))
+      print(method Node.describe:string(b), sep(" "), end("\n"))
+  print("after b", sep(" "), end("\n"))
+  Var c: Node(Node(name: "c"))
+  Assign c(Node(name: "c2"))
+  print("after c", sep(" "), end("\n"))
+  Let d: Node(call pass:Node(call make:Node("d")))
+  print(method Node.describe:string(d), sep(" "), end("\n"))
+  call make:Node("temp")
+  print("after temp", sep(" "), end("\n"))
+  Let parent: Node(Node(name: "parent"))
+  Let child: Node(Node(name: "child"))
+  Assign child.parent(some:?Node(parent))
+  Assign parent.next(some:?Node(child))
+  print
+    Match:?string
+      On(.parent:?Node(child))
+      Arm Some(chain) => some:?string(.name:string(chain))
+      Arm none => none:?string
+    Match:?string
+      On(.next:?Node(parent))
+      Arm Some(chain) => some:?string(.name:string(chain))
+      Arm none => none:?string
+    sep(" ")
+    end("\n")
+  For i
+    ..(0, 2)
+    Let t: Node(Node(name: "loop"))
+    If:void
+      Cond(==:bool(i, 0))
+      Then
+        Continue
+    print("end of iteration", sep(" "), end("\n"))
+  Var e: ?Node(some:?Node(Node(name: "e")))
+  Assign e(none:?Node)
+  print("e gone", sep(" "), end("\n"))
+  Let lone: Node(Node(name: "lone"))
+  Let w: Node(Node(name: "w"))
+  Assign w.parent(some:?Node(lone))
+  print
+    Match:?string
+      On(.parent:?Node(w))
+      Arm Some(chain) => some:?string(.name:string(chain))
+      Arm none => none:?string
+    sep(" ")
+    end("\n")
+  print("end", sep(" "), end("\n"))

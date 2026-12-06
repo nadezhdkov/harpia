@@ -1,0 +1,63 @@
+interface Named {
+    fn name() -> string
+}
+
+class User implements Named {
+    name_: string
+    age: int = 0
+    weak friend: ?User = none
+
+    init(name: string, age: int) {
+        self.name_ = name
+        self.age = age
+    }
+
+    fn name() -> string = self.name_
+    fn greet() -> string = "Hello, {self.name_}!"
+    mut fn birthday() { self.age += 1 }
+}
+
+class Point {
+    x: int
+    y: int
+    mut fn move(dx: int, dy: int) {
+        self.x += dx
+        self.y += dy
+    }
+}
+
+class Team {
+    members: []User = []
+    mut fn add(u: User) { self.members.push(u) }
+    fn count() -> int = self.members.len
+}
+
+fn show[T: Named](item: T) -> string = item.name()
+
+fn older(u: User) -> User {
+    u.birthday()
+    return u
+}
+
+fn main() {
+    let a = User("Hope", 22)
+    let b = a
+    b.birthday()
+    print(a.age, b.age, a == b, a.greet(), show(a))
+    let c = User("Ana", 30)
+    print(a == c, older(c).age, c.age)
+    let p = Point(x: 1, y: 2)
+    p.move(2, 3)
+    p.x = 10
+    print(p.x, p.y)
+    let team = Team()
+    team.add(a)
+    team.add(c)
+    print(team.count(), team.members[1].name())
+    a.friend = c
+    print(a.friend?.name(), c.friend?.name())
+    var cache: map[string, User] = {}
+    cache["a"] = a
+    print(cache["a"].age, cache.get("x")?.age)
+    print(a)
+}

@@ -222,7 +222,7 @@ error[E0201]: cannot compare `Point` with `Point`
    |
 64 |     print(p < p)
    |           ^^^^^
-   = help: structs and enums can be compared only with `==` and `!=`
+   = help: structs, classes and enums can be compared only with `==` and `!=`
 
 error[E0201]: cannot compare `Point` with `int`
   --> tests/check/struct_errors.wh:65:11

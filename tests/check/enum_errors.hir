@@ -150,4 +150,4 @@ error[E0201]: cannot compare `Color` with `Color`
    |
 81 |     let g = Color.Red < Color.Blue
    |             ^^^^^^^^^^^^^^^^^^^^^^
-   = help: structs and enums can be compared only with `==` and `!=`
+   = help: structs, classes and enums can be compared only with `==` and `!=`

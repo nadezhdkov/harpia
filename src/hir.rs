@@ -18,6 +18,9 @@ pub enum Type {
     Struct(StructId),
     /// A value of an `enum`, by its index in `Program::enums`.
     Enum(EnumId),
+    /// A reference to an object of a `class`, by its index in `Program::structs`
+    /// (classes share the table of structs; `StructDef::is_class` tells them apart).
+    Class(StructId),
     /// `?T`: a `T` or `none`. The index is in `Program::optionals`, which holds `T`;
     /// equal types have equal indices.
     Optional(usize),
@@ -82,7 +85,7 @@ impl Type {
             Type::Float => "float",
             Type::Bool => "bool",
             Type::Str => "string",
-            Type::Struct(id) => return structs[id].name.clone(),
+            Type::Struct(id) | Type::Class(id) => return structs[id].name.clone(),
             Type::Enum(id) => return enums[id].name.clone(),
             Type::Void => "void",
             Type::Never => "never",
@@ -101,6 +104,7 @@ impl Type {
                 | Type::Bool
                 | Type::Str
                 | Type::Struct(_)
+                | Type::Class(_)
                 | Type::Enum(_)
                 | Type::Optional(_)
                 | Type::Result(_)
@@ -121,6 +125,7 @@ impl Type {
                 | Type::Bool
                 | Type::Str
                 | Type::Struct(_)
+                | Type::Class(_)
                 | Type::Enum(_)
                 | Type::Optional(_)
                 | Type::Result(_)
@@ -178,16 +183,26 @@ pub struct Local {
     pub mutable: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct StructDef {
     pub name: String,
     pub fields: Vec<FieldDef>,
+    /// A `class`: values are references to objects that are counted and freed.
+    pub is_class: bool,
+    /// The `init` of a class, if it has one; it is a method.
+    pub init: Option<FuncId>,
+    /// The `deinit` of a class, if it has one; it is a method.
+    pub deinit: Option<FuncId>,
+    /// The default value of each field (a constant), in field order.
+    pub defaults: Vec<Option<Expr>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldDef {
     pub name: String,
     pub ty: Type,
+    /// A `weak` field of a class: it does not keep its object alive.
+    pub weak: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -212,7 +227,7 @@ pub struct Receiver {
     pub mutable: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Function {
     pub name: String,
     /// `Some` for a method; `self` is then local 0, before the parameters.

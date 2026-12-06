@@ -53,6 +53,12 @@ pub fn emit(program: &Program) -> String {
     for id in 0..program.sets.len() {
         emit_map_prototypes(program, Type::Set(id), &mut out);
     }
+    for (id, def) in program.structs.iter().enumerate() {
+        if def.is_class {
+            let name = struct_name(program, id);
+            let _ = writeln!(out, "typedef struct {name} {name};");
+        }
+    }
     for decl in type_order(program) {
         match decl {
             TypeDecl::Struct(id) => emit_struct(program, id, &mut out),
@@ -72,6 +78,11 @@ pub fn emit(program: &Program) -> String {
     }
     for func in &program.functions {
         let _ = writeln!(out, "{};", signature(program, func, &param_names(func)));
+    }
+    for (id, def) in program.structs.iter().enumerate() {
+        if def.is_class {
+            emit_class_support(program, id, &mut out);
+        }
     }
     for func in &program.functions {
         out.push('\n');
@@ -114,7 +125,7 @@ fn type_order(program: &Program) -> Vec<TypeDecl> {
         order: &mut Vec<TypeDecl>,
     ) {
         let (kind, id, fields): (usize, usize, Vec<Type>) = match ty {
-            Type::Struct(id) => (
+            Type::Struct(id) | Type::Class(id) => (
                 0,
                 id,
                 program.structs[id].fields.iter().map(|f| f.ty).collect(),
@@ -175,6 +186,36 @@ fn type_order(program: &Program) -> Vec<TypeDecl> {
         visit_type(program, Type::Result(id), &mut done, &mut order);
     }
     order
+}
+
+/// Types that hold a reference to a class object and so must be counted:
+/// a class, and an optional or a result of one. Values of these types in
+/// variables are released when the variable goes out of scope.
+fn is_ref(program: &Program, ty: Type) -> bool {
+    match ty {
+        Type::Class(_) => true,
+        Type::Optional(id) => matches!(program.optionals[id], Type::Class(_)),
+        Type::Result(id) => matches!(program.results[id], Type::Class(_)),
+        _ => false,
+    }
+}
+
+/// `wh_retain(x);`, `wh_release(x);`, `wh_weak_retain(x);`... for a value of a type `is_ref` accepts.
+fn ref_op(ty: Type, op: &str, name: &str) -> String {
+    match ty {
+        Type::Class(_) => format!("{op}({name});"),
+        Type::Optional(_) => format!("if ({name}.has) {op}({name}.value);"),
+        _ => format!("if ({name}.ok) {op}({name}.value);"),
+    }
+}
+
+/// What a `NULL`-like value of a counted type is written as in an initializer.
+fn zero_init(ty: Type) -> &'static str {
+    if matches!(ty, Type::Class(_)) {
+        "NULL"
+    } else {
+        "{0}"
+    }
 }
 
 /// Whether `==` works on `ty` (the checker allows it only then).
@@ -455,11 +496,132 @@ fn show_quoted(program: &Program, value: String, ty: Type) -> String {
     }
 }
 
+/// The body of a class: the object header, then the fields.
+fn emit_class(program: &Program, id: StructId, out: &mut String) {
+    let def = &program.structs[id];
+    let _ = writeln!(
+        out,
+        "struct {} {{\n    wh_obj hdr;",
+        struct_name(program, id)
+    );
+    for field in &def.fields {
+        let _ = writeln!(
+            out,
+            "    {} {};",
+            c_type(program, field.ty),
+            field_name(&field.name)
+        );
+    }
+    let _ = writeln!(out, "}};\n");
+}
+
+/// `wh_destroy_X` (runs `deinit`, lets go of the fields) and `wh_new_X` (makes
+/// an object: header, defaults, then `init` or the fields given).
+fn emit_class_support(program: &Program, id: StructId, out: &mut String) {
+    let def = &program.structs[id];
+    let name = ident(&def.name);
+    let c_name = struct_name(program, id);
+    let _ = writeln!(
+        out,
+        "\nstatic void wh_destroy_{name}(void *p) {{\n    {c_name} *self = p;\n    (void)self;"
+    );
+    if let Some(deinit) = def.deinit {
+        let _ = writeln!(out, "    {}(self);", fn_name(&program.functions[deinit]));
+    }
+    for field in &def.fields {
+        let place = format!("self->{}", field_name(&field.name));
+        if field.weak {
+            let _ = writeln!(out, "    {}", ref_op(field.ty, "wh_weak_release", &place));
+        } else if is_ref(program, field.ty) {
+            let _ = writeln!(out, "    {}", ref_op(field.ty, "wh_release", &place));
+        }
+    }
+    let _ = writeln!(out, "}}\n");
+
+    let (params, init_args): (Vec<String>, Vec<String>) = match def.init {
+        Some(init) => {
+            let func = &program.functions[init];
+            let names = param_names(func);
+            let params = func
+                .params
+                .iter()
+                .zip(&names)
+                .map(|(&p, n)| format!("{} {n}", c_type(program, func.locals[p].ty)))
+                .collect();
+            (params, names)
+        }
+        None => {
+            let names: Vec<String> = def.fields.iter().map(|f| field_name(&f.name)).collect();
+            let params = def
+                .fields
+                .iter()
+                .zip(&names)
+                .map(|(f, n)| format!("{} {n}", c_type(program, f.ty)))
+                .collect();
+            (params, names)
+        }
+    };
+    let params = if params.is_empty() {
+        "void".to_string()
+    } else {
+        params.join(", ")
+    };
+    let _ = writeln!(out, "static {c_name} *wh_new_{name}({params}) {{");
+    let _ = writeln!(out, "    {c_name} *self = wh_alloc(sizeof({c_name}));");
+    let _ = writeln!(out, "    memset(self, 0, sizeof({c_name}));");
+    let _ = writeln!(out, "    self->hdr = (wh_obj){{1, 0, wh_destroy_{name}}};");
+    // Defaults, computed like any expression.
+    let blank = Function::default();
+    let mut emitter = FnEmitter::new(program, &blank);
+    for (field, default) in def.fields.iter().zip(&def.defaults) {
+        let Some(default) = default else { continue };
+        if def.init.is_none() {
+            // Without `init` every field is a parameter; defaults came with the arguments.
+            continue;
+        }
+        let value = emitter.expr(default);
+        let place = format!("self->{}", field_name(&field.name));
+        emitter.line(format!("{place} = {value};"));
+        if !field.weak && is_ref(program, field.ty) {
+            emitter.line(ref_op(field.ty, "wh_retain", &place));
+        }
+    }
+    if def.init.is_none() {
+        for field in &def.fields {
+            let n = field_name(&field.name);
+            emitter.line(format!("self->{n} = {n};"));
+            if field.weak {
+                emitter.line(ref_op(field.ty, "wh_weak_retain", &format!("self->{n}")));
+            } else if is_ref(program, field.ty) {
+                emitter.line(ref_op(field.ty, "wh_retain", &format!("self->{n}")));
+            }
+        }
+    }
+    emitter.end_scope(0);
+    for line in &emitter.hoisted {
+        let _ = writeln!(out, "{line}");
+    }
+    for line in &emitter.lines {
+        let _ = writeln!(out, "{line}");
+    }
+    if let Some(init) = def.init {
+        let func = &program.functions[init];
+        let mut args = vec!["self".to_string()];
+        args.extend(init_args);
+        let _ = writeln!(out, "    {}({});", fn_name(func), args.join(", "));
+    }
+    let _ = writeln!(out, "    return self;\n}}\n");
+}
+
 /// The C struct, its `==` and its text for `print`: `Point(x: 1, y: 2)`,
 /// strings in quotes.
 fn emit_struct(program: &Program, id: StructId, out: &mut String) {
     let def = &program.structs[id];
     let c_name = struct_name(program, id);
+    if def.is_class {
+        emit_class(program, id, out);
+        return;
+    }
     let _ = writeln!(out, "typedef struct {{");
     for field in &def.fields {
         let _ = writeln!(
@@ -667,6 +829,7 @@ fn c_type(program: &Program, ty: Type) -> String {
         Type::Bool => "bool".into(),
         Type::Str => "wh_str".into(),
         Type::Struct(id) => struct_name(program, id),
+        Type::Class(id) => format!("{} *", struct_name(program, id)),
         Type::Enum(id) => format!("wh_e_{}", ident(&program.enums[id].name)),
         Type::Optional(id) => format!("wh_opt_{id}"),
         Type::Result(id) => format!("wh_res_{id}"),
@@ -776,7 +939,11 @@ fn signature(program: &Program, func: &Function, params: &[String]) -> String {
         .map(|(&id, name)| format!("{} {name}", c_type(program, func.locals[id].ty)))
         .collect();
     if let Some(receiver) = func.receiver {
-        let pointer = if receiver.mutable { "*" } else { "" };
+        let pointer = if receiver.mutable && !matches!(receiver.owner, Type::Class(_)) {
+            "*"
+        } else {
+            ""
+        };
         params.insert(
             0,
             format!("{} {pointer}self", c_type(program, receiver.owner)),
@@ -851,9 +1018,31 @@ struct FnEmitter<'p> {
     defers: Vec<Vec<Block>>,
     /// The loops being written, innermost last.
     loops: Vec<LoopTarget>,
+    /// The counted references this function holds at this point of the code,
+    /// oldest first: variables and temporaries that must be released when
+    /// their scope or statement ends, or when a `return`, `break` or `continue` leaves it.
+    owned: Vec<Owned>,
+    /// Variables declared by the `let` being written; they become `owned`
+    /// once that statement's temporaries are released.
+    pending_locals: Vec<Owned>,
+    /// Declarations of counted temporaries, written at the top of the function
+    /// so they stay in scope wherever the statement that made them ends.
+    hoisted: Vec<String>,
+    /// The result variables that hold their own reference.
+    owned_results: HashSet<String>,
+}
+
+#[derive(Clone)]
+struct Owned {
+    name: String,
+    ty: Type,
+    /// A hoisted temporary: set to `NULL` after it is released.
+    temp: bool,
 }
 
 struct LoopTarget {
+    /// How many counted references were held outside the loop.
+    owned_depth: usize,
     /// How many blocks were open outside the loop: a `break` runs the
     /// deferred code of the blocks after those.
     defer_depth: usize,
@@ -864,7 +1053,10 @@ struct LoopTarget {
 impl<'p> FnEmitter<'p> {
     fn new(program: &'p Program, func: &'p Function) -> Self {
         let mut names = local_names(func);
-        if func.receiver.is_some_and(|r| r.mutable) {
+        if func
+            .receiver
+            .is_some_and(|r| r.mutable && !matches!(r.owner, Type::Class(_)))
+        {
             // `self` is a pointer in a `mut fn`; whope code uses the value it points at.
             names[0] = "(*self)".into();
         }
@@ -877,6 +1069,104 @@ impl<'p> FnEmitter<'p> {
             indent: 1,
             defers: Vec::new(),
             loops: Vec::new(),
+            owned: Vec::new(),
+            pending_locals: Vec::new(),
+            hoisted: Vec::new(),
+            owned_results: HashSet::new(),
+        }
+    }
+
+    // ----- counted references
+
+    /// A temporary that holds a reference the statement owns: released when it ends.
+    fn rc_temp(&mut self, ty: Type, value: String) -> String {
+        let name = self.fresh();
+        self.hoisted.push(format!(
+            "    {} {name} = {};",
+            c_type(self.program, ty),
+            zero_init(ty)
+        ));
+        self.line(format!("{name} = {value};"));
+        self.owned.push(Owned {
+            name: name.clone(),
+            ty,
+            temp: true,
+        });
+        name
+    }
+
+    /// The value of an expression of a counted type, good until the statement ends.
+    fn hold(&mut self, expr: &Expr, text: String) -> String {
+        match &expr.kind {
+            // A variable keeps its object alive; a call's result and a branch
+            // result were registered when they were made.
+            ExprKind::Local(_)
+            | ExprKind::Call { .. }
+            | ExprKind::MethodCall { .. }
+            | ExprKind::If { .. }
+            | ExprKind::Block(_)
+            | ExprKind::Loop(_)
+            | ExprKind::Match { .. } => text,
+            // A new object comes with its one reference.
+            ExprKind::Construct { .. } => self.rc_temp(expr.ty, text),
+            _ => {
+                let temp = self.rc_temp(expr.ty, text);
+                self.line(ref_op(expr.ty, "wh_retain", &temp));
+                temp
+            }
+        }
+    }
+
+    /// Lets go of everything held since `marker` (newest first), without
+    /// forgetting it: for code that leaves the scope early.
+    fn release_from(&mut self, marker: usize) {
+        let entries: Vec<Owned> = self.owned[marker..].iter().rev().cloned().collect();
+        for entry in entries {
+            self.line(ref_op(entry.ty, "wh_release", &entry.name));
+            if entry.temp {
+                let zero = if matches!(entry.ty, Type::Class(_)) {
+                    "NULL".to_string()
+                } else {
+                    format!("({}){{0}}", c_type(self.program, entry.ty))
+                };
+                self.line(format!("{} = {zero};", entry.name));
+            }
+        }
+    }
+
+    /// The end of a scope or statement: release what it held and forget it.
+    fn end_scope(&mut self, marker: usize) {
+        self.release_from(marker);
+        self.owned.truncate(marker);
+    }
+
+    /// A result variable written by the branches of an `if` or `match`, the
+    /// body of a block or the `break`s of a `loop`. Of a counted type it holds
+    /// its own reference.
+    fn owned_result_temp(&mut self, ty: Type) -> Option<String> {
+        if !is_ref(self.program, ty) {
+            return self.result_temp(ty);
+        }
+        let name = self.fresh();
+        self.hoisted.push(format!(
+            "    {} {name} = {};",
+            c_type(self.program, ty),
+            zero_init(ty)
+        ));
+        self.owned.push(Owned {
+            name: name.clone(),
+            ty,
+            temp: true,
+        });
+        self.owned_results.insert(name.clone());
+        Some(name)
+    }
+
+    /// `result = value;`, taking a reference when the result variable owns one.
+    fn assign_result(&mut self, result: &str, ty: Type, value: &str) {
+        self.line(format!("{result} = {value};"));
+        if self.owned_results.contains(result) && is_ref(self.program, ty) {
+            self.line(ref_op(ty, "wh_retain", result));
         }
     }
 
@@ -894,6 +1184,10 @@ impl<'p> FnEmitter<'p> {
             .map(|&id| self.names[id].clone())
             .collect();
         let _ = writeln!(out, "{} {{", signature(self.program, self.func, &params));
+        for line in &self.hoisted {
+            out.push_str(line);
+            out.push('\n');
+        }
         for line in &self.lines {
             out.push_str(line);
             out.push('\n');
@@ -950,14 +1244,15 @@ impl<'p> FnEmitter<'p> {
     /// `result`; then its deferred code runs, unless it already left.
     fn block(&mut self, block: &Block, result: Option<&str>) {
         self.defers.push(Vec::new());
+        let marker = self.owned.len();
         for stmt in &block.stmts {
             self.stmt(stmt);
         }
         if let Some(value) = &block.value {
             match result {
                 Some(result) if value.ty.has_value() => {
-                    let value = self.expr(value);
-                    self.line(format!("{result} = {value};"));
+                    let text = self.expr(value);
+                    self.assign_result(result, value.ty, &text);
                 }
                 _ => self.effect(value),
             }
@@ -966,7 +1261,9 @@ impl<'p> FnEmitter<'p> {
         let left = block.value.is_none() && block.stmts.last().is_some_and(Stmt::diverges);
         if !left {
             self.run_deferred(deferred.iter().rev());
+            self.release_from(marker);
         }
+        self.owned.truncate(marker);
     }
 
     /// Writes deferred code, in the order given.
@@ -997,22 +1294,57 @@ impl<'p> FnEmitter<'p> {
     }
 
     fn stmt(&mut self, stmt: &Stmt) {
+        let marker = self.owned.len();
+        self.stmt_inner(stmt);
+        if matches!(stmt, Stmt::Return(_) | Stmt::Break(_) | Stmt::Continue) {
+            self.owned.truncate(marker);
+        } else {
+            self.end_scope(marker);
+        }
+        let locals = std::mem::take(&mut self.pending_locals);
+        self.owned.extend(locals);
+    }
+
+    fn stmt_inner(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::Let { local, value } => {
                 let value = self.expr(value);
-                let ty = c_type(self.program, self.func.locals[*local].ty);
+                let local_ty = self.func.locals[*local].ty;
+                let ty = c_type(self.program, local_ty);
                 let name = self.names[*local].clone();
                 self.line(format!("{ty} {name} = {value};"));
+                if is_ref(self.program, local_ty) {
+                    self.line(ref_op(local_ty, "wh_retain", &name));
+                    self.pending_locals.push(Owned {
+                        name,
+                        ty: local_ty,
+                        temp: false,
+                    });
+                }
             }
             Stmt::Assign { place, value } => {
                 let mut target = self.names[place.local].clone();
                 let mut ty = self.func.locals[place.local].ty;
+                // What the target is, for the counts: a field of a class (counted, or
+                // weak), or something else that holds a reference without releasing it.
+                let mut field_of_class: Option<bool> = None;
                 for step in &place.steps {
+                    field_of_class = None;
                     match step {
                         Step::Field(field) => {
-                            let Type::Struct(id) = ty else { unreachable!() };
+                            let (Type::Struct(id) | Type::Class(id)) = ty else {
+                                unreachable!()
+                            };
                             let def = &self.program.structs[id].fields[*field];
-                            target = format!("{target}.{}", field_name(&def.name));
+                            let arrow = if matches!(ty, Type::Class(_)) {
+                                "->"
+                            } else {
+                                "."
+                            };
+                            if matches!(ty, Type::Class(_)) {
+                                field_of_class = Some(def.weak);
+                            }
+                            target = format!("{target}{arrow}{}", field_name(&def.name));
                             ty = def.ty;
                         }
                         Step::Index(index) => {
@@ -1038,7 +1370,27 @@ impl<'p> FnEmitter<'p> {
                         }
                     }
                 }
+                let value_ty = value.ty;
                 let value = self.expr(value);
+                if is_ref(self.program, ty) && is_ref(self.program, value_ty) {
+                    match (place.steps.is_empty(), field_of_class) {
+                        // A variable: take the new reference, let go of the old.
+                        (true, _) => {
+                            self.line(ref_op(ty, "wh_retain", &value));
+                            self.line(ref_op(ty, "wh_release", &target));
+                        }
+                        (false, Some(true)) => {
+                            self.line(ref_op(ty, "wh_weak_retain", &value));
+                            self.line(ref_op(ty, "wh_weak_release", &target));
+                        }
+                        (false, Some(false)) => {
+                            self.line(ref_op(ty, "wh_retain", &value));
+                            self.line(ref_op(ty, "wh_release", &target));
+                        }
+                        // In a struct, list or map: the reference stays for good.
+                        (false, None) => self.line(ref_op(ty, "wh_retain", &value)),
+                    }
+                }
                 self.line(format!("{target} = {value};"));
             }
             Stmt::Expr(expr) => self.effect(expr),
@@ -1047,8 +1399,14 @@ impl<'p> FnEmitter<'p> {
                 let value = match value {
                     Some(value) if value.ty.has_value() => {
                         let text = self.expr(value);
-                        // The value is computed before deferred code runs.
-                        Some(if deferred.is_empty() {
+                        // The value is computed before deferred code runs and
+                        // before the variables are released.
+                        Some(if is_ref(self.program, value.ty) {
+                            // The caller gets a reference of its own.
+                            let temp = self.temp(value.ty, text);
+                            self.line(ref_op(value.ty, "wh_retain", &temp));
+                            temp
+                        } else if deferred.is_empty() && self.owned.is_empty() {
                             text
                         } else {
                             self.temp(value.ty, text)
@@ -1061,6 +1419,7 @@ impl<'p> FnEmitter<'p> {
                     None => None,
                 };
                 self.run_deferred(deferred.iter());
+                self.release_from(0);
                 match value {
                     Some(value) => self.line(format!("return {value};")),
                     None if self.returns_void_result() => {
@@ -1079,14 +1438,16 @@ impl<'p> FnEmitter<'p> {
                 if let Some(value) = value {
                     match result {
                         Some(result) if value.ty.has_value() => {
-                            let value = self.expr(value);
-                            self.line(format!("{result} = {value};"));
+                            let text = self.expr(value);
+                            self.assign_result(&result, value.ty, &text);
                         }
                         _ => self.effect(value),
                     }
                 }
                 let deferred = self.deferred_after(depth);
                 self.run_deferred(deferred.iter());
+                let owned_depth = self.loops.last().unwrap().owned_depth;
+                self.release_from(owned_depth);
                 self.line("break;");
             }
             Stmt::Continue => {
@@ -1097,12 +1458,24 @@ impl<'p> FnEmitter<'p> {
                     .defer_depth;
                 let deferred = self.deferred_after(depth);
                 self.run_deferred(deferred.iter());
+                let owned_depth = self.loops.last().unwrap().owned_depth;
+                self.release_from(owned_depth);
                 self.line("continue;");
             }
             Stmt::Defer(body) => self.defers.last_mut().unwrap().push(body.clone()),
             Stmt::While { cond, body } => {
+                let marker = self.owned.len();
                 let (cond, cond_lines) = self.expr_aside(cond);
-                if cond_lines.is_empty() {
+                if self.owned.len() > marker {
+                    // The condition holds references: let go of them on every
+                    // pass, once the test is made.
+                    self.line("for (;;) {");
+                    self.lines.extend(cond_lines);
+                    self.indent += 1;
+                    let test = self.temp(Type::Bool, cond);
+                    self.end_scope(marker);
+                    self.line(format!("if (!{test}) break;"));
+                } else if cond_lines.is_empty() {
                     self.line(format!("while ({}) {{", unwrap_parens(&cond)));
                     self.indent += 1;
                 } else {
@@ -1207,6 +1580,7 @@ impl<'p> FnEmitter<'p> {
 
     fn loop_body(&mut self, body: &Block, result: Option<String>) {
         self.loops.push(LoopTarget {
+            owned_depth: self.owned.len(),
             defer_depth: self.defers.len(),
             result,
         });
@@ -1319,6 +1693,11 @@ impl<'p> FnEmitter<'p> {
     fn effect(&mut self, expr: &Expr) {
         match &expr.kind {
             ExprKind::Builtin(Builtin::Print { args, sep, end }) => self.print(args, sep, end),
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. }
+                if is_ref(self.program, expr.ty) =>
+            {
+                self.expr(expr);
+            }
             ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
                 let call = self.call_text(expr);
                 self.line(format!("{call};"));
@@ -1401,6 +1780,9 @@ impl<'p> FnEmitter<'p> {
         let receiver_text = match receiver {
             // A `mut fn` gets the address of its receiver, a variable or a
             // field of one: computing it has no effects, so it can come first.
+            Some(receiver) if mutable && matches!(receiver.ty, Type::Class(_)) => {
+                Some(self.expr(receiver))
+            }
             Some(receiver) if mutable => Some(format!("&{}", self.raw(receiver))),
             Some(receiver) => {
                 in_order.insert(0, receiver);
@@ -1429,6 +1811,19 @@ impl<'p> FnEmitter<'p> {
         for (&i, value) in order.iter().zip(values) {
             texts[i] = value;
         }
+        // A struct or enum holding a class object keeps its own reference.
+        let stores = match &expr.kind {
+            ExprKind::Construct { id, .. } => !self.program.structs[*id].is_class,
+            ExprKind::Variant { .. } => true,
+            _ => false,
+        };
+        if stores {
+            for (arg, text) in args.iter().zip(&texts) {
+                if is_ref(self.program, arg.ty) {
+                    self.line(ref_op(arg.ty, "wh_retain", text));
+                }
+            }
+        }
         texts.splice(0..0, receiver_text);
         match (callee, &expr.kind) {
             (Some(func), _) => format!(
@@ -1436,6 +1831,13 @@ impl<'p> FnEmitter<'p> {
                 fn_name(&self.program.functions[func]),
                 texts.join(", ")
             ),
+            (None, ExprKind::Construct { id, .. }) if self.program.structs[*id].is_class => {
+                format!(
+                    "wh_new_{}({})",
+                    ident(&self.program.structs[*id].name),
+                    texts.join(", ")
+                )
+            }
             (None, ExprKind::Construct { id, .. }) => {
                 let fields = if texts.is_empty() {
                     "0".to_string()
@@ -1494,6 +1896,9 @@ impl<'p> FnEmitter<'p> {
     /// A list read from a variable is copied: the value is independent of it.
     fn expr(&mut self, expr: &Expr) -> String {
         let text = self.raw(expr);
+        if is_ref(self.program, expr.ty) {
+            return self.hold(expr, text);
+        }
         match expr.kind {
             ExprKind::Local(_) | ExprKind::Field { .. } | ExprKind::Index { .. } => {
                 clone_text(self.program, expr.ty, &text)
@@ -1526,6 +1931,10 @@ impl<'p> FnEmitter<'p> {
                     self.line(format!("{call};"));
                     return "/* void */".into();
                 }
+                if is_ref(self.program, expr.ty) {
+                    // A call gives a reference of its own: this statement releases it.
+                    return self.rc_temp(expr.ty, call);
+                }
                 self.temp(expr.ty, call)
             }
             ExprKind::Construct { .. } | ExprKind::Variant { .. } => self.call_text(expr),
@@ -1545,6 +1954,9 @@ impl<'p> FnEmitter<'p> {
                 ));
                 for (i, item) in items.iter().enumerate() {
                     let value = self.expr(item);
+                    if is_ref(self.program, item.ty) {
+                        self.line(ref_op(item.ty, "wh_retain", &value));
+                    }
                     self.line(format!("(({ct} *){list}.data)[{i}] = {value};"));
                 }
                 list
@@ -1580,7 +1992,11 @@ impl<'p> FnEmitter<'p> {
                 for (k, v) in entries {
                     let key_text = self.expr(k);
                     let k = self.temp(key, key_text);
+                    let v_ty = v.ty;
                     let v = self.expr(v);
+                    if is_ref(self.program, v_ty) {
+                        self.line(ref_op(v_ty, "wh_retain", &v));
+                    }
                     self.line(format!(
                         "*({vt} *)wh_map_slot(&{m}, {}, sizeof({kt}), sizeof({vt}), &{k}) = {v};",
                         key_kind(key)
@@ -1634,11 +2050,32 @@ impl<'p> FnEmitter<'p> {
             }
             ExprKind::Field { expr: base, field } => {
                 let value = self.raw(base);
-                let Type::Struct(id) = base.ty else {
+                let (Type::Struct(id) | Type::Class(id)) = base.ty else {
                     unreachable!()
                 };
-                let name = field_name(&self.program.structs[id].fields[*field].name);
-                format!("{value}.{name}")
+                let def = &self.program.structs[id].fields[*field];
+                let name = field_name(&def.name);
+                let arrow = if matches!(base.ty, Type::Class(_)) {
+                    "->"
+                } else {
+                    "."
+                };
+                if def.weak {
+                    // Reading a weak field gives `none` once its object is gone.
+                    let object = if is_simple(&value) {
+                        value
+                    } else {
+                        self.temp(base.ty, value)
+                    };
+                    let slot = format!("{object}->{name}");
+                    let read = self.fresh();
+                    self.line(format!("{} {read} = {{0}};", c_type(self.program, expr.ty)));
+                    self.line(format!(
+                        "if ({slot}.has && {slot}.value->hdr.strong > 0) {read} = {slot};"
+                    ));
+                    return read;
+                }
+                format!("{value}{arrow}{name}")
             }
             ExprKind::Builtin(builtin) => self.builtin(builtin),
             ExprKind::None => format!("({}){{ .has = false }}", c_type(self.program, expr.ty)),
@@ -1673,12 +2110,12 @@ impl<'p> FnEmitter<'p> {
                 then_block,
                 else_branch,
             } => {
-                let result = self.result_temp(expr.ty);
+                let result = self.owned_result_temp(expr.ty);
                 self.if_chain(cond, then_block, else_branch.as_deref(), result.as_deref());
                 result.unwrap_or_else(|| "/* void */".into())
             }
             ExprKind::Block(block) => {
-                let result = self.result_temp(expr.ty);
+                let result = self.owned_result_temp(expr.ty);
                 self.line("{");
                 self.indent += 1;
                 self.block(block, result.as_deref());
@@ -1687,7 +2124,7 @@ impl<'p> FnEmitter<'p> {
                 result.unwrap_or_else(|| "/* void */".into())
             }
             ExprKind::Loop(body) => {
-                let result = self.result_temp(expr.ty);
+                let result = self.owned_result_temp(expr.ty);
                 self.line("for (;;) {");
                 self.indent += 1;
                 self.loop_body(body, result.clone());
@@ -1722,6 +2159,7 @@ impl<'p> FnEmitter<'p> {
         self.indent += 1;
         let deferred = self.deferred_after(0);
         self.run_deferred(deferred.iter());
+        self.release_from(0);
         self.line(format!("return {early};"));
         self.indent -= 1;
         self.line("}");
@@ -1761,7 +2199,7 @@ impl<'p> FnEmitter<'p> {
     fn match_expr(&mut self, ty: Type, scrutinee: &Expr, arms: &[Arm]) -> String {
         let value = self.expr(scrutinee);
         let subject = self.temp(scrutinee.ty, value);
-        let result = self.result_temp(ty);
+        let result = self.owned_result_temp(ty);
         let end = format!("{}_end", self.fresh());
         for arm in arms {
             let tests = self.pattern_tests(&arm.pattern, &subject, scrutinee.ty);
@@ -1787,7 +2225,7 @@ impl<'p> FnEmitter<'p> {
             match &result {
                 Some(result) if arm.body.ty.has_value() => {
                     let value = self.expr(&arm.body);
-                    self.line(format!("{result} = {value};"));
+                    self.assign_result(result, arm.body.ty, &value);
                 }
                 _ => self.effect(&arm.body),
             }
@@ -2045,6 +2483,9 @@ impl<'p> FnEmitter<'p> {
                 } else {
                     self.temp(value.ty, item)
                 };
+                if is_ref(self.program, value.ty) {
+                    self.line(ref_op(value.ty, "wh_retain", &item));
+                }
                 let p = self.fresh();
                 self.line(format!("wh_list *{p} = &({place});"));
                 self.line(format!("wh_list_reserve({p}, sizeof({ct}));"));
@@ -2191,6 +2632,7 @@ impl<'p> FnEmitter<'p> {
 fn show(program: &Program, value: String, ty: Type) -> String {
     match ty {
         Type::Struct(id) => format!("wh_show_{}({value})", ident(&program.structs[id].name)),
+        Type::Class(id) => format!("WH_STR(\"<{}>\")", program.structs[id].name),
         Type::Enum(id) => format!("wh_show_{}({value})", ident(&program.enums[id].name)),
         Type::Optional(id) => format!("wh_show_opt_{id}({value})"),
         Type::Result(id) => format!("wh_show_res_{id}({value})"),

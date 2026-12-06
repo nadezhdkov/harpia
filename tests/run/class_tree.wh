@@ -1,0 +1,77 @@
+class Tree {
+    value: int
+    left: ?Tree = none
+    right: ?Tree = none
+    weak up: ?Tree = none
+
+    init(value: int) { self.value = value }
+    deinit { print("free", self.value) }
+
+    mut fn insert(v: int) {
+        if v < self.value {
+            if let l = self.left { l.insert(v) } else {
+                let n = Tree(v)
+                n.up = self
+                self.left = n
+            }
+        } else {
+            if let r = self.right { r.insert(v) } else {
+                let n = Tree(v)
+                n.up = self
+                self.right = n
+            }
+        }
+    }
+
+    fn sum() -> int {
+        var total = self.value
+        if let l = self.left { total += l.sum() }
+        if let r = self.right { total += r.sum() }
+        return total
+    }
+}
+
+fn find(root: Tree, v: int) -> ?Tree {
+    if root.value == v { return root }
+    if v < root.value {
+        let l = root.left?
+        return find(l, v)
+    }
+    let r = root.right?
+    return find(r, v)
+}
+
+fn orphan() -> ?Tree {
+    let parent = Tree(100)
+    let kid = Tree(101)
+    kid.up = parent
+    parent.left = kid
+    print("kid up alive:", kid.up?.value)
+    return kid
+}
+
+fn early(flag: bool) -> int {
+    let t = Tree(7)
+    if flag { return t.value }
+    let u = Tree(8)
+    return u.value + t.value
+}
+
+fn main() {
+    let root = Tree(5)
+    for v in [3, 8, 1, 4, 9] { root.insert(v) }
+    print(root.sum())
+    if let n = find(root, 4) { print("found", n.value, n.up?.value) }
+    print(find(root, 42))
+    let k = orphan()
+    if let kk = k { print("orphan up:", kk.up?.value) }
+    print(early(true), early(false))
+    var i = 0
+    while i < 2 {
+        let tmp = Tree(70 + i)
+        i += 1
+        if i == 1 { continue }
+        break
+    }
+    print("done")
+}

@@ -1,0 +1,37 @@
+start
+init a
+init b
+Node(b)
+deinit b
+after b
+init c
+init c2
+deinit c
+after c
+init d
+Node(d)
+init temp
+deinit temp
+after temp
+init parent
+init child
+Some("parent") Some("child")
+init loop
+deinit loop
+init loop
+end of iteration
+deinit loop
+init e
+deinit e
+e gone
+init lone
+init w
+Some("lone")
+end
+deinit w
+deinit lone
+deinit parent
+deinit child
+deinit d
+deinit c2
+deinit a

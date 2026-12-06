@@ -5,11 +5,11 @@ error[E0299]: imports are not supported yet
   | ^^^^^^^^^^^^^
   = help: this arrives in roadmap phase 6 (standard library)
 
-error[E0299]: classes are not supported yet
- --> tests/check/unsupported.wh:3:7
+error[E0299]: generic classes are not supported yet
+ --> tests/check/unsupported.wh:3:11
   |
-3 | class Point {
-  |       ^^^^^
+3 | class Box[T] {
+  |           ^
   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
 error[E0299]: generic interfaces are not supported yet
