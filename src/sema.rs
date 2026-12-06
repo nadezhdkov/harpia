@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use crate::ast::{self, BinaryOp, LetKind, UnaryOp};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
-    self, Block, Builtin, Expr, ExprKind, FieldDef, Function, Local, LocalId, Place, Receiver,
-    Stmt, StructDef, StructId, Type,
+    self, Arm, Block, Builtin, EnumDef, EnumId, Expr, ExprKind, FieldDef, Function, Local, LocalId,
+    Pat, Place, Receiver, Stmt, StructDef, StructId, Type, VariantDef,
 };
 use crate::span::Span;
 
@@ -49,7 +49,7 @@ const BUILTIN_TYPES: &[&str] = &[
 
 fn phase_name(phase: u8) -> &'static str {
     match phase {
-        4 => "enums, match, optionals, errors, interfaces and generics",
+        4 => "optionals, errors, interfaces and generics",
         5 => "runtime: classes, lists and maps",
         6 => "standard library",
         8 => "interop",
@@ -85,6 +85,26 @@ struct StructInfo {
     span: Span,
     /// Default values of the fields, in field order.
     defaults: Vec<Option<Expr>>,
+    methods: HashMap<String, usize>,
+}
+
+/// The fields of a type for the cycle check: a name for messages, and the
+/// type they hold, if it is a struct or an enum.
+type EdgesOf<'a> = dyn Fn(&Checker, usize) -> Vec<(String, Option<usize>)> + 'a;
+
+/// Tells whether a pattern fits one constructor of a type (a variant, `true`
+/// or `false`), and gives the patterns for its fields when it does.
+type CtorTest = Box<dyn Fn(&Pat) -> Option<Vec<Pat>>>;
+
+/// A constructor: its text for messages, the types of its fields and its test.
+type Constructor = (String, Vec<Type>, CtorTest);
+
+/// What the checker knows about an enum beyond its `EnumDef`.
+#[derive(Debug, Clone)]
+struct EnumInfo {
+    span: Span,
+    /// Default values of the fields of each variant.
+    defaults: Vec<Vec<Option<Expr>>>,
     methods: HashMap<String, usize>,
 }
 
@@ -130,6 +150,9 @@ struct Checker {
     structs: Vec<StructDef>,
     struct_info: Vec<StructInfo>,
     struct_ids: HashMap<String, StructId>,
+    enums: Vec<EnumDef>,
+    enum_info: Vec<EnumInfo>,
+    enum_ids: HashMap<String, EnumId>,
     consts: HashMap<String, Expr>,
     /// Declarations already reported as not supported yet: uses of their
     /// names are not reported again.
@@ -217,7 +240,7 @@ impl Checker {
 
     /// The name of a type, as the programmer writes it.
     fn tn(&self, ty: Type) -> String {
-        ty.name(&self.structs)
+        ty.name(&self.structs, &self.enums)
     }
 
     /// "a `string`", "an `int`".
@@ -317,11 +340,17 @@ impl Checker {
         // it is written: struct names, then constants, then fields, then
         // function signatures, then bodies.
         let mut structs = Vec::new();
+        let mut enums = Vec::new();
         for item in &program.items {
             if let ast::ItemKind::Struct(decl) = &item.kind
                 && let Some(id) = self.declare_struct(decl)
             {
                 structs.push((id, decl));
+            }
+            if let ast::ItemKind::Enum(decl) = &item.kind
+                && let Some(id) = self.declare_enum(decl)
+            {
+                enums.push((id, decl));
             }
         }
         for item in &program.items {
@@ -332,7 +361,10 @@ impl Checker {
         for &(id, decl) in &structs {
             self.struct_fields(id, decl);
         }
-        self.check_struct_cycles();
+        for &(id, decl) in &enums {
+            self.enum_variants(id, decl);
+        }
+        self.check_cycles();
 
         let mut bodies = Vec::new();
         for item in &program.items {
@@ -358,7 +390,7 @@ impl Checker {
                         match &member.kind {
                             ast::MemberKind::Method(method) => {
                                 let receiver = Receiver {
-                                    owner,
+                                    owner: Type::Struct(owner),
                                     mutable: method.is_mut,
                                 };
                                 if let Some(id) = self.declare_fn(method, Some(receiver)) {
@@ -384,8 +416,40 @@ impl Checker {
                     self.unsupported_names.insert(decl.name.name.clone());
                 }
                 ast::ItemKind::Enum(decl) => {
-                    self.unsupported("enums are", 4, decl.name.span);
-                    self.unsupported_names.insert(decl.name.name.clone());
+                    let Some(&(owner, _)) = enums.iter().find(|(_, d)| std::ptr::eq(*d, decl))
+                    else {
+                        continue;
+                    };
+                    for member in &decl.methods {
+                        if let Some(attr) = member.attrs.first() {
+                            self.unsupported("attributes are", 10, attr.span);
+                        }
+                        match &member.kind {
+                            ast::MemberKind::Method(method) => {
+                                let receiver = Receiver {
+                                    owner: Type::Enum(owner),
+                                    mutable: method.is_mut,
+                                };
+                                if let Some(id) = self.declare_fn(method, Some(receiver)) {
+                                    bodies.push((id, method));
+                                }
+                            }
+                            ast::MemberKind::Field(_) => self.report(
+                                Diagnostic::error(
+                                    "E0229",
+                                    "an enum cannot have fields",
+                                    member.span,
+                                )
+                                .with_help("put the data in the variants: `Circle(radius: float)`"),
+                            ),
+                            ast::MemberKind::Init { .. } => {
+                                self.unsupported("`init` in an enum is", 5, member.span)
+                            }
+                            ast::MemberKind::Deinit(_) => {
+                                self.unsupported("`deinit` is", 5, member.span)
+                            }
+                        }
+                    }
                 }
                 ast::ItemKind::Interface(decl) => {
                     self.unsupported("interfaces are", 4, decl.name.span);
@@ -409,6 +473,7 @@ impl Checker {
         }
         Some(hir::Program {
             structs: self.structs.clone(),
+            enums: self.enums.clone(),
             functions,
             main: main?,
         })
@@ -429,6 +494,8 @@ impl Checker {
             Some(format!("`{name}` is a built-in type"))
         } else if self.struct_ids.contains_key(name) {
             Some(format!("the struct `{name}` is defined twice"))
+        } else if self.enum_ids.contains_key(name) {
+            Some(format!("`{name}` is already the name of an enum"))
         } else {
             None
         };
@@ -451,6 +518,96 @@ impl Checker {
         });
         self.struct_ids.insert(name.clone(), id);
         Some(id)
+    }
+
+    /// Registers an enum's name; its variants come later, once every type name is known.
+    fn declare_enum(&mut self, decl: &ast::EnumDecl) -> Option<EnumId> {
+        let name = &decl.name.name;
+        if let Some(generic) = decl.generics.first() {
+            self.unsupported("generic enums are", 4, generic.name.span);
+            self.unsupported_names.insert(name.clone());
+            return None;
+        }
+        let taken = if BUILTIN_TYPES.contains(&name.as_str()) {
+            Some(format!("`{name}` is a built-in type"))
+        } else if self.enum_ids.contains_key(name) {
+            Some(format!("the enum `{name}` is defined twice"))
+        } else if self.struct_ids.contains_key(name) {
+            Some(format!("`{name}` is already the name of a struct"))
+        } else {
+            None
+        };
+        if let Some(message) = taken {
+            self.report(
+                Diagnostic::error("E0213", message, decl.name.span)
+                    .with_help("choose another name for this enum"),
+            );
+            return None;
+        }
+        let id = self.enums.len();
+        self.enums.push(EnumDef {
+            name: name.clone(),
+            variants: Vec::new(),
+        });
+        self.enum_info.push(EnumInfo {
+            span: decl.name.span,
+            defaults: Vec::new(),
+            methods: HashMap::new(),
+        });
+        self.enum_ids.insert(name.clone(), id);
+        Some(id)
+    }
+
+    fn enum_variants(&mut self, id: EnumId, decl: &ast::EnumDecl) {
+        for variant in &decl.variants {
+            if self.enums[id]
+                .variants
+                .iter()
+                .any(|v| v.name == variant.name.name)
+            {
+                self.report(Diagnostic::error(
+                    "E0207",
+                    format!("the variant `{}` is declared twice", variant.name.name),
+                    variant.name.span,
+                ));
+                continue;
+            }
+            let mut fields: Vec<FieldDef> = Vec::new();
+            let mut defaults = Vec::new();
+            for param in &variant.fields {
+                let ty = self.resolve_type(&param.ty);
+                if ty == Type::Void {
+                    self.report(Diagnostic::error(
+                        "E0202",
+                        "a field cannot have the type `void`",
+                        param.ty.span,
+                    ));
+                }
+                if fields.iter().any(|f| f.name == param.name.name) {
+                    self.report(Diagnostic::error(
+                        "E0207",
+                        format!("the field `{}` is declared twice", param.name.name),
+                        param.name.span,
+                    ));
+                    continue;
+                }
+                let default = param.default.as_ref().and_then(|default| {
+                    let value = self.expr(default);
+                    self.expect_type(&value, ty, "the default value");
+                    self.const_value(&value)
+                });
+                fields.push(FieldDef {
+                    name: param.name.name.clone(),
+                    ty,
+                });
+                defaults.push(default);
+            }
+            self.enums[id].variants.push(VariantDef {
+                name: variant.name.name.clone(),
+                fields,
+            });
+            self.enum_info[id].defaults.push(defaults);
+        }
     }
 
     fn struct_fields(&mut self, id: StructId, decl: &ast::TypeDecl) {
@@ -494,58 +651,99 @@ impl Checker {
         }
     }
 
-    /// A struct holds its fields by value, so it cannot hold itself, even
-    /// through other structs: its size would be infinite.
-    fn check_struct_cycles(&mut self) {
+    /// Structs and enums hold their fields by value, so none can hold
+    /// itself, even through others: its size would be infinite.
+    fn check_cycles(&mut self) {
+        // Nodes are structs (their id), then enums (their id plus the struct count).
+        let count = self.structs.len();
+        let node_of = |ty: Type| match ty {
+            Type::Struct(id) => Some(id),
+            Type::Enum(id) => Some(count + id),
+            _ => None,
+        };
+        // The fields of a node: a name for messages and the node it holds, if any.
+        let edges = |c: &Self, node: usize| -> Vec<(String, Option<usize>)> {
+            if node < count {
+                c.structs[node]
+                    .fields
+                    .iter()
+                    .map(|f| (f.name.clone(), node_of(f.ty)))
+                    .collect()
+            } else {
+                let def = &c.enums[node - count];
+                def.variants
+                    .iter()
+                    .flat_map(|v| {
+                        v.fields
+                            .iter()
+                            .map(|f| (format!("{}.{}", v.name, f.name), node_of(f.ty)))
+                    })
+                    .collect()
+            }
+        };
         // 0: not visited, 1: on the current path, 2: done.
         fn visit(
-            structs: &[StructDef],
-            id: StructId,
+            c: &Checker,
+            edges: &EdgesOf<'_>,
+            node: usize,
             state: &mut [u8],
             path: &mut Vec<String>,
         ) -> Option<Vec<String>> {
-            match state[id] {
+            match state[node] {
                 1 => return Some(path.clone()),
                 2 => return None,
                 _ => {}
             }
-            state[id] = 1;
-            for field in &structs[id].fields {
-                if let Type::Struct(inner) = field.ty {
-                    path.push(field.name.clone());
-                    if let Some(cycle) = visit(structs, inner, state, path) {
+            state[node] = 1;
+            for (name, inner) in edges(c, node) {
+                if let Some(inner) = inner {
+                    path.push(name);
+                    if let Some(cycle) = visit(c, edges, inner, state, path) {
                         return Some(cycle);
                     }
                     path.pop();
                 }
             }
-            state[id] = 2;
+            state[node] = 2;
             None
         }
-        let mut state = vec![0u8; self.structs.len()];
-        for id in 0..self.structs.len() {
-            if state[id] != 0 {
+        let mut state = vec![0u8; count + self.enums.len()];
+        for node in 0..state.len() {
+            if state[node] != 0 {
                 continue;
             }
             let mut path = Vec::new();
-            if let Some(cycle) = visit(&self.structs, id, &mut state, &mut path) {
-                let name = &self.structs[id].name;
-                let through = cycle.join(".");
-                self.report(
-                    Diagnostic::error(
-                        "E0223",
-                        format!("the struct `{name}` contains itself, through `{through}`"),
-                        self.struct_info[id].span,
+            if let Some(cycle) = visit(self, &edges, node, &mut state, &mut path) {
+                let (kind, name, span) = if node < count {
+                    (
+                        "struct",
+                        &self.structs[node].name,
+                        self.struct_info[node].span,
                     )
-                    .with_help(
-                        "a struct holds its fields by value, so its size would be infinite; \
+                } else {
+                    let id = node - count;
+                    ("enum", &self.enums[id].name, self.enum_info[id].span)
+                };
+                let through = cycle.join(".");
+                let message = format!("the {kind} `{name}` contains itself, through `{through}`");
+                self.report(Diagnostic::error("E0223", message, span).with_help(
+                    "values hold their fields directly, so their size would be infinite; \
                          classes, which hold references, arrive in roadmap phase 5",
-                    ),
-                );
+                ));
                 // Break the cycle, so later stages can still work on the program.
-                for field in &mut self.structs[id].fields {
-                    if matches!(field.ty, Type::Struct(_)) {
-                        field.ty = Type::Error;
+                if node < count {
+                    for field in &mut self.structs[node].fields {
+                        if matches!(field.ty, Type::Struct(_) | Type::Enum(_)) {
+                            field.ty = Type::Error;
+                        }
+                    }
+                } else {
+                    for variant in &mut self.enums[node - count].variants {
+                        for field in &mut variant.fields {
+                            if matches!(field.ty, Type::Struct(_) | Type::Enum(_)) {
+                                field.ty = Type::Error;
+                            }
+                        }
                     }
                 }
                 state.iter_mut().for_each(|s| *s = 0);
@@ -599,11 +797,13 @@ impl Checker {
                     name if self.struct_ids.contains_key(name) => {
                         Type::Struct(self.struct_ids[name])
                     }
+                    name if self.enum_ids.contains_key(name) => Type::Enum(self.enum_ids[name]),
                     name => {
                         let mut diagnostic =
                             Diagnostic::error("E0204", format!("unknown type `{name}`"), ty.span);
                         let mut known: Vec<&str> = vec!["int", "float", "bool", "string", "void"];
                         known.extend(self.struct_ids.keys().map(String::as_str));
+                        known.extend(self.enum_ids.keys().map(String::as_str));
                         if let Some(similar) = closest(name, known.into_iter()) {
                             diagnostic = diagnostic.with_help(format!("did you mean `{similar}`?"));
                         }
@@ -650,7 +850,10 @@ impl Checker {
     fn declare_fn(&mut self, decl: &ast::FnDecl, receiver: Option<Receiver>) -> Option<usize> {
         let name = &decl.name.name;
         let taken = match receiver {
-            Some(Receiver { owner, .. }) => {
+            Some(Receiver {
+                owner: Type::Struct(owner),
+                ..
+            }) => {
                 let def = &self.structs[owner];
                 if def.fields.iter().any(|f| &f.name == name) {
                     Some(format!("`{}` already has a field named `{name}`", def.name))
@@ -660,11 +863,31 @@ impl Checker {
                     None
                 }
             }
+            Some(Receiver {
+                owner: Type::Enum(owner),
+                ..
+            }) => {
+                let def = &self.enums[owner];
+                if def.variants.iter().any(|v| &v.name == name) {
+                    Some(format!(
+                        "`{}` already has a variant named `{name}`",
+                        def.name
+                    ))
+                } else if self.enum_info[owner].methods.contains_key(name) {
+                    Some(format!("the method `{}.{name}` is defined twice", def.name))
+                } else {
+                    None
+                }
+            }
+            Some(_) => unreachable!("methods belong to structs and enums"),
             None if BUILTINS.contains(&name.as_str()) => {
                 Some(format!("`{name}` is a built-in function"))
             }
             None if self.struct_ids.contains_key(name) => {
                 Some(format!("`{name}` is already the name of a struct"))
+            }
+            None if self.enum_ids.contains_key(name) => {
+                Some(format!("`{name}` is already the name of an enum"))
             }
             None if self.function_ids.contains_key(name) => {
                 Some(format!("the function `{name}` is defined twice"))
@@ -722,7 +945,7 @@ impl Checker {
 
         let id = self.functions.len();
         let full_name = match receiver {
-            Some(r) => format!("{}.{name}", self.structs[r.owner].name),
+            Some(r) => format!("{}.{name}", self.tn(r.owner)),
             None => name.clone(),
         };
         self.functions.push(Signature {
@@ -733,9 +956,19 @@ impl Checker {
             ret,
         });
         match receiver {
-            Some(r) => {
-                self.struct_info[r.owner].methods.insert(name.clone(), id);
+            Some(Receiver {
+                owner: Type::Struct(owner),
+                ..
+            }) => {
+                self.struct_info[owner].methods.insert(name.clone(), id);
             }
+            Some(Receiver {
+                owner: Type::Enum(owner),
+                ..
+            }) => {
+                self.enum_info[owner].methods.insert(name.clone(), id);
+            }
+            Some(_) => unreachable!("methods belong to structs and enums"),
             None => {
                 self.function_ids.insert(name.clone(), id);
             }
@@ -815,7 +1048,7 @@ impl Checker {
         self.self_local = sig.receiver.map(|r| {
             self.locals.push(Local {
                 name: "self".into(),
-                ty: Type::Struct(r.owner),
+                ty: r.owner,
                 mutable: r.mutable,
             });
             0
@@ -1513,7 +1746,9 @@ impl Checker {
                 then_block,
                 else_branch,
             } => self.if_expr(cond, then_block, else_branch.as_deref(), span, as_value),
-            ast::ExprKind::Match { .. } => self.unsupported_expr("`match` is", 4, span),
+            ast::ExprKind::Match { scrutinee, arms } => {
+                self.match_expr(scrutinee, arms, span, as_value)
+            }
             ast::ExprKind::Lambda { .. } => self.unsupported_expr("lambdas are", 4, span),
             ast::ExprKind::Block(block) => {
                 let block = self.block(block, as_value);
@@ -1621,6 +1856,9 @@ impl Checker {
     }
 
     fn field(&mut self, base: &ast::Expr, name: &ast::Ident, optional: bool, span: Span) -> Expr {
+        if !optional && let Some(id) = self.enum_path(base) {
+            return self.variant_expr(id, name, None, span);
+        }
         let value = self.expr(base);
         if optional {
             return self.unsupported_expr("`?.` is", 4, span);
@@ -1712,6 +1950,28 @@ impl Checker {
             check_args(self);
             return self.unsupported_expr("`?.` is", 4, span);
         }
+        if let Type::Enum(id) = receiver.ty {
+            let Some(&func) = self.enum_info[id].methods.get(&name.name) else {
+                let def = &self.enums[id];
+                let mut diagnostic = Diagnostic::error(
+                    "E0222",
+                    format!("`{}` has no method named `{}`", def.name, name.name),
+                    name.span,
+                );
+                let candidates = def
+                    .variants
+                    .iter()
+                    .map(|v| v.name.as_str())
+                    .chain(self.enum_info[id].methods.keys().map(String::as_str));
+                if let Some(similar) = closest(&name.name, candidates) {
+                    diagnostic = diagnostic.with_help(format!("did you mean `{similar}`?"));
+                }
+                self.report(diagnostic);
+                check_args(self);
+                return error_expr(span);
+            };
+            return self.call_method(func, receiver, base, name, args, span);
+        }
         let id = match receiver.ty {
             Type::Struct(id) => id,
             Type::Error => {
@@ -1753,6 +2013,19 @@ impl Checker {
             check_args(self);
             return error_expr(span);
         };
+        self.call_method(func, receiver, base, name, args, span)
+    }
+
+    /// A call to the method `func` on `receiver`, once the method is known.
+    fn call_method(
+        &mut self,
+        func: usize,
+        receiver: Expr,
+        base: &ast::Expr,
+        name: &ast::Ident,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
         let sig = self.functions[func].clone();
         if sig.receiver.is_some_and(|r| r.mutable) {
             match as_place(&receiver) {
@@ -1807,6 +2080,614 @@ impl Checker {
                 span,
             },
             None => error_expr(span),
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Enums and `match`
+    // -----------------------------------------------------------------------
+
+    /// `Shape` in `Shape.Circle`: an enum name that no variable hides.
+    fn enum_path(&self, base: &ast::Expr) -> Option<EnumId> {
+        match &base.kind {
+            ast::ExprKind::Name(name) if self.lookup(name).is_none() => {
+                self.enum_ids.get(name).copied()
+            }
+            _ => None,
+        }
+    }
+
+    fn variant_index(&self, id: EnumId, name: &str) -> Option<usize> {
+        self.enums[id].variants.iter().position(|v| v.name == name)
+    }
+
+    /// "`Shape` has no variant named `Squre`", with a suggestion.
+    fn no_variant(&mut self, id: EnumId, name: &str, span: Span) {
+        let def = &self.enums[id];
+        let mut diagnostic = Diagnostic::error(
+            "E0222",
+            format!("the enum `{}` has no variant named `{name}`", def.name),
+            span,
+        );
+        if let Some(similar) = closest(name, def.variants.iter().map(|v| v.name.as_str())) {
+            diagnostic = diagnostic.with_help(format!("did you mean `{similar}`?"));
+        } else if !def.variants.is_empty() {
+            let names: Vec<String> = def
+                .variants
+                .iter()
+                .map(|v| format!("`{}`", v.name))
+                .collect();
+            diagnostic = diagnostic.with_help(format!("its variants are {}", names.join(", ")));
+        }
+        self.report(diagnostic);
+    }
+
+    /// `Shape.Circle(radius: 1.0)`, or `Shape.Red` when `args` is `None`.
+    fn variant_expr(
+        &mut self,
+        id: EnumId,
+        name: &ast::Ident,
+        args: Option<&[ast::Arg]>,
+        span: Span,
+    ) -> Expr {
+        let Some(variant) = self.variant_index(id, &name.name) else {
+            if self.enum_info[id].methods.contains_key(&name.name) {
+                self.report(
+                    Diagnostic::error(
+                        "E0209",
+                        format!(
+                            "`{}` is a method of `{}`, not a variant",
+                            name.name, self.enums[id].name
+                        ),
+                        name.span,
+                    )
+                    .with_help("call it on a value of the enum"),
+                );
+            } else {
+                self.no_variant(id, &name.name, name.span);
+            }
+            for arg in args.unwrap_or(&[]) {
+                self.expr(&arg.value);
+            }
+            return error_expr(span);
+        };
+        let def = &self.enums[id].variants[variant];
+        if args.is_none() && !def.fields.is_empty() {
+            let fields: Vec<String> = def
+                .fields
+                .iter()
+                .map(|f| format!("{}: ...", f.name))
+                .collect();
+            self.report(
+                Diagnostic::error(
+                    "E0205",
+                    format!(
+                        "the variant `{}.{}` carries data, so it needs its fields",
+                        self.enums[id].name, name.name
+                    ),
+                    span,
+                )
+                .with_help(format!(
+                    "write `{}.{}({})`",
+                    self.enums[id].name,
+                    name.name,
+                    fields.join(", ")
+                )),
+            );
+            return error_expr(span);
+        }
+        let params: Vec<ParamSig> = def
+            .fields
+            .iter()
+            .zip(&self.enum_info[id].defaults[variant])
+            .map(|(field, default)| ParamSig {
+                name: field.name.clone(),
+                ty: field.ty,
+                default: default.clone(),
+            })
+            .collect();
+        let full_name = format!("{}.{}", self.enums[id].name, name.name);
+        match self.match_args(
+            &full_name,
+            &params,
+            args.unwrap_or(&[]),
+            span,
+            ArgsOf::Struct,
+        ) {
+            Some((args, order)) => Expr {
+                kind: ExprKind::Variant {
+                    id,
+                    variant,
+                    args,
+                    order,
+                },
+                ty: Type::Enum(id),
+                span,
+            },
+            None => error_expr(span),
+        }
+    }
+
+    fn match_expr(
+        &mut self,
+        scrutinee: &ast::Expr,
+        arms: &[ast::MatchArm],
+        span: Span,
+        as_value: bool,
+    ) -> Expr {
+        let scrutinee = self.expr(scrutinee);
+        let sty = if self.expect_value(&scrutinee) {
+            scrutinee.ty
+        } else {
+            Type::Error
+        };
+        if arms.is_empty() {
+            self.report(
+                Diagnostic::error("E0226", "this `match` has no arms", span)
+                    .with_help("add an arm: `pattern => value`"),
+            );
+            return error_expr(span);
+        }
+        let errors_before = self.diagnostics.len();
+        let mut checked = Vec::with_capacity(arms.len());
+        // The type of the arms that finish; `None` while all of them never do.
+        let mut result: Option<Type> = None;
+        for arm in arms {
+            self.scopes.push(HashMap::new());
+            let mut bound = Vec::new();
+            let pattern = self.pattern(&arm.pattern, sty, &mut bound);
+            let guard = arm.guard.as_ref().map(|guard| self.condition(guard));
+            let body = self.expr_as(&arm.body, as_value);
+            self.scopes.pop();
+            match (result, body.ty) {
+                (_, Type::Never) => {}
+                (None, ty) => result = Some(ty),
+                (Some(Type::Error), _) | (Some(_), Type::Error) => result = Some(Type::Error),
+                (Some(a), b) if a == b => {}
+                (Some(a), b) if !as_value => {
+                    let _ = (a, b);
+                    result = Some(Type::Void);
+                }
+                (Some(a), b) => {
+                    let mut diagnostic = Diagnostic::error(
+                        "E0218",
+                        format!(
+                            "the arms of this `match` have different types: `{}` and `{}`",
+                            self.tn(a),
+                            self.tn(b)
+                        ),
+                        arm.body.span,
+                    );
+                    if let Some(help) = Self::conversion_help(a, b) {
+                        diagnostic = diagnostic.with_help(help);
+                    } else if a == Type::Void || b == Type::Void {
+                        diagnostic =
+                            diagnostic.with_help("every arm must give a value of the same type");
+                    }
+                    self.report(diagnostic);
+                    result = Some(Type::Error);
+                }
+            }
+            checked.push(Arm {
+                pattern,
+                guard,
+                body,
+            });
+        }
+        let ty = match result {
+            None => Type::Never,
+            Some(_) if !as_value => Type::Void,
+            Some(ty) => ty,
+        };
+
+        // Only arms without a guard count: a guard can be false.
+        if sty != Type::Error && self.diagnostics.len() == errors_before {
+            let rows: Vec<Vec<Pat>> = checked
+                .iter()
+                .filter(|arm| arm.guard.is_none())
+                .map(|arm| vec![arm.pattern.clone()])
+                .collect();
+            if let Some(witness) = self.missing(rows, &[sty]) {
+                let guarded = checked.iter().any(|arm| arm.guard.is_some());
+                let mut help =
+                    format!("add an arm for `{}`, or a catch-all `_ => ...`", witness[0]);
+                if guarded {
+                    help.push_str(
+                        "; arms with an `if` guard do not count, as the guard can be false",
+                    );
+                }
+                self.report(
+                    Diagnostic::error(
+                        "E0227",
+                        format!(
+                            "this `match` does not cover every case: `{}` is missing",
+                            witness[0]
+                        ),
+                        scrutinee.span,
+                    )
+                    .with_help(help),
+                );
+            }
+        }
+        Expr {
+            kind: ExprKind::Match {
+                scrutinee: Box::new(scrutinee),
+                arms: checked,
+            },
+            ty,
+            span,
+        }
+    }
+
+    /// The first value no row matches, one text per type in `tys`; `None`
+    /// when the rows cover everything.
+    fn missing(&self, rows: Vec<Vec<Pat>>, tys: &[Type]) -> Option<Vec<String>> {
+        let Some((&ty, rest)) = tys.split_first() else {
+            return rows.is_empty().then(Vec::new);
+        };
+        let rows = expand_or(rows);
+        // Constructors to try: each variant, or `true` and `false`.
+        let constructors: Vec<Constructor> = match ty {
+            Type::Enum(id) => self.enums[id]
+                .variants
+                .iter()
+                .enumerate()
+                .map(|(v, variant)| {
+                    let tys: Vec<Type> = variant.fields.iter().map(|f| f.ty).collect();
+                    let n = tys.len();
+                    let text = if n == 0 {
+                        format!("{}.{}", self.enums[id].name, variant.name)
+                    } else {
+                        let holes = vec!["_"; n].join(", ");
+                        format!("{}.{}({holes})", self.enums[id].name, variant.name)
+                    };
+                    let test: CtorTest = Box::new(move |pat| match pat {
+                        Pat::Variant { variant, fields } if *variant == v => Some(fields.clone()),
+                        Pat::Wild | Pat::Bind(_) => Some(vec![Pat::Wild; n]),
+                        _ => None,
+                    });
+                    (text, tys, test)
+                })
+                .collect(),
+            Type::Bool => [true, false]
+                .into_iter()
+                .map(|b| {
+                    let test: CtorTest = Box::new(move |pat| match pat {
+                        Pat::Bool(v) if *v == b => Some(Vec::new()),
+                        Pat::Wild | Pat::Bind(_) => Some(Vec::new()),
+                        _ => None,
+                    });
+                    (b.to_string(), Vec::new(), test)
+                })
+                .collect(),
+            // Numbers, text and structs have too many values to list: only a
+            // catch-all covers them.
+            _ => {
+                let default: Vec<Vec<Pat>> = rows
+                    .iter()
+                    .filter(|row| matches!(row[0], Pat::Wild | Pat::Bind(_)))
+                    .map(|row| row[1..].to_vec())
+                    .collect();
+                let mut witness = self.missing(default, rest)?;
+                witness.insert(0, "_".to_string());
+                return Some(witness);
+            }
+        };
+        for (text, field_tys, test) in constructors {
+            let n = field_tys.len();
+            let sub: Vec<Vec<Pat>> = rows
+                .iter()
+                .filter_map(|row| {
+                    let mut fields = test(&row[0])?;
+                    fields.extend(row[1..].iter().cloned());
+                    Some(fields)
+                })
+                .collect();
+            let mut sub_tys = field_tys;
+            sub_tys.extend_from_slice(rest);
+            if let Some(mut witness) = self.missing(sub, &sub_tys) {
+                let tail = witness.split_off(n);
+                // Name the fields that are missing something, like `Shape.Circle(true)`.
+                let text = if n == 0 || witness.iter().all(|w| w == "_") {
+                    text
+                } else {
+                    let head = text.split_once('(').map_or(text.as_str(), |(h, _)| h);
+                    format!("{head}({})", witness.join(", "))
+                };
+                let mut out = vec![text];
+                out.extend(tail);
+                return Some(out);
+            }
+        }
+        None
+    }
+
+    /// Resolves the variant a pattern names: `Circle` or `Shape.Circle`.
+    fn pattern_variant(
+        &mut self,
+        path: &[ast::Ident],
+        ty: Type,
+        span: Span,
+    ) -> Option<(EnumId, usize)> {
+        let Type::Enum(id) = ty else {
+            let shown: Vec<&str> = path.iter().map(|p| p.name.as_str()).collect();
+            self.report(Diagnostic::error(
+                "E0202",
+                format!(
+                    "`{}` is a variant of an enum, but the value matched is {}",
+                    shown.join("."),
+                    self.a_type(ty)
+                ),
+                span,
+            ));
+            return None;
+        };
+        let variant = match path {
+            [variant] => variant,
+            [owner, variant] => {
+                if self.enum_ids.get(&owner.name) != Some(&id) {
+                    self.report(Diagnostic::error(
+                        "E0202",
+                        format!(
+                            "this pattern is for `{}`, but the value matched is {}",
+                            owner.name,
+                            self.a_type(ty)
+                        ),
+                        owner.span,
+                    ));
+                    return None;
+                }
+                variant
+            }
+            _ => {
+                self.unsupported("module paths in patterns are", 6, span);
+                return None;
+            }
+        };
+        match self.variant_index(id, &variant.name) {
+            Some(index) => Some((id, index)),
+            None => {
+                self.no_variant(id, &variant.name, variant.span);
+                None
+            }
+        }
+    }
+
+    fn variant_pattern(
+        &mut self,
+        id: EnumId,
+        variant: usize,
+        subs: &[ast::Pattern],
+        span: Span,
+        bound: &mut Vec<String>,
+    ) -> Pat {
+        let def = &self.enums[id].variants[variant];
+        let types: Vec<Type> = def.fields.iter().map(|f| f.ty).collect();
+        if types.len() != subs.len() {
+            let (name, count) = (def.name.clone(), types.len());
+            let plural = if count == 1 { "" } else { "s" };
+            let mut diagnostic = Diagnostic::error(
+                "E0228",
+                format!(
+                    "the variant `{name}` has {count} field{plural}, but this pattern has {}",
+                    subs.len()
+                ),
+                span,
+            );
+            if count > 0 {
+                let holes = vec!["_"; count].join(", ");
+                diagnostic =
+                    diagnostic.with_help(format!("write `{name}({holes})` to ignore them"));
+            }
+            self.report(diagnostic);
+            subs.iter().for_each(|p| self.bind_unsupported(p));
+            return Pat::Wild;
+        }
+        let fields = subs
+            .iter()
+            .zip(types)
+            .map(|(sub, ty)| self.pattern(sub, ty, bound))
+            .collect();
+        Pat::Variant { variant, fields }
+    }
+
+    /// An `int` in a pattern: `5` or `-5`.
+    fn int_pattern(&self, expr: &ast::Expr) -> Option<i64> {
+        match &expr.kind {
+            ast::ExprKind::Int(text) => parse_int(text).and_then(|v| i64::try_from(v).ok()),
+            ast::ExprKind::Unary {
+                op: UnaryOp::Neg,
+                expr,
+            } => match &expr.kind {
+                ast::ExprKind::Int(text) => {
+                    parse_int(text).and_then(|v| i64::try_from(-(v as i128)).ok())
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn literal_pattern(&mut self, expr: &ast::Expr, ty: Type, span: Span) -> Pat {
+        let (found, pat) = match &expr.kind {
+            ast::ExprKind::Bool(b) => (Type::Bool, Pat::Bool(*b)),
+            ast::ExprKind::Str(segments) => {
+                let text = segments
+                    .iter()
+                    .map(|s| match s {
+                        ast::StrSegment::Lit(text) => text.as_str(),
+                        ast::StrSegment::Interp(_) => "",
+                    })
+                    .collect::<String>();
+                (Type::Str, Pat::Str(text))
+            }
+            ast::ExprKind::Float(_) => {
+                self.report(
+                    Diagnostic::error("E0225", "a `float` cannot be a pattern", span)
+                        .with_help("floats are not exact; use a guard: `x if x > 1.5 => ...`"),
+                );
+                return Pat::Wild;
+            }
+            ast::ExprKind::Char(_) => {
+                self.unsupported("the `char` type is", 4, span);
+                return Pat::Wild;
+            }
+            ast::ExprKind::None => {
+                self.unsupported("optionals are", 4, span);
+                return Pat::Wild;
+            }
+            _ => match self.int_pattern(expr) {
+                Some(value) => (Type::Int, Pat::Int(value)),
+                None => {
+                    self.report(Diagnostic::error(
+                        "E0210",
+                        "this number does not fit in an `int`",
+                        span,
+                    ));
+                    return Pat::Wild;
+                }
+            },
+        };
+        if found != ty {
+            self.report(Diagnostic::error(
+                "E0202",
+                format!(
+                    "this pattern is {}, but the value matched is {}",
+                    self.a_type(found),
+                    self.a_type(ty)
+                ),
+                span,
+            ));
+            return Pat::Wild;
+        }
+        pat
+    }
+
+    /// Checks a pattern against the type of the value it matches. Names it
+    /// binds become locals of the current scope.
+    fn pattern(&mut self, pattern: &ast::Pattern, ty: Type, bound: &mut Vec<String>) -> Pat {
+        let span = pattern.span;
+        if ty == Type::Error {
+            self.bind_unsupported(pattern);
+            return Pat::Wild;
+        }
+        match &pattern.kind {
+            ast::PatternKind::Wildcard => Pat::Wild,
+            ast::PatternKind::Name(name) => {
+                if let Type::Enum(id) = ty
+                    && let Some(variant) = self.variant_index(id, name)
+                {
+                    return self.variant_pattern(id, variant, &[], span, bound);
+                }
+                if let Some(Binding::Const(literal)) = self.lookup(name) {
+                    let (kind, lit_ty) = (literal.kind, literal.ty);
+                    return match kind {
+                        ExprKind::Int(v) if ty == Type::Int => Pat::Int(v),
+                        ExprKind::Bool(v) if ty == Type::Bool => Pat::Bool(v),
+                        ExprKind::Str(v) if ty == Type::Str => Pat::Str(v),
+                        ExprKind::Float(_) => {
+                            self.report(
+                                Diagnostic::error("E0225", "a `float` cannot be a pattern", span)
+                                    .with_help("floats are not exact; use a guard instead"),
+                            );
+                            Pat::Wild
+                        }
+                        _ => {
+                            self.report(Diagnostic::error(
+                                "E0202",
+                                format!(
+                                    "the constant `{name}` is {}, but the value matched is {}",
+                                    self.a_type(lit_ty),
+                                    self.a_type(ty)
+                                ),
+                                span,
+                            ));
+                            Pat::Wild
+                        }
+                    };
+                }
+                if let Type::Enum(id) = ty
+                    && name.starts_with(char::is_uppercase)
+                {
+                    // A typo in a variant would otherwise bind a name and match everything.
+                    self.no_variant(id, name, span);
+                    self.new_local(name, Type::Error, false);
+                    return Pat::Wild;
+                }
+                if bound.contains(name) {
+                    self.report(Diagnostic::error(
+                        "E0207",
+                        format!("the name `{name}` is bound twice in this pattern"),
+                        span,
+                    ));
+                }
+                bound.push(name.clone());
+                Pat::Bind(self.new_local(name, ty, false))
+            }
+            ast::PatternKind::Path(path) => match self.pattern_variant(path, ty, span) {
+                Some((id, variant)) => self.variant_pattern(id, variant, &[], span, bound),
+                None => Pat::Wild,
+            },
+            ast::PatternKind::Variant { path, fields } => {
+                match self.pattern_variant(path, ty, span) {
+                    Some((id, variant)) => self.variant_pattern(id, variant, fields, span, bound),
+                    None => {
+                        fields.iter().for_each(|p| self.bind_unsupported(p));
+                        Pat::Wild
+                    }
+                }
+            }
+            ast::PatternKind::Literal(expr) => self.literal_pattern(expr, ty, span),
+            ast::PatternKind::Range {
+                start,
+                end,
+                inclusive,
+            } => {
+                if ty != Type::Int {
+                    self.report(Diagnostic::error(
+                        "E0202",
+                        format!(
+                            "a range pattern matches an `int`, but the value matched is {}",
+                            self.a_type(ty)
+                        ),
+                        span,
+                    ));
+                    return Pat::Wild;
+                }
+                let (Some(a), Some(b)) = (self.int_pattern(start), self.int_pattern(end)) else {
+                    self.report(Diagnostic::error(
+                        "E0202",
+                        "the ends of a range pattern should be `int` numbers",
+                        span,
+                    ));
+                    return Pat::Wild;
+                };
+                if a > b || (a == b && !inclusive) {
+                    self.report(
+                        Diagnostic::error("E0230", "this range pattern matches nothing", span)
+                            .with_help("the start must come before the end"),
+                    );
+                    return Pat::Wild;
+                }
+                Pat::Range {
+                    start: a,
+                    end: b,
+                    inclusive: *inclusive,
+                }
+            }
+            ast::PatternKind::Tuple(items) => {
+                self.unsupported("tuple patterns are", 4, span);
+                items.iter().for_each(|p| self.bind_unsupported(p));
+                Pat::Wild
+            }
+            ast::PatternKind::Or(alts) => {
+                let before = bound.len();
+                let alts: Vec<Pat> = alts.iter().map(|p| self.pattern(p, ty, bound)).collect();
+                if bound.len() != before {
+                    self.unsupported("names in `|` patterns are", 4, span);
+                }
+                Pat::Or(alts)
+            }
         }
     }
 
@@ -1870,6 +2751,7 @@ impl Checker {
         candidates.extend(self.function_ids.keys().cloned());
         candidates.extend(BUILTINS.iter().map(|b| b.to_string()));
         candidates.extend(self.struct_ids.keys().cloned());
+        candidates.extend(self.enum_ids.keys().cloned());
         let mut diagnostic = Diagnostic::error("E0203", format!("unknown name `{name}`"), span);
         if let Some(self_local) = self.self_local
             && let Type::Struct(id) = self.locals[self_local].ty
@@ -1895,6 +2777,13 @@ impl Checker {
                 self.report(
                     Diagnostic::error("E0209", format!("`{name}` is a struct, not a value"), span)
                         .with_help(format!("create one with `{name}(field: value, ...)`")),
+                );
+                error_expr(span)
+            }
+            None if self.enum_ids.contains_key(name) => {
+                self.report(
+                    Diagnostic::error("E0209", format!("`{name}` is an enum, not a value"), span)
+                        .with_help(format!("use one of its variants: `{name}.Variant`")),
                 );
                 error_expr(span)
             }
@@ -2016,10 +2905,8 @@ impl Checker {
                 Some("`and` and `or` work on `bool` values")
             } else if lt == Type::Void || rt == Type::Void {
                 Some("a function that returns nothing has no value to use here")
-            } else if lt == rt && matches!(lt, Type::Struct(_)) {
-                Some(
-                    "structs can be compared only with `==` and `!=`; compare their fields instead",
-                )
+            } else if lt == rt && matches!(lt, Type::Struct(_) | Type::Enum(_)) {
+                Some("structs and enums can be compared only with `==` and `!=`")
             } else {
                 None
             };
@@ -2052,7 +2939,12 @@ impl Checker {
                 expr: base,
                 name,
                 optional,
-            } => return self.method_call(base, name, *optional, args, span),
+            } => {
+                if !*optional && let Some(id) = self.enum_path(base) {
+                    return self.variant_expr(id, name, Some(args), span);
+                }
+                return self.method_call(base, name, *optional, args, span);
+            }
             _ => {
                 self.report(Diagnostic::error(
                     "E0209",
@@ -2364,6 +3256,27 @@ impl Checker {
             Err(None) => None,
         }
     }
+}
+
+/// Rows with every `a | b` in the first column split into one row each.
+fn expand_or(rows: Vec<Vec<Pat>>) -> Vec<Vec<Pat>> {
+    let mut out = Vec::new();
+    for row in rows {
+        if let Some(Pat::Or(alts)) = row.first() {
+            let expanded = alts
+                .iter()
+                .map(|alt| {
+                    let mut copy = vec![alt.clone()];
+                    copy.extend(row[1..].iter().cloned());
+                    copy
+                })
+                .collect();
+            out.extend(expand_or(expanded));
+        } else {
+            out.push(row);
+        }
+    }
+    out
 }
 
 /// Folds a constant expression into a literal. `Err(None)` means the error was

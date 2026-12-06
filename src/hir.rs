@@ -16,6 +16,8 @@ pub enum Type {
     Str,
     /// A value of a `struct`, by its index in `Program::structs`.
     Struct(StructId),
+    /// A value of an `enum`, by its index in `Program::enums`.
+    Enum(EnumId),
     #[default]
     Void,
     /// The type of code that never finishes normally: a `return`, a `break`, a
@@ -28,14 +30,15 @@ pub enum Type {
 }
 
 impl Type {
-    /// The name the programmer writes; `structs` names struct types.
-    pub fn name(self, structs: &[StructDef]) -> String {
+    /// The name the programmer writes; `structs` and `enums` name those types.
+    pub fn name(self, structs: &[StructDef], enums: &[EnumDef]) -> String {
         match self {
             Type::Int => "int",
             Type::Float => "float",
             Type::Bool => "bool",
             Type::Str => "string",
             Type::Struct(id) => return structs[id].name.clone(),
+            Type::Enum(id) => return enums[id].name.clone(),
             Type::Void => "void",
             Type::Never => "never",
             Type::Error => "{error}",
@@ -44,11 +47,17 @@ impl Type {
     }
 
     /// Types that `print` and string interpolation can show. A struct shows
-    /// as `Point(x: 1, y: 2)`.
+    /// as `Point(x: 1, y: 2)`, an enum as its variant: `Circle(radius: 1.5)`.
     pub fn is_printable(self) -> bool {
         matches!(
             self,
-            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Struct(_) | Type::Error
+            Type::Int
+                | Type::Float
+                | Type::Bool
+                | Type::Str
+                | Type::Struct(_)
+                | Type::Enum(_)
+                | Type::Error
         )
     }
 
@@ -56,7 +65,7 @@ impl Type {
     pub fn has_value(self) -> bool {
         matches!(
             self,
-            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Struct(_)
+            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Struct(_) | Type::Enum(_)
         )
     }
 }
@@ -64,11 +73,14 @@ impl Type {
 pub type LocalId = usize;
 pub type FuncId = usize;
 pub type StructId = usize;
+pub type EnumId = usize;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
     /// Every struct comes after the structs its fields hold, so C can define them in order.
     pub structs: Vec<StructDef>,
+    /// Enums are separate from structs; C orders both by what they hold.
+    pub enums: Vec<EnumDef>,
     pub functions: Vec<Function>,
     pub main: FuncId,
 }
@@ -92,10 +104,24 @@ pub struct FieldDef {
     pub ty: Type,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnumDef {
+    pub name: String,
+    pub variants: Vec<VariantDef>,
+}
+
+/// A variant and the fields it carries (none for `Red`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VariantDef {
+    pub name: String,
+    pub fields: Vec<FieldDef>,
+}
+
 /// The `self` of a method.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Receiver {
-    pub owner: StructId,
+    /// The struct or enum the method belongs to.
+    pub owner: Type,
     /// `mut fn`: the method changes the value it is called on.
     pub mutable: bool,
 }
@@ -227,6 +253,19 @@ pub enum ExprKind {
         args: Vec<Expr>,
         order: Vec<usize>,
     },
+    /// `Shape.Circle(radius: 1.0)`: `args` in field order, `order` as for `Call`.
+    Variant {
+        id: EnumId,
+        variant: usize,
+        args: Vec<Expr>,
+        order: Vec<usize>,
+    },
+    /// The first arm whose pattern fits (and whose guard holds) runs. The
+    /// checker made sure one always does.
+    Match {
+        scrutinee: Box<Expr>,
+        arms: Vec<Arm>,
+    },
     /// `value.field`, by field index.
     Field {
         expr: Box<Expr>,
@@ -244,6 +283,36 @@ pub enum ExprKind {
     Loop(Block),
     /// An expression that already produced an error.
     Error,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arm {
+    pub pattern: Pat,
+    pub guard: Option<Expr>,
+    pub body: Expr,
+}
+
+/// A checked pattern. Its type is the type of what it is matched against.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Pat {
+    Wild,
+    /// A name that takes the value.
+    Bind(LocalId),
+    Int(i64),
+    Bool(bool),
+    Str(String),
+    Range {
+        start: i64,
+        end: i64,
+        inclusive: bool,
+    },
+    /// `Circle(r)`: the variant's index and a pattern for each of its fields.
+    Variant {
+        variant: usize,
+        fields: Vec<Pat>,
+    },
+    /// `1 | 2 | 3`; the alternatives bind no names.
+    Or(Vec<Pat>),
 }
 
 #[derive(Debug, Clone, PartialEq)]

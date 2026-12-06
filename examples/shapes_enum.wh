@@ -1,0 +1,23 @@
+enum Shape {
+    Circle(radius: float)
+    Rect(width: float, height: float)
+    Dot
+
+    fn area() -> float = match self {
+        Circle(r) => 3.14159 * r * r
+        Rect(w, h) => w * h
+        Dot => 0.0
+    }
+
+    fn name() -> string = match self {
+        Circle(_) => "circle"
+        Rect(w, h) if w == h => "square"
+        Rect(_, _) => "rectangle"
+        Dot => "dot"
+    }
+}
+
+fn main() {
+    print(Shape.Circle(2.0), Shape.Circle(2.0).area())
+    print(Shape.Rect(3.0, 3.0).name(), Shape.Rect(3.0, 4.0).name(), Shape.Dot.name())
+}

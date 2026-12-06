@@ -69,6 +69,9 @@ struct Parser<'a> {
     tokens: Vec<Token>,
     pos: usize,
     diagnostics: Vec<Diagnostic>,
+    /// Parsing the `if` guard of a match arm: its `=>` ends the guard, so
+    /// `x if n > limit => ...` has no lambda `limit => ...`.
+    in_guard: bool,
 }
 
 /// How a token reads in an error message.
@@ -94,6 +97,7 @@ impl<'a> Parser<'a> {
             tokens,
             pos: 0,
             diagnostics: Vec::new(),
+            in_guard: false,
         }
     }
 
@@ -1506,14 +1510,14 @@ impl<'a> Parser<'a> {
                 ExprKind::SelfValue
             }
             TokenKind::Ident(name) => {
-                if *self.peek_at(1) == TokenKind::Punct(Punct::FatArrow) {
+                if !self.in_guard && *self.peek_at(1) == TokenKind::Punct(Punct::FatArrow) {
                     return self.lambda();
                 }
                 self.bump();
                 ExprKind::Name(name)
             }
             TokenKind::Punct(Punct::LParen) => {
-                if self.lambda_ahead() {
+                if !self.in_guard && self.lambda_ahead() {
                     return self.lambda();
                 }
                 return self.paren_or_tuple();
@@ -1779,7 +1783,10 @@ impl<'a> Parser<'a> {
         let start = self.start();
         let pattern = self.pattern()?;
         let guard = if self.eat_kw(Keyword::If) {
-            Some(self.expr()?)
+            let outer = std::mem::replace(&mut self.in_guard, true);
+            let guard = self.expr();
+            self.in_guard = outer;
+            Some(guard?)
         } else {
             None
         };
@@ -1810,6 +1817,20 @@ mod tests {
             result.diagnostics
         );
         result.program
+    }
+
+    #[test]
+    fn guard_ending_in_a_name_is_not_a_lambda() {
+        let ExprKind::Match { arms, .. } =
+            body_expr("match n {\n x if x > limit => 1\n _ => 2\n}").kind
+        else {
+            panic!("expected a match")
+        };
+        assert!(matches!(
+            arms[0].guard.as_ref().map(|g| &g.kind),
+            Some(ExprKind::Binary { .. })
+        ));
+        assert_eq!(arms.len(), 2);
     }
 
     fn body_expr(src: &str) -> Expr {

@@ -1,0 +1,153 @@
+error[E0207]: the variant `Red` is declared twice
+ --> tests/check/enum_errors.wh:6:5
+  |
+6 |     Red
+  |     ^^^
+
+error[E0223]: the enum `Tree` contains itself, through `Node.left`
+ --> tests/check/enum_errors.wh:9:6
+  |
+9 | enum Tree {
+  |      ^^^^
+  = help: values hold their fields directly, so their size would be infinite; classes, which hold references, arrive in roadmap phase 5
+
+error[E0213]: `Color2` is already the name of a struct
+  --> tests/check/enum_errors.wh:18:6
+   |
+18 | enum Color2 {
+   |      ^^^^^^
+   = help: choose another name for this enum
+
+error[E0227]: this `match` does not cover every case: `Color.Blue` is missing
+  --> tests/check/enum_errors.wh:23:18
+   |
+23 |     return match c {
+   |                  ^
+   = help: add an arm for `Color.Blue`, or a catch-all `_ => ...`
+
+error[E0222]: the enum `Color` has no variant named `Gren`
+  --> tests/check/enum_errors.wh:31:5
+   |
+31 |     Gren => 2
+   |     ^^^^
+   = help: did you mean `Green`?
+
+error[E0228]: the variant `Rgb` has 3 fields, but this pattern has 1
+  --> tests/check/enum_errors.wh:36:5
+   |
+36 |     Color.Rgb(r) => r
+   |     ^^^^^^^^^^^^
+   = help: write `Rgb(_, _, _)` to ignore them
+
+error[E0228]: the variant `Red` has 0 fields, but this pattern has 1
+  --> tests/check/enum_errors.wh:37:5
+   |
+37 |     Color.Red(x) => 1
+   |     ^^^^^^^^^^^^
+
+error[E0202]: this pattern is a `string`, but the value matched is an `int`
+  --> tests/check/enum_errors.wh:44:9
+   |
+44 |         "one" => print("a")
+   |         ^^^^^
+
+error[E0202]: this pattern is a `bool`, but the value matched is an `int`
+  --> tests/check/enum_errors.wh:45:9
+   |
+45 |         true => print("b")
+   |         ^^^^
+
+error[E0225]: a `float` cannot be a pattern
+  --> tests/check/enum_errors.wh:46:9
+   |
+46 |         1.5 => print("c")
+   |         ^^^
+   = help: floats are not exact; use a guard: `x if x > 1.5 => ...`
+
+error[E0202]: `Color.Red` is a variant of an enum, but the value matched is an `int`
+  --> tests/check/enum_errors.wh:47:9
+   |
+47 |         Color.Red => print("d")
+   |         ^^^^^^^^^
+
+error[E0202]: this pattern is an `int`, but the value matched is a `Color`
+  --> tests/check/enum_errors.wh:51:9
+   |
+51 |         1 => print("f")
+   |         ^
+
+error[E0218]: the arms of this `match` have different types: `int` and `string`
+  --> tests/check/enum_errors.wh:56:14
+   |
+56 |         _ => "two"
+   |              ^^^^^
+
+error[E0227]: this `match` does not cover every case: `_` is missing
+  --> tests/check/enum_errors.wh:61:19
+   |
+61 |     let a = match n {
+   |                   ^
+   = help: add an arm for `_`, or a catch-all `_ => ...`; arms with an `if` guard do not count, as the guard can be false
+
+error[E0227]: this `match` does not cover every case: `false` is missing
+  --> tests/check/enum_errors.wh:65:11
+   |
+65 |     match b {
+   |           ^
+   = help: add an arm for `false`, or a catch-all `_ => ...`
+
+error[E0230]: this range pattern matches nothing
+  --> tests/check/enum_errors.wh:69:9
+   |
+69 |         5..2 => print("empty")
+   |         ^^^^
+   = help: the start must come before the end
+
+error[E0299]: names in `|` patterns are not supported yet
+  --> tests/check/enum_errors.wh:70:9
+   |
+70 |         1 | y => print("or")
+   |         ^^^^^
+   = help: this arrives in roadmap phase 4 (optionals, errors, interfaces and generics)
+
+error[E0226]: this `match` has no arms
+  --> tests/check/enum_errors.wh:73:12
+   |
+73 |     return match n {}
+   |            ^^^^^^^^^^
+   = help: add an arm: `pattern => value`
+
+error[E0222]: the enum `Color` has no variant named `Purple`
+  --> tests/check/enum_errors.wh:77:19
+   |
+77 |     let c = Color.Purple
+   |                   ^^^^^^
+   = help: its variants are `Red`, `Green`, `Blue`, `Rgb`
+
+error[E0205]: missing the field `b` of `Color.Rgb`
+  --> tests/check/enum_errors.wh:78:13
+   |
+78 |     let d = Color.Rgb(1, 2)
+   |             ^^^^^^^^^^^^^^^
+   = help: give it a value, `b: ...`, or a default in the struct: `b: int = ...`
+
+error[E0205]: the variant `Color.Rgb` carries data, so it needs its fields
+  --> tests/check/enum_errors.wh:79:13
+   |
+79 |     let e = Color.Rgb
+   |             ^^^^^^^^^
+   = help: write `Color.Rgb(r: ..., g: ..., b: ...)`
+
+error[E0209]: `Color` is an enum, not a value
+  --> tests/check/enum_errors.wh:80:13
+   |
+80 |     let f = Color
+   |             ^^^^^
+   = help: use one of its variants: `Color.Variant`
+
+error[E0201]: cannot compare `Color` with `Color`
+  --> tests/check/enum_errors.wh:81:13
+   |
+81 |     let g = Color.Red < Color.Blue
+   |             ^^^^^^^^^^^^^^^^^^^^^^
+   = help: structs and enums can be compared only with `==` and `!=`
