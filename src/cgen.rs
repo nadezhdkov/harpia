@@ -47,6 +47,12 @@ pub fn emit(program: &Program) -> String {
     for id in 0..program.lists.len() {
         emit_list_prototypes(program, id, &mut out);
     }
+    for id in 0..program.maps.len() {
+        emit_map_prototypes(program, Type::Map(id), &mut out);
+    }
+    for id in 0..program.sets.len() {
+        emit_map_prototypes(program, Type::Set(id), &mut out);
+    }
     for decl in type_order(program) {
         match decl {
             TypeDecl::Struct(id) => emit_struct(program, id, &mut out),
@@ -57,6 +63,12 @@ pub fn emit(program: &Program) -> String {
     }
     for id in 0..program.lists.len() {
         emit_list(program, id, &mut out);
+    }
+    for id in 0..program.maps.len() {
+        emit_map(program, Type::Map(id), &mut out);
+    }
+    for id in 0..program.sets.len() {
+        emit_map(program, Type::Set(id), &mut out);
     }
     for func in &program.functions {
         let _ = writeln!(out, "{};", signature(program, func, &param_names(func)));
@@ -123,6 +135,10 @@ fn type_order(program: &Program) -> Vec<TypeDecl> {
                 visit_type(program, program.lists[id], done, order);
                 return;
             }
+            Type::Map(id) => {
+                visit_type(program, program.maps[id].1, done, order);
+                return;
+            }
             _ => return,
         };
         if done[kind][id] {
@@ -166,7 +182,10 @@ fn comparable(program: &Program, ty: Type) -> bool {
     match ty {
         Type::Optional(id) => comparable(program, program.optionals[id]),
         Type::List(id) => comparable(program, program.lists[id]),
-        Type::Result(_)
+        Type::Map(id) => comparable(program, program.maps[id].1),
+        Type::Set(_) => true,
+        Type::EmptyMap
+        | Type::Result(_)
         | Type::Failure
         | Type::NoneLit
         | Type::EmptyList
@@ -180,7 +199,7 @@ fn comparable(program: &Program, ty: Type) -> bool {
 /// is a handle to its elements, and whope values are independent.
 fn needs_clone(program: &Program, ty: Type) -> bool {
     match ty {
-        Type::List(_) => true,
+        Type::List(_) | Type::Map(_) | Type::Set(_) => true,
         Type::Optional(id) => needs_clone(program, program.optionals[id]),
         Type::Result(id) => needs_clone(program, program.results[id]),
         Type::Struct(id) => program.structs[id]
@@ -202,6 +221,8 @@ fn clone_text(program: &Program, ty: Type, value: &str) -> String {
     }
     let name = match ty {
         Type::List(id) => format!("wh_clone_list_{id}"),
+        Type::Map(id) => format!("wh_clone_map_{id}"),
+        Type::Set(id) => format!("wh_clone_set_{id}"),
         Type::Optional(id) => format!("wh_clone_opt_{id}"),
         Type::Result(id) => format!("wh_clone_res_{id}"),
         Type::Struct(id) => format!("wh_clone_{}", ident(&program.structs[id].name)),
@@ -219,6 +240,106 @@ fn emit_list_prototypes(program: &Program, id: usize, out: &mut String) {
     if comparable(program, ty) {
         let _ = writeln!(out, "static bool wh_eq_list_{id}(wh_list a, wh_list b);");
     }
+}
+
+/// The key kind of the runtime for a key type.
+fn key_kind(ty: Type) -> &'static str {
+    match ty {
+        Type::Int => "WH_K_INT",
+        Type::Bool => "WH_K_BOOL",
+        _ => "WH_K_STR",
+    }
+}
+
+/// `(key type, value type)` of a map or set; a set has no value type.
+fn map_parts(program: &Program, ty: Type) -> (Type, Option<Type>, &'static str) {
+    match ty {
+        Type::Map(id) => {
+            let (k, v) = program.maps[id];
+            (k, Some(v), "map")
+        }
+        Type::Set(id) => (program.sets[id], None, "set"),
+        _ => unreachable!("not a map or a set"),
+    }
+}
+
+fn emit_map_prototypes(program: &Program, ty: Type, out: &mut String) {
+    let (_, _, word) = map_parts(program, ty);
+    let id = match ty {
+        Type::Map(id) | Type::Set(id) => id,
+        _ => unreachable!(),
+    };
+    let _ = writeln!(out, "static wh_str wh_show_{word}_{id}(wh_map v);");
+    let _ = writeln!(out, "static wh_map wh_clone_{word}_{id}(wh_map v);");
+    if comparable(program, ty) {
+        let _ = writeln!(out, "static bool wh_eq_{word}_{id}(wh_map a, wh_map b);");
+    }
+}
+
+/// `==`, `print` and copy for a `map` or `set`, once every type is defined.
+fn emit_map(program: &Program, ty: Type, out: &mut String) {
+    let (key, value, word) = map_parts(program, ty);
+    let id = match ty {
+        Type::Map(id) | Type::Set(id) => id,
+        _ => unreachable!(),
+    };
+    let kt = c_type(program, key);
+    let kind = key_kind(key);
+    let vs = value.map_or("0".to_string(), |v| {
+        format!("sizeof({})", c_type(program, v))
+    });
+    let key_at = |m: &str| format!("(({kt} *){m}.keys)[i]");
+    let val_at = |m: &str| {
+        let vt = c_type(program, value.unwrap());
+        format!("(({vt} *){m}.vals)[i]")
+    };
+    let _ = writeln!(
+        out,
+        "static wh_map wh_clone_{word}_{id}(wh_map v) {{\n    wh_map r = wh_map_copy(v, {kind}, sizeof({kt}), {vs});"
+    );
+    if let Some(value) = value
+        && needs_clone(program, value)
+    {
+        let item = val_at("r");
+        let cloned = clone_text(program, value, &item);
+        let _ = writeln!(
+            out,
+            "    for (int64_t i = 0; i < r.len; i++) {item} = {cloned};"
+        );
+    }
+    let _ = writeln!(out, "    return r;\n}}\n");
+    if comparable(program, ty) {
+        let check = match value {
+            Some(value) => {
+                let vt = c_type(program, value);
+                let eq = equal(
+                    program,
+                    value,
+                    &val_at("a"),
+                    &format!("(({vt} *)b.vals)[e]"),
+                );
+                format!("        if (!({eq})) return false;\n")
+            }
+            None => String::new(),
+        };
+        let _ = writeln!(
+            out,
+            "static bool wh_eq_{word}_{id}(wh_map a, wh_map b) {{\n    if (a.len != b.len) return false;\n    for (int64_t i = 0; i < a.len; i++) {{\n        int64_t e = wh_map_find(b, {kind}, sizeof({kt}), &{});\n        if (e < 0) return false;\n{check}    }}\n    return true;\n}}\n",
+            key_at("a")
+        );
+    }
+    let shown_key = show_quoted(program, key_at("v"), key);
+    let entry = match value {
+        Some(value) => {
+            let shown = show_quoted(program, val_at("v"), value);
+            format!("wh_concat(wh_concat({shown_key}, WH_STR(\": \")), {shown})")
+        }
+        None => shown_key,
+    };
+    let _ = writeln!(
+        out,
+        "static wh_str wh_show_{word}_{id}(wh_map v) {{\n    wh_str r = WH_STR(\"{{\");\n    for (int64_t i = 0; i < v.len; i++) {{\n        if (i) r = wh_concat(r, WH_STR(\", \"));\n        r = wh_concat(r, {entry});\n    }}\n    return wh_concat(r, WH_STR(\"}}\"));\n}}\n"
+    );
 }
 
 /// `==`, `print` and copy for `[]T`, written once every element type is defined.
@@ -530,9 +651,11 @@ fn equal(program: &Program, ty: Type, a: &str, b: &str) -> String {
         Type::Enum(id) => format!("wh_eq_{}({a}, {b})", ident(&program.enums[id].name)),
         Type::Optional(id) if comparable(program, ty) => format!("wh_eq_opt_{id}({a}, {b})"),
         Type::List(id) if comparable(program, ty) => format!("wh_eq_list_{id}({a}, {b})"),
+        Type::Map(id) if comparable(program, ty) => format!("wh_eq_map_{id}({a}, {b})"),
+        Type::Set(id) => format!("wh_eq_set_{id}({a}, {b})"),
         Type::Failure => format!("wh_str_eq({a}, {b})"),
         // The checker never compares these; the C still has to compile.
-        Type::Optional(_) | Type::Result(_) | Type::List(_) => "false".to_string(),
+        Type::Optional(_) | Type::Result(_) | Type::List(_) | Type::Map(_) => "false".to_string(),
         _ => format!("{a} == {b}"),
     }
 }
@@ -548,8 +671,14 @@ fn c_type(program: &Program, ty: Type) -> String {
         Type::Optional(id) => format!("wh_opt_{id}"),
         Type::Result(id) => format!("wh_res_{id}"),
         Type::List(_) => "wh_list".into(),
+        Type::Map(_) | Type::Set(_) => "wh_map".into(),
         Type::Failure => "wh_str".into(),
-        Type::Void | Type::NoneLit | Type::EmptyList | Type::Never | Type::Error => "void".into(),
+        Type::Void
+        | Type::NoneLit
+        | Type::EmptyList
+        | Type::EmptyMap
+        | Type::Never
+        | Type::Error => "void".into(),
     }
 }
 
@@ -887,6 +1016,19 @@ impl<'p> FnEmitter<'p> {
                             ty = def.ty;
                         }
                         Step::Index(index) => {
+                            if let Type::Map(id) = ty {
+                                let (key, value) = self.program.maps[id];
+                                let (kt, vt) =
+                                    (c_type(self.program, key), c_type(self.program, value));
+                                let key_text = self.expr(index);
+                                let k = self.temp(key, key_text);
+                                target = format!(
+                                    "(*({vt} *)wh_map_slot(&{target}, {}, sizeof({kt}), sizeof({vt}), &{k}))",
+                                    key_kind(key)
+                                );
+                                ty = value;
+                                continue;
+                            }
                             let Type::List(id) = ty else { unreachable!() };
                             let elem = self.program.lists[id];
                             let ct = c_type(self.program, elem);
@@ -998,8 +1140,48 @@ impl<'p> FnEmitter<'p> {
         list: &Expr,
         body: &Block,
     ) {
+        if matches!(list.ty, Type::Map(_) | Type::Set(_)) {
+            let (key, value, _) = map_parts(self.program, list.ty);
+            let kt = c_type(self.program, key);
+            let text = self.expr(list);
+            let entries = self.temp(list.ty, text);
+            let counter = self.fresh();
+            self.line(format!(
+                "for (int64_t {counter} = 0; {counter} < {entries}.len; {counter}++) {{"
+            ));
+            self.indent += 1;
+            match value {
+                Some(value) => {
+                    let vt = c_type(self.program, value);
+                    if let Some(index) = index {
+                        let name = self.names[index].clone();
+                        self.line(format!(
+                            "{kt} {name} = (({kt} *){entries}.keys)[{counter}];"
+                        ));
+                    }
+                    if let Some(var) = var {
+                        let name = self.names[var].clone();
+                        self.line(format!(
+                            "{vt} {name} = (({vt} *){entries}.vals)[{counter}];"
+                        ));
+                    }
+                }
+                None => {
+                    if let Some(var) = var {
+                        let name = self.names[var].clone();
+                        self.line(format!(
+                            "{kt} {name} = (({kt} *){entries}.keys)[{counter}];"
+                        ));
+                    }
+                }
+            }
+            self.loop_body(body, None);
+            self.indent -= 1;
+            self.line("}");
+            return;
+        }
         let Type::List(id) = list.ty else {
-            unreachable!("checked: only lists")
+            unreachable!("checked: only lists and maps")
         };
         let elem = self.program.lists[id];
         let ct = c_type(self.program, elem);
@@ -1145,7 +1327,13 @@ impl<'p> FnEmitter<'p> {
             | ExprKind::Block(_)
             | ExprKind::Loop(_)
             | ExprKind::Match { .. }
-            | ExprKind::Builtin(Builtin::Push { .. } | Builtin::Pop(_) | Builtin::Clear(_)) => {
+            | ExprKind::Builtin(
+                Builtin::Push { .. }
+                | Builtin::Pop(_)
+                | Builtin::Clear(_)
+                | Builtin::Remove { .. }
+                | Builtin::SetAdd { .. },
+            ) => {
                 self.expr(expr);
             }
             // A `!void` has no value to discard; `?` only checks it.
@@ -1360,6 +1548,45 @@ impl<'p> FnEmitter<'p> {
                     self.line(format!("(({ct} *){list}.data)[{i}] = {value};"));
                 }
                 list
+            }
+            ExprKind::Index { list, index } if matches!(list.ty, Type::Map(_)) => {
+                let Type::Map(id) = list.ty else {
+                    unreachable!()
+                };
+                let (key, value) = self.program.maps[id];
+                let (kt, vt) = (c_type(self.program, key), c_type(self.program, value));
+                let m = self.raw(list);
+                let m = if has_effects(index) && !is_simple(&m) {
+                    self.temp(list.ty, m)
+                } else {
+                    m
+                };
+                let key_text = self.expr(index);
+                let k = self.temp(key, key_text);
+                format!(
+                    "(*({vt} *)wh_map_at({m}, {}, sizeof({kt}), sizeof({vt}), &{k}))",
+                    key_kind(key)
+                )
+            }
+            ExprKind::Map(entries) => {
+                if entries.is_empty() {
+                    return "((wh_map){0})".into();
+                }
+                let (key, value, _) = map_parts(self.program, expr.ty);
+                let value = value.expect("a non-empty literal is a map");
+                let (kt, vt) = (c_type(self.program, key), c_type(self.program, value));
+                let m = self.fresh();
+                self.line(format!("wh_map {m} = {{0}};"));
+                for (k, v) in entries {
+                    let key_text = self.expr(k);
+                    let k = self.temp(key, key_text);
+                    let v = self.expr(v);
+                    self.line(format!(
+                        "*({vt} *)wh_map_slot(&{m}, {}, sizeof({kt}), sizeof({vt}), &{k}) = {v};",
+                        key_kind(key)
+                    ));
+                }
+                m
             }
             ExprKind::Index { list, index } => {
                 let Type::List(id) = list.ty else {
@@ -1743,7 +1970,12 @@ impl<'p> FnEmitter<'p> {
                 Pow => format!("pow({a}, {b})"),
                 op => format!("({a} {} {b})", c_op(op)),
             },
-            Type::Struct(_) | Type::Enum(_) | Type::Optional(_) | Type::List(_) => match op {
+            Type::Struct(_)
+            | Type::Enum(_)
+            | Type::Optional(_)
+            | Type::List(_)
+            | Type::Map(_)
+            | Type::Set(_) => match op {
                 Eq => equal(self.program, lhs.ty, &a, &b),
                 NotEq => format!("(!{})", equal(self.program, lhs.ty, &a, &b)),
                 _ => unreachable!("the checker allows only == and != on structs and enums"),
@@ -1843,7 +2075,86 @@ impl<'p> FnEmitter<'p> {
             }
             Builtin::Clear(list) => {
                 let place = self.raw(list);
-                self.line(format!("{place} = (wh_list){{0}};"));
+                let empty = if matches!(list.ty, Type::List(_)) {
+                    "(wh_list){0}"
+                } else {
+                    "(wh_map){0}"
+                };
+                self.line(format!("{place} = {empty};"));
+                "/* void */".into()
+            }
+            Builtin::MapGet { map, key } => {
+                let Type::Map(id) = map.ty else {
+                    unreachable!()
+                };
+                let (kt, value) = self.program.maps[id];
+                let ct = c_type(self.program, kt);
+                let optional_id = self
+                    .program
+                    .optionals
+                    .iter()
+                    .position(|&t| t == value)
+                    .expect("the checker made the `?T` of `get`");
+                let optional = c_type(self.program, Type::Optional(optional_id));
+                let vt = c_type(self.program, value);
+                let text = self.raw(map);
+                let m = self.temp(map.ty, text);
+                let key_text = self.expr(key);
+                let k = self.temp(kt, key_text);
+                let (e, r) = (self.fresh(), self.fresh());
+                self.line(format!(
+                    "int64_t {e} = wh_map_find({m}, {}, sizeof({ct}), &{k});",
+                    key_kind(kt)
+                ));
+                self.line(format!("{optional} {r} = {{ .has = false }};"));
+                let found = clone_text(self.program, value, &format!("(({vt} *){m}.vals)[{e}]"));
+                self.line(format!(
+                    "if ({e} >= 0) {{ {r}.has = true; {r}.value = {found}; }}"
+                ));
+                r
+            }
+            Builtin::Has { coll, key } => {
+                let (kt, _, _) = map_parts(self.program, coll.ty);
+                let ct = c_type(self.program, kt);
+                let text = self.raw(coll);
+                let m = if is_simple(&text) {
+                    text
+                } else {
+                    self.temp(coll.ty, text)
+                };
+                let key_text = self.expr(key);
+                let k = self.temp(kt, key_text);
+                format!(
+                    "(wh_map_find({m}, {}, sizeof({ct}), &{k}) >= 0)",
+                    key_kind(kt)
+                )
+            }
+            Builtin::Remove { coll, key } => {
+                let (kt, value, _) = map_parts(self.program, coll.ty);
+                let ct = c_type(self.program, kt);
+                let vs = value.map_or("0".to_string(), |v| {
+                    format!("sizeof({})", c_type(self.program, v))
+                });
+                let place = self.raw(coll);
+                let key_text = self.expr(key);
+                let k = self.temp(kt, key_text);
+                let r = self.fresh();
+                self.line(format!(
+                    "bool {r} = wh_map_remove(&{place}, {}, sizeof({ct}), {vs}, &{k});",
+                    key_kind(kt)
+                ));
+                r
+            }
+            Builtin::SetAdd { set, value } => {
+                let (kt, _, _) = map_parts(self.program, set.ty);
+                let ct = c_type(self.program, kt);
+                let place = self.raw(set);
+                let item = self.expr(value);
+                let k = self.temp(kt, item);
+                self.line(format!(
+                    "(void)wh_map_slot(&{place}, {}, sizeof({ct}), 0, &{k});",
+                    key_kind(kt)
+                ));
                 "/* void */".into()
             }
             Builtin::Error(message) | Builtin::ErrorMessage(message) => self.expr(message),
@@ -1884,6 +2195,8 @@ fn show(program: &Program, value: String, ty: Type) -> String {
         Type::Optional(id) => format!("wh_show_opt_{id}({value})"),
         Type::Result(id) => format!("wh_show_res_{id}({value})"),
         Type::List(id) => format!("wh_show_list_{id}({value})"),
+        Type::Map(id) => format!("wh_show_map_{id}({value})"),
+        Type::Set(id) => format!("wh_show_set_{id}({value})"),
         Type::Int => format!("wh_int_str({value})"),
         Type::Float => format!("wh_float_str({value})"),
         Type::Bool => format!("wh_bool_str({value})"),
@@ -1943,7 +2256,7 @@ fn has_effects(expr: &Expr) -> bool {
         ExprKind::Unary { expr, .. } | ExprKind::Field { expr, .. } => has_effects(expr),
         ExprKind::Index { list, index } => has_effects(list) || has_effects(index),
         // They write statements of their own.
-        ExprKind::List(_) | ExprKind::Slice { .. } => true,
+        ExprKind::List(_) | ExprKind::Slice { .. } | ExprKind::Map(_) => true,
         ExprKind::None | ExprKind::Ok(None) => false,
         ExprKind::Some(value) | ExprKind::Ok(Some(value)) | ExprKind::Fail(value) => {
             has_effects(value)
@@ -1965,7 +2278,12 @@ fn has_effects(expr: &Expr) -> bool {
             | Builtin::Input { .. }
             | Builtin::Push { .. }
             | Builtin::Pop(_)
-            | Builtin::Clear(_) => true,
+            | Builtin::Clear(_)
+            | Builtin::Remove { .. }
+            | Builtin::SetAdd { .. } => true,
+            Builtin::MapGet { map: a, key: b } | Builtin::Has { coll: a, key: b } => {
+                has_effects(a) || has_effects(b)
+            }
             Builtin::Len(e) => has_effects(e),
             Builtin::ToString(e)
             | Builtin::ToInt(e)

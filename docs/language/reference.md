@@ -294,6 +294,42 @@ fn main() {
 - Not yet: fixed-size arrays `[N]T`, a step in slices (`xs[::-1]`), `+` on lists, indexing and slicing strings,
   ranges as lists, and list comprehensions.
 
+### Maps and sets
+
+```whope
+fn main() {
+    var ages = {"Ana": 20, "John": 25}          // map[string, int]
+    ages["Bia"] = 30                            // adds or changes
+    ages["Ana"] += 1
+    print(ages["Ana"], ages.get("Zed"), ages.has("John"), ages.len)   // 21 none true 3
+    if let age = ages.get("Bia") { print(age) }
+    print(ages.remove("John"), ages)            // true {"Ana": 21, "Bia": 30}
+    for name, age in ages { print(name, age) }  // in the order they were added
+    for name in ages { print(name) }            // the keys
+
+    var seen: set[int] = {}                     // `{}` takes its type from the context
+    seen.add(3)
+    print(seen.has(3), seen, seen == set[int]())   // true {3} false
+    var counts = map[string, int]()             // another way to write an empty one
+}
+```
+
+- `map[K, V]` holds values by key; `set[T]` holds each value once. `K` and `T` are `int`, `string` or `bool` for now
+  (E0244 otherwise).
+- `{k: v, ...}` writes a map. `{}` is empty and takes its type from where it is used (`let m: map[string, int] = {}`,
+  a parameter, a field default); `map[K, V]()` and `set[T]()` write an empty one with its type. There is no literal
+  for a set with elements: `add` them.
+- `m[k]` stops the program with a `panic:` message when the key is missing; `m.get(k)` gives a `?V` instead.
+  `m[k] = v` adds or changes, and `m[k] += 1` needs the key to be there.
+- `has(k)`, `remove(k)` (says whether it was there), `clear()`, `.len`; sets have `add(x)`, `has(x)`, `remove(x)`,
+  `clear()`, `.len`. Everything that changes a map or set needs a `var`.
+- Entries stay in the order they were added, so `for` and `print` are deterministic. `remove` keeps the order and
+  costs time proportional to the size of the map.
+- Like lists, maps and sets have value semantics: assigning, passing and storing one copies it. `for` walks a copy.
+  `==` compares maps and sets without regard to order; `print` shows `{"a": 1}` and `{1, 2}`.
+- Not yet: keys of other types (floats, structs), set literals with elements, comprehensions, and the generic
+  `map` type with a list as a value in an expression like `map[string, []int]()` (write the type on the variable).
+
 ## Statements and line breaks
 
 A line break ends a statement, except when:

@@ -1,0 +1,193 @@
+error[E0245]: cannot tell what this `{}` is
+ --> tests/check/map_errors.wh:6:13
+  |
+6 |     let a = {}
+  |             ^^
+  = help: give it a type: `let m: map[string, int] = {}` or `let s: set[int] = {}`
+
+error[E0202]: the key should be `int`, but this is `string`
+ --> tests/check/map_errors.wh:7:22
+  |
+7 |     let b = {1: "a", "b": 2}
+  |                      ^^^
+
+error[E0202]: the value should be `string`, but this is `int`
+ --> tests/check/map_errors.wh:7:27
+  |
+7 |     let b = {1: "a", "b": 2}
+  |                           ^
+  = help: convert it with `string(x)`, or use interpolation: "{x}"
+
+error[E0244]: `float` cannot be a key
+ --> tests/check/map_errors.wh:8:16
+  |
+8 |     let c: map[float, int] = {}
+  |                ^^^^^
+  = help: a `float` cannot be a key because `NaN` is not equal to itself; use an `int`
+
+error[E0244]: `Point` cannot be a key
+ --> tests/check/map_errors.wh:9:16
+  |
+9 |     let d: map[Point, int] = {}
+  |                ^^^^^
+  = help: keys can be `int`, `string` or `bool` for now
+
+error[E0244]: `float` cannot be a key
+  --> tests/check/map_errors.wh:10:16
+   |
+10 |     let e: set[float] = {}
+   |                ^^^^^
+   = help: a `float` cannot be a key because `NaN` is not equal to itself; use an `int`
+
+error[E0235]: `map` takes 2 type arguments, but 1 were given
+  --> tests/check/map_errors.wh:11:12
+   |
+11 |     let f: map[string] = {}
+   |            ^^^^^^^^^^^
+
+error[E0235]: `map` needs type arguments
+  --> tests/check/map_errors.wh:12:12
+   |
+12 |     let g: map = {}
+   |            ^^^
+   = help: write `map[string, int]`
+
+error[E0202]: a map cannot hold `void`
+  --> tests/check/map_errors.wh:13:24
+   |
+13 |     let h: map[string, void] = {}
+   |                        ^^^^
+
+error[E0202]: the value should be `set[int]`, but this is `map[int, int]`
+  --> tests/check/map_errors.wh:14:23
+   |
+14 |     let i: set[int] = {1: 2}
+   |                       ^^^^^^
+
+error[E0206]: cannot change `m[..]`, because `m` is declared with `let`
+  --> tests/check/map_errors.wh:16:5
+   |
+16 |     m["b"] = 2
+   |     ^^^^^^
+   = help: declare it with `var` to allow changes: `var m = ...`
+
+error[E0206]: cannot call `mut fn remove` on `m`, declared with `let`
+  --> tests/check/map_errors.wh:17:5
+   |
+17 |     m.remove("a")
+   |     ^
+   = help: declare it with `var` to allow changes: `var m = ...`
+
+error[E0202]: the key should be `string`, but this is `int`
+  --> tests/check/map_errors.wh:19:7
+   |
+19 |     n[1] = 2
+   |       ^
+   = help: convert it with `string(x)`, or use interpolation: "{x}"
+
+error[E0222]: `map[string, int]` has no method named `add`
+  --> tests/check/map_errors.wh:20:7
+   |
+20 |     n.add("x")
+   |       ^^^
+   = help: it has `get`, `has`, `remove`, `clear` and `.len`
+
+error[E0215]: `get` takes 1 argument, but 0 were given
+  --> tests/check/map_errors.wh:21:5
+   |
+21 |     n.get()
+   |     ^^^^^^^
+
+error[E0202]: the key should be `string`, but this is `int`
+  --> tests/check/map_errors.wh:22:11
+   |
+22 |     n.get(1)
+   |           ^
+   = help: convert it with `string(x)`, or use interpolation: "{x}"
+
+error[E0222]: `map[string, int]` has no method named `frobnicate`
+  --> tests/check/map_errors.wh:23:7
+   |
+23 |     n.frobnicate("a")
+   |       ^^^^^^^^^^
+   = help: it has `get`, `has`, `remove`, `clear` and `.len`
+
+error[E0206]: cannot change part of a value that is not stored in a variable
+  --> tests/check/map_errors.wh:24:5
+   |
+24 |     n.len = 4
+   |     ^^^^^
+   = help: store the value in a `var` first, then change its field
+
+error[E0222]: `map[string, int]` has only the property `len`
+  --> tests/check/map_errors.wh:25:13
+   |
+25 |     print(n.size)
+   |             ^^^^
+   = help: read its length with `.len`
+
+error[E0202]: the value should be `int`, but this is `string`
+  --> tests/check/map_errors.wh:27:11
+   |
+27 |     s.add("x")
+   |           ^^^
+
+error[E0201]: cannot index `set[int]`
+  --> tests/check/map_errors.wh:28:5
+   |
+28 |     s[0] = 1
+   |     ^
+   = help: only lists can be indexed
+
+error[E0222]: `set[int]` has no method named `get`
+  --> tests/check/map_errors.wh:29:7
+   |
+29 |     s.get(1)
+   |       ^^^
+   = help: it has `add`, `has`, `remove`, `clear` and `.len`
+
+error[E0221]: a set has no index: `for` takes one variable
+  --> tests/check/map_errors.wh:30:9
+   |
+30 |     for k, v in s {
+   |         ^^^^
+   = help: write `for x in set`
+
+error[E0221]: `for` over a collection takes one variable, or two
+  --> tests/check/map_errors.wh:33:9
+   |
+33 |     for a, b, c in n {
+   |         ^^^^^^^
+   = help: write `for x in xs`, `for i, x in xs` or `for key, value in map`
+
+error[E0201]: cannot compare `map[string, int]` with `map[string, float]`
+  --> tests/check/map_errors.wh:36:11
+   |
+36 |     print(n == {"a": 1.5})
+   |           ^^^^^^^^^^^^^^^
+
+error[E0243]: an index is a single value
+  --> tests/check/map_errors.wh:37:13
+   |
+37 |     print(n["a", "b"])
+   |             ^^^
+   = help: `xs[i]` takes one index
+
+error[E0235]: `set` takes 1 type argument, but 2 were given
+  --> tests/check/map_errors.wh:38:13
+   |
+38 |     let t = set[int, int]()
+   |             ^^^^^^^^^^^^^^^
+
+error[E0215]: `map[...]()` takes no arguments
+  --> tests/check/map_errors.wh:39:13
+   |
+39 |     let u = map[string, int](1)
+   |             ^^^^^^^^^^^^^^^^^^^
+
+error[E0242]: this index is computed twice by a compound assignment
+  --> tests/check/map_errors.wh:41:5
+   |
+41 |     n[make()] += 1
+   |     ^^^^^^^^^
+   = help: store the index in a variable first, or write `xs[i] = xs[i] + ...`

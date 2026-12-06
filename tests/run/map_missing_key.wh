@@ -1,0 +1,5 @@
+fn main() {
+    let ages = {"Ana": 20}
+    print(ages["Ana"])
+    print(ages["Bia"])
+}

@@ -1,0 +1,102 @@
+Struct Registry
+  ages: map[string, int]
+  tags: set[string]
+
+Fn Registry.add(mut self, name: string, age: int)
+  Assign self.ages[name](age)
+  add(.tags:set[string](self), name)
+
+Fn count(words: []string) -> map[string, int]
+  Var counts: map[string, int](map:map[string, int])
+  ForEach w
+    In(words)
+    Match:void
+      On(get:?int(counts, w))
+      Arm Some(n)
+        Block:void
+          Assign counts[w](+:int(n, 1))
+      Arm _
+        Block:void
+          Assign counts[w](1)
+  Return(counts)
+
+Fn two_sum(nums: []int, target: int) -> ?[]int
+  Var seen: map[int, int](map:map[int, int])
+  ForEach i, n
+    In(nums)
+    Match:void
+      On(get:?int(seen, -:int(target, n)))
+      Arm Some(prev)
+        Block:never
+          Return(some:?[]int(list:[]int(prev, i)))
+      Arm _
+        Block:void
+    Assign seen[n](i)
+  Return(none:?[]int)
+
+Fn main()
+  Var users: map[string, int](map:map[string, int](entry("Ana", 20), entry("John", 25)))
+  print
+    users
+    len:int(users)
+    index:int(users, "Ana")
+    get:?int(users, "Zed")
+    has:bool(users, "John")
+    sep(" ")
+    end("\n")
+  Let copy: map[string, int](users)
+  Assign users["Ana"](+:int(index:int(users, "Ana"), 1))
+  Assign users["Bia"](30)
+  print(users, copy, sep(" "), end("\n"))
+  print(remove:bool(users, "John"), remove:bool(users, "none"), users, sep(" "), end("\n"))
+  ForEach name, age
+    In(users)
+    print(name, age, sep(" "), end("\n"))
+  ForEach name, _
+    In(users)
+    print(name, sep(" "), end("\n"))
+  print(call count:map[string, int](list:[]string("a", "b", "a", "c", "a")), sep(" "), end("\n"))
+  print(call two_sum:?[]int(list:[]int(2, 7, 11, 15), 18), sep(" "), end("\n"))
+  Var s: set[int](map:set[int])
+  add(s, 3)
+  add(s, 1)
+  add(s, 3)
+  print
+    s
+    len:int(s)
+    has:bool(s, 1)
+    has:bool(s, 9)
+    ==:bool(s, map:set[int])
+    sep(" ")
+    end("\n")
+  remove:bool(s, 3)
+  ForEach x
+    In(s)
+    print(x, sep(" "), end("\n"))
+  Var r: Registry(Registry(ages: map:map[string, int], tags: map:set[string]))
+  method Registry.add:void(r, "x", 1)
+  Let r2: Registry(r)
+  method Registry.add:void(r, "y", 2)
+  print
+    .ages:map[string, int](r)
+    .ages:map[string, int](r2)
+    .tags:set[string](r)
+    .tags:set[string](r2)
+    sep(" ")
+    end("\n")
+  Var big: map[int, int](map:map[int, int])
+  For i
+    ..(0, 1000)
+    Assign big[i](*:int(i, i))
+  print(len:int(big), index:int(big, 999), get:?int(big, 1000), sep(" "), end("\n"))
+  Var empty: map[string, []int](map:map[string, []int])
+  Assign empty["k"](list:[]int(1))
+  push(index:[]int(empty, "k"), 2)
+  print
+    empty
+    ==:bool(empty, map:map[string, []int](entry("k", list:[]int(1, 2))))
+    sep(" ")
+    end("\n")
+  clear(s)
+  clear(users)
+  print(s, users, sep(" "), end("\n"))

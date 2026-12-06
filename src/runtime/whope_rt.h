@@ -180,6 +180,132 @@ static bool wh_str_eq(wh_str a, wh_str b) {
     return a.len == b.len && (a.len == 0 || memcmp(a.ptr, b.ptr, (size_t)a.len) == 0);
 }
 
+/* ---- Maps and sets --------------------------------------------------------
+ * One C type for every `map[K, V]` and `set[T]`: the entries live in two
+ * arrays in the order they were added (keys, values), and an open-addressing
+ * table of entry numbers finds them by key. A set has no values. Keys are
+ * `int`, `bool` or `string`. Like lists, maps are copied by the compiler
+ * (wh_clone_*) when a variable is read as a value. */
+
+typedef struct {
+    int64_t len;
+    int64_t cap;
+    void *keys;
+    void *vals;
+    int64_t *index; /* entry number + 1, or 0 for an empty slot */
+    int64_t icap;   /* a power of two, or 0 */
+} wh_map;
+
+enum { WH_K_INT, WH_K_BOOL, WH_K_STR };
+
+static uint64_t wh_hash(int kind, const void *key) {
+    if (kind == WH_K_INT) {
+        uint64_t x = *(const uint64_t *)key;
+        x ^= x >> 33;
+        x *= 0xff51afd7ed558ccdULL;
+        x ^= x >> 33;
+        return x;
+    }
+    if (kind == WH_K_BOOL) return *(const bool *)key;
+    wh_str s = *(const wh_str *)key;
+    uint64_t h = 1469598103934665603ULL;
+    for (int64_t i = 0; i < s.len; i++) {
+        h ^= (unsigned char)s.ptr[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static bool wh_key_eq(int kind, const void *a, const void *b) {
+    if (kind == WH_K_INT) return *(const int64_t *)a == *(const int64_t *)b;
+    if (kind == WH_K_BOOL) return *(const bool *)a == *(const bool *)b;
+    return wh_str_eq(*(const wh_str *)a, *(const wh_str *)b);
+}
+
+static int64_t wh_map_find(wh_map m, int kind, size_t ks, const void *key) {
+    if (!m.icap) return -1;
+    uint64_t mask = (uint64_t)m.icap - 1;
+    uint64_t i = wh_hash(kind, key) & mask;
+    for (;;) {
+        int64_t e = m.index[i];
+        if (e == 0) return -1;
+        if (wh_key_eq(kind, (char *)m.keys + (size_t)(e - 1) * ks, key)) return e - 1;
+        i = (i + 1) & mask;
+    }
+}
+
+/* Rebuilds the table for the first `m->len` entries, with room for `want` entries. */
+static void wh_map_reindex(wh_map *m, int kind, size_t ks, int64_t want) {
+    int64_t icap = 8;
+    while (icap < want * 2) icap *= 2;
+    m->index = wh_alloc((size_t)icap * sizeof(int64_t));
+    memset(m->index, 0, (size_t)icap * sizeof(int64_t));
+    m->icap = icap;
+    uint64_t mask = (uint64_t)icap - 1;
+    for (int64_t e = 0; e < m->len; e++) {
+        uint64_t i = wh_hash(kind, (char *)m->keys + (size_t)e * ks) & mask;
+        while (m->index[i]) i = (i + 1) & mask;
+        m->index[i] = e + 1;
+    }
+}
+
+/* The value slot of `key`, adding the key when it is new. */
+static void *wh_map_slot(wh_map *m, int kind, size_t ks, size_t vs, const void *key) {
+    int64_t e = wh_map_find(*m, kind, ks, key);
+    if (e < 0) {
+        if (m->len == m->cap) {
+            int64_t cap = m->cap ? m->cap * 2 : 4;
+            void *keys = wh_alloc((size_t)cap * ks);
+            if (m->len) memcpy(keys, m->keys, (size_t)m->len * ks);
+            m->keys = keys;
+            if (vs) {
+                void *vals = wh_alloc((size_t)cap * vs);
+                if (m->len) memcpy(vals, m->vals, (size_t)m->len * vs);
+                m->vals = vals;
+            }
+            m->cap = cap;
+        }
+        if ((m->len + 1) * 2 > m->icap) wh_map_reindex(m, kind, ks, m->len + 1);
+        e = m->len++;
+        memcpy((char *)m->keys + (size_t)e * ks, key, ks);
+        uint64_t mask = (uint64_t)m->icap - 1;
+        uint64_t i = wh_hash(kind, key) & mask;
+        while (m->index[i]) i = (i + 1) & mask;
+        m->index[i] = e + 1;
+    }
+    return vs ? (char *)m->vals + (size_t)e * vs : NULL;
+}
+
+static void *wh_map_at(wh_map m, int kind, size_t ks, size_t vs, const void *key) {
+    int64_t e = wh_map_find(m, kind, ks, key);
+    if (e < 0) wh_panic("key not found in map");
+    return (char *)m.vals + (size_t)e * vs;
+}
+
+static bool wh_map_remove(wh_map *m, int kind, size_t ks, size_t vs, const void *key) {
+    int64_t e = wh_map_find(*m, kind, ks, key);
+    if (e < 0) return false;
+    int64_t after = m->len - e - 1;
+    if (after) {
+        memmove((char *)m->keys + (size_t)e * ks, (char *)m->keys + (size_t)(e + 1) * ks, (size_t)after * ks);
+        if (vs) memmove((char *)m->vals + (size_t)e * vs, (char *)m->vals + (size_t)(e + 1) * vs, (size_t)after * vs);
+    }
+    m->len--;
+    wh_map_reindex(m, kind, ks, m->len);
+    return true;
+}
+
+static wh_map wh_map_copy(wh_map m, int kind, size_t ks, size_t vs) {
+    wh_map r = {m.len, m.len, wh_alloc((size_t)m.len * ks), NULL, NULL, 0};
+    if (m.len) memcpy(r.keys, m.keys, (size_t)m.len * ks);
+    if (vs) {
+        r.vals = wh_alloc((size_t)m.len * vs);
+        if (m.len) memcpy(r.vals, m.vals, (size_t)m.len * vs);
+    }
+    if (m.len) wh_map_reindex(&r, kind, ks, m.len);
+    return r;
+}
+
 static wh_str wh_copy(const char *text, size_t len) {
     char *ptr = wh_alloc(len);
     memcpy(ptr, text, len);

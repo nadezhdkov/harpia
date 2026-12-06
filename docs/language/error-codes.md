@@ -65,4 +65,6 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0241 | `[]` without a type to go with |
 | E0242 | Compound assignment whose index is computed (`xs[f()] += 1`) |
 | E0243 | Index with more or fewer than one value |
+| E0244 | Type that cannot be the key of a `map` or the element of a `set` |
+| E0245 | `{}` without a type to go with |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it) |

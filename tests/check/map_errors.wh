@@ -1,0 +1,44 @@
+struct Point {
+    x: int
+}
+
+fn main() {
+    let a = {}
+    let b = {1: "a", "b": 2}
+    let c: map[float, int] = {}
+    let d: map[Point, int] = {}
+    let e: set[float] = {}
+    let f: map[string] = {}
+    let g: map = {}
+    let h: map[string, void] = {}
+    let i: set[int] = {1: 2}
+    let m = {"a": 1}
+    m["b"] = 2
+    m.remove("a")
+    var n = {"a": 1}
+    n[1] = 2
+    n.add("x")
+    n.get()
+    n.get(1)
+    n.frobnicate("a")
+    n.len = 4
+    print(n.size)
+    var s: set[int] = {}
+    s.add("x")
+    s[0] = 1
+    s.get(1)
+    for k, v in s {
+        print(k)
+    }
+    for a, b, c in n {
+        print(a)
+    }
+    print(n == {"a": 1.5})
+    print(n["a", "b"])
+    let t = set[int, int]()
+    let u = map[string, int](1)
+    n["a"] += 1
+    n[make()] += 1
+}
+
+fn make() -> string = "a"
