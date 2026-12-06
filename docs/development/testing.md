@@ -1,0 +1,20 @@
+# Testing
+
+```sh
+cargo test
+```
+
+The golden tests compare `whope inspect` output with the `.tokens`, `.ast` and `.hir` files,
+and compile and run each program in `tests/run`, comparing what it prints (and, when it fails,
+its error output and exit code) with the `.out` file. Another test cuts every test program at
+every character and checks the parser and checker never crash or hang.
+After an intended change, regenerate them and review the diff:
+
+```sh
+WHOPE_BLESS=1 cargo test --test golden
+git diff tests/
+```
+
+Before opening a pull request, `cargo test`, `cargo clippy --all-targets` and `cargo fmt --check` must pass.
+Every new feature comes with a golden check (`tests/check/`), an error check for its mistakes and a run test
+(`tests/run/`).

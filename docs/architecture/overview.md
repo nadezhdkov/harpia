@@ -1,0 +1,56 @@
+# Architecture overview
+
+whope is a compiler written in Rust. It turns `.wh` source into C, then asks the system C compiler
+(`$WHOPE_CC`, `$CC`, `cc`, `clang` or `gcc`) to build a native executable.
+
+```text
+source ──lexer──▶ tokens ──parser──▶ AST ──sema──▶ HIR ──cgen──▶ C ──cc──▶ executable
+```
+
+| Stage | File | What it does |
+| ----- | ---- | ------------ |
+| Lexer | `src/lexer.rs`, `src/token.rs` | Text to tokens; string interpolation is lexed into parts. |
+| Parser | `src/parser.rs`, `src/ast.rs` | Tokens to a syntax tree. It reads the **whole** language, even what the compiler cannot build yet. |
+| Checker | `src/sema.rs` | Resolves names, checks types, folds `const`, checks `match` is exhaustive. Builds the HIR. |
+| HIR | `src/hir.rs` | The checked program: every name resolved, every expression typed, sugar removed. |
+| C emitter | `src/cgen.rs`, `src/runtime/` | HIR to one C11 file, with the runtime pasted at the top. |
+| Driver | `src/driver.rs`, `src/main.rs` | The pipeline, the C compiler call and the `whope` command. |
+
+Support: `diagnostic.rs` (error codes and rendering), `span.rs` (byte spans, lines and columns),
+`ast_print.rs`, `hir_print.rs`, `tree.rs` and `inspect.rs` (the output of `whope inspect`).
+
+## Invariants
+
+- **The parser is ahead of the compiler.** A feature the parser reads but the checker does not support
+  is reported once as `E0299`, with the roadmap phase that adds it. It must never crash or generate wrong C.
+- **The HIR of a program with errors is never emitted.** The checker returns no program when it reported
+  anything, so `cgen.rs` can assume the HIR is valid.
+- **One mistake, one error.** An expression that already failed has the type `{error}`, which matches
+  anything, so it is not reported again.
+- **Order of evaluation is left to right.** C leaves it open, so `cgen.rs` stores anything with an effect in a
+  temporary, in source order.
+- **Values, not references.** Structs and enums are C values, copied on assignment. References arrive with
+  classes in phase 5.
+- **Integer overflow and division by zero stop the program** (`panic:`, exit code 101).
+
+## How to add a language feature
+
+1. Check what the parser already produces (`whope inspect --ast`). Change `parser.rs` only if it cannot
+   read the syntax or reads it wrongly.
+2. Give it a place in the HIR (`hir.rs`) and in `hir_print.rs`.
+3. Teach `sema.rs` to check it. Report every mistake with its own error code, a precise span and a `help`.
+4. Emit it in `cgen.rs`.
+5. Add tests (see [testing](../development/testing.md)), update the
+   [language reference](../language/reference.md), the [error codes](../language/error-codes.md) and
+   the changelog.
+
+## Source layout
+
+```text
+src/            the compiler (see the table above)
+src/runtime/    the C runtime pasted into every program
+tests/          golden tests: lexer/, parser/, check/, run/
+examples/       small whope programs
+docs/           documentation (English), docs/pt-BR/ (Portuguese)
+changelog/      one file per version
+```

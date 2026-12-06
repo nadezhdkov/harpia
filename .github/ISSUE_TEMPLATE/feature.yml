@@ -1,0 +1,24 @@
+name: Language feature
+description: Propose syntax, a type, a checker rule or a tool
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should be possible?
+      description: Show how the code would look.
+      render: whope
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The problem it solves, and which roadmap phase it belongs to.
+    validations:
+      required: true
+  - type: textarea
+    id: errors
+    attributes:
+      label: Mistakes it should catch
+      description: What a wrong use looks like, and the message you would want.
