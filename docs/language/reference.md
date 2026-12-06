@@ -202,6 +202,59 @@ fn main() -> !void {
 - Not yet: an `if` or `match` whose branches are `T` and `none` is not unified (`return` them or give the
   variable a type), and generic `Result[T, E]` with your own error enum comes with generics.
 
+### Generics and interfaces
+
+```whope
+interface Shape {
+    fn area() -> float
+}
+
+struct Circle implements Shape {
+    r: float
+    fn area() -> float = 3.0 * self.r * self.r
+}
+
+struct Pair[A, B] {
+    first: A
+    second: B
+    fn swap() -> Pair[B, A] = Pair(first: self.second, second: self.first)
+}
+
+enum Maybe[T] {
+    Just(value: T)
+    Nothing
+}
+
+fn max[T: Comparable](a: T, b: T) -> T {
+    if a > b { return a }
+    return b
+}
+
+fn total[S: Shape](a: S, b: S) -> float = a.area() + b.area()
+
+fn main() {
+    print(max(3, 9), max[float](1.0, 2.0))
+    let p = Pair(first: "Hope", second: 22)      // Pair[string, int]
+    let m = Maybe.Just(5)                        // Maybe[int]
+    let n = Maybe[int].Nothing
+    print(total(Circle(r: 1.0), Circle(r: 2.0)))
+}
+```
+
+- Generic functions, structs and enums take type parameters in `[...]`. They are compiled once per set of types
+  they are used with (monomorphization), so there is no runtime cost.
+- Type arguments are inferred from the arguments of a call (`max(3, 9)`, `Pair(first: 1, second: 2)`,
+  `Maybe.Just(5)`); write them (`max[float](...)`, `Maybe[int].Nothing`) when nothing to infer from.
+  A generic type used as a type always names its arguments: `Pair[int, string]`.
+- A constraint `T: X` limits the types: `Comparable` (`int`, `float`, `string`), `Numeric` (`int`, `float`),
+  `Equatable`, or any interface.
+- An interface lists methods. A type satisfies it when it has all of them, with the same parameters, return type
+  and `mut`. `implements` is optional and, when written, is checked.
+- The body of a generic is checked for each set of types it is used with, so an error inside it names the instance
+  (`while checking max[Plain]`). A generic that is never used is not checked.
+- Not yet: an interface as the type of a value (`let s: Shape`) needs references and comes with classes (phase 5);
+  generic methods, generic interfaces and default methods in interfaces.
+
 ## Statements and line breaks
 
 A line break ends a statement, except when:

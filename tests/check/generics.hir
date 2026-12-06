@@ -1,0 +1,140 @@
+Struct Circle
+  r: float
+
+Struct Square
+  side: float
+
+Struct Pair[string, int]
+  first: string
+  second: int
+
+Struct Pair[int, string]
+  first: int
+  second: string
+
+Struct Pair[int, int]
+  first: int
+  second: int
+
+Enum Maybe[int]
+  Just(value: int)
+  Nothing
+
+Fn Circle.area(self) -> float
+  Return(*:float(*:float(3.0, .r:float(self)), .r:float(self)))
+
+Fn Circle.name(self) -> string
+  Return("circle")
+
+Fn Square.area(self) -> float
+  Return(*:float(.side:float(self), .side:float(self)))
+
+Fn Square.name(self) -> string
+  Return("square")
+
+Fn main()
+  print
+    call max[int]:int(3, 9)
+    call max[float]:float(2.5, 1.5)
+    call max[string]:string("apple", "pear")
+    sep(" ")
+    end("\n")
+  print
+    call identity[int]:int(5)
+    call identity[string]:string("hi")
+    call identity[bool]:bool(true)
+    sep(" ")
+    end("\n")
+  Let p: Pair[string, int](Pair[string, int](first: "Hope", second: 22))
+  print
+    p
+    method Pair[string, int].swap:Pair[int, string](p)
+    method Pair[string, int].describe:string(p)
+    sep(" ")
+    end("\n")
+  Let q: Pair[int, int](Pair[int, int](first: 1, second: 2))
+  print
+    call first_of[int]:int(q)
+    .first:int(method Pair[int, int].swap:Pair[int, int](q))
+    sep(" ")
+    end("\n")
+  Let m: Maybe[int](Maybe[int].Just(value: 5))
+  Let n: Maybe[int](Maybe[int].Nothing)
+  print
+    m
+    n
+    method Maybe[int].or_else:int(m, 0)
+    method Maybe[int].or_else:int(n, 7)
+    sep(" ")
+    end("\n")
+  print(call total_area[Circle]:float(Circle(r: 1.0), Circle(r: 2.0)), sep(" "), end("\n"))
+  call show[Circle]:void(Circle(r: 2.0))
+  call show[Square]:void(Square(side: 3.0))
+  print(call max[float]:float(1.0, 2.0), sep(" "), end("\n"))
+
+Fn max[int](a: int, b: int) -> int
+  If:void
+    Cond(>:bool(a, b))
+    Then
+      Return(a)
+  Return(b)
+
+Fn max[float](a: float, b: float) -> float
+  If:void
+    Cond(>:bool(a, b))
+    Then
+      Return(a)
+  Return(b)
+
+Fn max[string](a: string, b: string) -> string
+  If:void
+    Cond(>:bool(a, b))
+    Then
+      Return(a)
+  Return(b)
+
+Fn identity[int](x: int) -> int
+  Return(x)
+
+Fn identity[string](x: string) -> string
+  Return(x)
+
+Fn identity[bool](x: bool) -> bool
+  Return(x)
+
+Fn Pair[int, string].swap(self) -> Pair[string, int]
+  Return(Pair[string, int](first: .second:string(self), second: .first:int(self)))
+
+Fn Pair[int, string].describe(self) -> string
+  Return(interpolate("(", .first:int(self), ", ", .second:string(self), ")"))
+
+Fn Pair[string, int].swap(self) -> Pair[int, string]
+  Return(Pair[int, string](first: .second:int(self), second: .first:string(self)))
+
+Fn Pair[string, int].describe(self) -> string
+  Return(interpolate("(", .first:string(self), ", ", .second:int(self), ")"))
+
+Fn Pair[int, int].swap(self) -> Pair[int, int]
+  Return(Pair[int, int](first: .second:int(self), second: .first:int(self)))
+
+Fn Pair[int, int].describe(self) -> string
+  Return(interpolate("(", .first:int(self), ", ", .second:int(self), ")"))
+
+Fn first_of[int](pair: Pair[int, int]) -> int
+  Return(.first:int(pair))
+
+Fn Maybe[int].or_else(self, fallback: int) -> int
+  Return
+    Match:int
+      On(self)
+      Arm Maybe[int].Just(v) => v
+      Arm Maybe[int].Nothing => fallback
+
+Fn total_area[Circle](a: Circle, b: Circle) -> float
+  Return(+:float(method Circle.area:float(a), method Circle.area:float(b)))
+
+Fn show[Circle](item: Circle)
+  print(method Circle.name:string(item), method Circle.area:float(item), sep(" "), end("\n"))
+
+Fn show[Square](item: Square)
+  print(method Square.name:string(item), method Square.area:float(item), sep(" "), end("\n"))

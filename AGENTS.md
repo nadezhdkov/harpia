@@ -27,6 +27,6 @@ Rules are in `.claude/rules/` (read them whatever agent you are): `git.md` (bran
 - `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass before a pull request is opened.
 - A feature the compiler does not support yet is reported as `E0299` naming its phase; it never crashes.
 - A language change updates `docs/language/`, the changelog and the tests together.
-- Language: documentation is in English (`docs/`), with a Portuguese mirror in `docs/pt-BR/` that is updated in the
-  same pull request. Code, comments, commits and pull requests are in English. Talk to the user in the language
+- Language: documentation is in English (`docs/`). The Portuguese mirror in `docs/pt-BR/` is maintained by the owner;
+  do not update it in a pull request. Code, comments, commits and pull requests are in English. Talk to the user in the language
   they write in.

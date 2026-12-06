@@ -56,4 +56,10 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0232 | `?` in a function that does not return the same kind (`?T` or `!T`) |
 | E0233 | `?` on a value that is neither `?T` nor `!T` |
 | E0234 | `?.` on a value that is not an optional |
+| E0235 | Wrong number of type arguments, or type arguments on something that is not generic |
+| E0236 | Type parameter that cannot be inferred from the arguments |
+| E0237 | Unknown or malformed constraint (`T: Missing`) |
+| E0238 | Type argument that does not satisfy its constraint |
+| E0239 | `implements` without all the methods of the interface |
+| E0240 | Interface used as the type of a value, or `implements` of something that is not an interface |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it) |

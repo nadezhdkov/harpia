@@ -4,9 +4,8 @@ class Point {
     x: int
 }
 
-struct Pair[A, B] {
-    first: A
-    second: B
+interface Container[T] {
+    fn get() -> T
 }
 
 @inline

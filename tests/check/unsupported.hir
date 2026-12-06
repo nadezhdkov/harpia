@@ -12,44 +12,44 @@ error[E0299]: classes are not supported yet
   |       ^^^^^
   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
-error[E0299]: generic structs are not supported yet
- --> tests/check/unsupported.wh:7:13
+error[E0299]: generic interfaces are not supported yet
+ --> tests/check/unsupported.wh:7:21
   |
-7 | struct Pair[A, B] {
-  |             ^
+7 | interface Container[T] {
+  |                     ^
   = help: this arrives in roadmap phase 4 (interfaces, generics and the rest of the type system)
 
 error[E0299]: attributes are not supported yet
-  --> tests/check/unsupported.wh:12:1
+  --> tests/check/unsupported.wh:11:1
    |
-12 | @inline
+11 | @inline
    | ^^^^^^^
    = help: this arrives in roadmap phase 10 (attributes)
 
 error[E0299]: lists are not supported yet
-  --> tests/check/unsupported.wh:16:17
+  --> tests/check/unsupported.wh:15:17
    |
-16 |     let items = [1, 2, 3]
+15 |     let items = [1, 2, 3]
    |                 ^^^^^^^^^
    = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
 error[E0299]: ranges outside a `for` loop are not supported yet
-  --> tests/check/unsupported.wh:17:13
+  --> tests/check/unsupported.wh:16:13
    |
-17 |     let r = 0..3
+16 |     let r = 0..3
    |             ^^^^
    = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
 error[E0299]: looping over the characters of a string is not supported yet
-  --> tests/check/unsupported.wh:18:14
+  --> tests/check/unsupported.wh:17:14
    |
-18 |     for c in "abc" {
+17 |     for c in "abc" {
    |              ^^^^^
    = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
 error[E0299]: `for` with several variables is not supported yet
-  --> tests/check/unsupported.wh:21:9
+  --> tests/check/unsupported.wh:20:9
    |
-21 |     for i, n in items {
+20 |     for i, n in items {
    |         ^^^^
    = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
