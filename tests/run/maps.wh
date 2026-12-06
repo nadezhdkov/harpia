@@ -1,0 +1,68 @@
+struct Registry {
+    ages: map[string, int] = {}
+    tags: set[string] = {}
+
+    mut fn add(name: string, age: int) {
+        self.ages[name] = age
+        self.tags.add(name)
+    }
+}
+
+fn count(words: []string) -> map[string, int] {
+    var counts: map[string, int] = {}
+    for w in words {
+        if let n = counts.get(w) {
+            counts[w] = n + 1
+        } else {
+            counts[w] = 1
+        }
+    }
+    return counts
+}
+
+fn two_sum(nums: []int, target: int) -> ?[]int {
+    var seen: map[int, int] = {}
+    for i, n in nums {
+        if let prev = seen.get(target - n) {
+            return [prev, i]
+        }
+        seen[n] = i
+    }
+    return none
+}
+
+fn main() {
+    var users = {"Ana": 20, "John": 25}
+    print(users, users.len, users["Ana"], users.get("Zed"), users.has("John"))
+    let copy = users
+    users["Ana"] += 1
+    users["Bia"] = 30
+    print(users, copy)
+    print(users.remove("John"), users.remove("none"), users)
+    for name, age in users { print(name, age) }
+    for name in users { print(name) }
+    print(count(["a", "b", "a", "c", "a"]))
+    print(two_sum([2, 7, 11, 15], 18))
+    var s: set[int] = {}
+    s.add(3)
+    s.add(1)
+    s.add(3)
+    print(s, s.len, s.has(1), s.has(9), s == set[int]())
+    s.remove(3)
+    for x in s { print(x) }
+    var r = Registry()
+    r.add("x", 1)
+    let r2 = r
+    r.add("y", 2)
+    print(r.ages, r2.ages, r.tags, r2.tags)
+    var big: map[int, int] = {}
+    for i in 0..1000 { big[i] = i * i }
+    print(big.len, big[999], big.get(1000))
+    var empty: map[string, []int] = {}
+    empty["k"] = [1]
+    empty["k"].push(2)
+    print(empty, empty == {"k": [1, 2]})
+    s.clear()
+    users.clear()
+    print(s, users)
+}

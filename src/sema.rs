@@ -44,7 +44,7 @@ const BUILTINS: &[&str] = &["print", "input", "string", "int", "float", "error"]
 /// Type names the language defines, which a struct cannot take.
 const BUILTIN_TYPES: &[&str] = &[
     "int", "i64", "float", "f64", "bool", "string", "void", "Error", "i8", "i16", "i32", "u8",
-    "u16", "u32", "u64", "usize", "uint", "byte", "f32", "char",
+    "u16", "u32", "u64", "usize", "uint", "byte", "f32", "char", "map", "set",
 ];
 
 fn phase_name(phase: u8) -> &'static str {
@@ -195,6 +195,8 @@ struct Checker {
     optionals: Vec<Type>,
     results: Vec<Type>,
     lists: Vec<Type>,
+    maps: Vec<(Type, Type)>,
+    sets: Vec<Type>,
     /// Generic functions, structs and enums by name, as written.
     generic_fns: HashMap<String, ast::FnDecl>,
     generic_types: HashMap<String, GenericType>,
@@ -321,7 +323,48 @@ impl Checker {
             optionals: &self.optionals,
             results: &self.results,
             lists: &self.lists,
+            maps: &self.maps,
+            sets: &self.sets,
         })
+    }
+
+    fn map_of(&mut self, key: Type, value: Type) -> Type {
+        let id = self.maps.iter().position(|&t| t == (key, value));
+        Type::Map(id.unwrap_or_else(|| {
+            self.maps.push((key, value));
+            self.maps.len() - 1
+        }))
+    }
+
+    fn set_of(&mut self, elem: Type) -> Type {
+        let id = self.sets.iter().position(|&t| t == elem);
+        Type::Set(id.unwrap_or_else(|| {
+            self.sets.push(elem);
+            self.sets.len() - 1
+        }))
+    }
+
+    /// Keys of a `map` and values of a `set` are `int`, `string` or `bool`.
+    fn check_key(&mut self, ty: Type, span: Span) -> bool {
+        match ty {
+            Type::Int | Type::Str | Type::Bool | Type::Error => ty != Type::Error,
+            other => {
+                let help = if other == Type::Float {
+                    "a `float` cannot be a key because `NaN` is not equal to itself; use an `int`"
+                } else {
+                    "keys can be `int`, `string` or `bool` for now"
+                };
+                self.report(
+                    Diagnostic::error(
+                        "E0244",
+                        format!("`{}` cannot be a key", self.tn(other)),
+                        span,
+                    )
+                    .with_help(help),
+                );
+                false
+            }
+        }
     }
 
     fn list_of(&mut self, elem: Type) -> Type {
@@ -373,7 +416,8 @@ impl Checker {
         match (from, to) {
             (Type::NoneLit, Type::Optional(_))
             | (Type::Failure, Type::Result(_))
-            | (Type::EmptyList, Type::List(_)) => true,
+            | (Type::EmptyList, Type::List(_))
+            | (Type::EmptyMap, Type::Map(_) | Type::Set(_)) => true,
             (_, Type::Optional(id)) => {
                 !matches!(from, Type::Void | Type::Never | Type::NoneLit)
                     && self.convertible(from, self.optionals[id])
@@ -394,6 +438,36 @@ impl Checker {
     /// Like `expect_type`, but also makes the conversions `convertible` allows.
     fn coerce(&mut self, expr: Expr, expected: Type, what: &str) -> Expr {
         let span = expr.span;
+        // `{}` and `{k: v}` take their type the same way.
+        if let ExprKind::Map(entries) = &expr.kind
+            && expr.ty != expected
+            && (matches!(expected, Type::Map(_))
+                || (matches!(expected, Type::Set(_)) && entries.is_empty()))
+        {
+            let ExprKind::Map(entries) = expr.kind else {
+                unreachable!()
+            };
+            let entries = match expected {
+                Type::Map(id) => {
+                    let (key, value) = self.maps[id];
+                    entries
+                        .into_iter()
+                        .map(|(k, v)| {
+                            (
+                                self.coerce(k, key, "the key"),
+                                self.coerce(v, value, "the value"),
+                            )
+                        })
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
+            return Expr {
+                kind: ExprKind::Map(entries),
+                ty: expected,
+                span,
+            };
+        }
         // A list written out takes its type from what it is used for: each
         // element is converted, so `[1, 2]` can be a `[]?int` and `[]` any list.
         if let Type::List(id) = expected
@@ -509,6 +583,17 @@ impl Checker {
     /// Reports a `void` or `never` value used where a value is needed.
     fn expect_value(&mut self, expr: &Expr) -> bool {
         let help = match (expr.ty, &expr.kind) {
+            (Type::EmptyMap, _) => {
+                self.report(
+                    Diagnostic::error(
+                        "E0245",
+                        "cannot tell what this `{}` is",
+                        expr.span,
+                    )
+                    .with_help("give it a type: `let m: map[string, int] = {}` or `let s: set[int] = {}`"),
+                );
+                return false;
+            }
             (Type::EmptyList, _) => {
                 self.report(
                     Diagnostic::error(
@@ -758,6 +843,8 @@ impl Checker {
             optionals: self.optionals.clone(),
             results: self.results.clone(),
             lists: self.lists.clone(),
+            maps: self.maps.clone(),
+            sets: self.sets.clone(),
             functions,
             main: main?,
         })
@@ -1100,6 +1187,22 @@ impl Checker {
                     "string" => Type::Str,
                     "void" => Type::Void,
                     "Error" => Type::Failure,
+                    name @ ("map" | "set") => {
+                        let help = if name == "map" {
+                            "map[string, int]"
+                        } else {
+                            "set[int]"
+                        };
+                        self.report(
+                            Diagnostic::error(
+                                "E0235",
+                                format!("`{name}` needs type arguments"),
+                                ty.span,
+                            )
+                            .with_help(format!("write `{help}`")),
+                        );
+                        Type::Error
+                    }
                     name @ ("i8" | "i16" | "i32" | "u8" | "u16" | "u32" | "u64" | "usize"
                     | "uint" | "byte" | "f32" | "char") => {
                         self.unsupported(&format!("the type `{name}` is"), 4, ty.span);
@@ -1157,6 +1260,38 @@ impl Checker {
                 let types: Vec<Type> = args.iter().map(|a| self.resolve_type(a)).collect();
                 if types.contains(&Type::Error) {
                     return Type::Error;
+                }
+                if matches!(name.as_str(), "map" | "set")
+                    && self.lookup_type_shadow(&name).is_none()
+                {
+                    let wanted = if name == "map" { 2 } else { 1 };
+                    if types.len() != wanted {
+                        let plural = if wanted == 1 { "" } else { "s" };
+                        self.report(Diagnostic::error(
+                            "E0235",
+                            format!(
+                                "`{name}` takes {wanted} type argument{plural}, but {} were given",
+                                types.len()
+                            ),
+                            ty.span,
+                        ));
+                        return Type::Error;
+                    }
+                    if !self.check_key(types[0], args[0].span) {
+                        return Type::Error;
+                    }
+                    if name == "set" {
+                        return self.set_of(types[0]);
+                    }
+                    if types[1] == Type::Void {
+                        self.report(Diagnostic::error(
+                            "E0202",
+                            "a map cannot hold `void`",
+                            args[1].span,
+                        ));
+                        return Type::Error;
+                    }
+                    return self.map_of(types[0], types[1]);
                 }
                 if self.generic_types.contains_key(&name) {
                     return self.instantiate_type(&name, types, ty.span);
@@ -1770,7 +1905,41 @@ impl Checker {
                 if let Type::List(id) = value.ty {
                     let elem = self.lists[id];
                     self.scopes.push(HashMap::new());
-                    let (index, var) = self.for_each_vars(pattern, elem);
+                    let (index, var) = self.for_each_vars(pattern, Type::Int, elem, false);
+                    let body = self
+                        .loop_body(LoopKind::For, false, |c| c.block(body, false))
+                        .0;
+                    self.scopes.pop();
+                    return Some(Stmt::ForEach {
+                        index,
+                        var,
+                        list: value,
+                        body,
+                    });
+                }
+                if matches!(value.ty, Type::Map(_) | Type::Set(_)) {
+                    let (first, second, single_first) = match value.ty {
+                        Type::Map(id) => (self.maps[id].0, self.maps[id].1, true),
+                        Type::Set(id) => (Type::Int, self.sets[id], false),
+                        _ => unreachable!(),
+                    };
+                    self.scopes.push(HashMap::new());
+                    let is_set = matches!(value.ty, Type::Set(_));
+                    let (index, var) =
+                        if is_set && matches!(pattern.kind, ast::PatternKind::Tuple(_)) {
+                            self.report(
+                                Diagnostic::error(
+                                    "E0221",
+                                    "a set has no index: `for` takes one variable",
+                                    pattern.span,
+                                )
+                                .with_help("write `for x in set`"),
+                            );
+                            self.bind_unsupported(pattern);
+                            (None, None)
+                        } else {
+                            self.for_each_vars(pattern, first, second, single_first)
+                        };
                     let body = self
                         .loop_body(LoopKind::For, false, |c| c.block(body, false))
                         .0;
@@ -1863,7 +2032,9 @@ impl Checker {
     fn for_each_vars(
         &mut self,
         pattern: &ast::Pattern,
-        elem: Type,
+        first: Type,
+        second: Type,
+        single_first: bool,
     ) -> (Option<LocalId>, Option<LocalId>) {
         let declare = |c: &mut Self, p: &ast::Pattern, ty: Type| match &p.kind {
             ast::PatternKind::Name(name) => {
@@ -1880,23 +2051,24 @@ impl Checker {
         };
         match &pattern.kind {
             ast::PatternKind::Tuple(items) if items.len() == 2 => {
-                let index = declare(self, &items[0], Type::Int);
-                let var = declare(self, &items[1], elem);
+                let index = declare(self, &items[0], first);
+                let var = declare(self, &items[1], second);
                 (index, var)
             }
             ast::PatternKind::Tuple(_) => {
                 self.report(
                     Diagnostic::error(
                         "E0221",
-                        "`for` over a list takes a variable, or an index and a variable",
+                        "`for` over a collection takes one variable, or two",
                         pattern.span,
                     )
-                    .with_help("write `for x in list` or `for i, x in list`"),
+                    .with_help("write `for x in xs`, `for i, x in xs` or `for key, value in map`"),
                 );
                 self.bind_unsupported(pattern);
                 (None, None)
             }
-            _ => (None, declare(self, pattern, elem)),
+            _ if single_first => (declare(self, pattern, first), None),
+            _ => (None, declare(self, pattern, second)),
         }
     }
 
@@ -1914,7 +2086,8 @@ impl Checker {
         let mut value = self.expr(&decl.value);
         let declared = decl.ty.as_ref().map(|ty| self.resolve_type(ty));
         // `let x: ?int = none` gives `none` its type; without one it has none.
-        let has_value = (declared.is_some() && matches!(value.ty, Type::NoneLit | Type::EmptyList))
+        let has_value = (declared.is_some()
+            && matches!(value.ty, Type::NoneLit | Type::EmptyList | Type::EmptyMap))
             || self.expect_value(&value);
         if let Some(declared) = declared {
             value = self.coerce(value, declared, "the value");
@@ -2077,9 +2250,12 @@ impl Checker {
                     ty = def.ty;
                 }
                 Step::Index(_) => {
-                    let Type::List(id) = ty else { break };
                     text.push_str("[..]");
-                    ty = self.lists[id];
+                    ty = match ty {
+                        Type::List(id) => self.lists[id],
+                        Type::Map(id) => self.maps[id].1,
+                        _ => break,
+                    };
                 }
             }
         }
@@ -2108,13 +2284,17 @@ impl Checker {
                     }
                 }
                 Step::Index(index) => {
-                    let Type::List(id) = expr.ty else { break };
+                    let ty = match expr.ty {
+                        Type::List(id) => self.lists[id],
+                        Type::Map(id) => self.maps[id].1,
+                        _ => break,
+                    };
                     Expr {
                         kind: ExprKind::Index {
                             list: Box::new(expr),
                             index: Box::new(index.clone()),
                         },
-                        ty: self.lists[id],
+                        ty,
                         span,
                     }
                 }
@@ -2260,7 +2440,7 @@ impl Checker {
                 }
             },
             ast::ExprKind::List(items) => self.list_literal(items, span),
-            ast::ExprKind::Map(_) => self.unsupported_expr("maps are", 5, span),
+            ast::ExprKind::Map(entries) => self.map_literal(entries, span),
             ast::ExprKind::Tuple(_) => self.unsupported_expr("tuples are", 4, span),
             ast::ExprKind::Field {
                 expr: base,
@@ -2455,14 +2635,14 @@ impl Checker {
                 return error_expr(span);
             }
             Type::Error => return error_expr(span),
-            Type::Str | Type::List(_) if name.name == "len" => {
+            Type::Str | Type::List(_) | Type::Map(_) | Type::Set(_) if name.name == "len" => {
                 return Expr {
                     kind: ExprKind::Builtin(Builtin::Len(Box::new(value))),
                     ty: Type::Int,
                     span,
                 };
             }
-            Type::Str | Type::List(_) => {
+            Type::Str | Type::List(_) | Type::Map(_) | Type::Set(_) => {
                 self.report(
                     Diagnostic::error(
                         "E0222",
@@ -2600,6 +2780,9 @@ impl Checker {
                 return self.unsupported_expr("methods of strings are", 6, span);
             }
             Type::List(id) => return self.list_method(receiver, id, base, name, args, span),
+            Type::Map(_) | Type::Set(_) => {
+                return self.map_method(receiver, base, name, args, span);
+            }
             Type::Void | Type::Never => {
                 self.expect_value(&receiver);
                 check_args(self);
@@ -3450,8 +3633,8 @@ impl Checker {
         let [index] = <[Expr; 1]>::try_from(indexes).unwrap_or_else(|v| {
             let first = v.first().map_or(span, |e| e.span);
             self.report(
-                Diagnostic::error("E0243", "an index is a single `int`", first)
-                    .with_help("`list[i]` takes one index"),
+                Diagnostic::error("E0243", "an index is a single value", first)
+                    .with_help("`xs[i]` takes one index"),
             );
             [error_expr(span)]
         });
@@ -3464,6 +3647,18 @@ impl Checker {
                         index: Box::new(index),
                     },
                     ty: self.lists[id],
+                    span,
+                }
+            }
+            Type::Map(id) => {
+                let key = self.maps[id].0;
+                let index = self.coerce(index, key, "the key");
+                Expr {
+                    kind: ExprKind::Index {
+                        list: Box::new(list),
+                        index: Box::new(index),
+                    },
+                    ty: self.maps[id].1,
                     span,
                 }
             }
@@ -3619,6 +3814,206 @@ impl Checker {
     }
 
     // -----------------------------------------------------------------------
+    // Maps and sets
+    // -----------------------------------------------------------------------
+
+    /// Whether `name` stands for the built-in `map` / `set` and not a type of the program.
+    fn lookup_type_shadow(&self, name: &str) -> Option<()> {
+        (self.struct_ids.contains_key(name) || self.enum_ids.contains_key(name)).then_some(())
+    }
+
+    /// `{"a": 1, "b": 2}`. `{}` has no type until it is used where one is known.
+    fn map_literal(&mut self, entries: &[(ast::Expr, ast::Expr)], span: Span) -> Expr {
+        let pairs: Vec<(Expr, Expr)> = entries
+            .iter()
+            .map(|(k, v)| (self.expr(k), self.expr(v)))
+            .collect();
+        let unknown = |t: Type| {
+            matches!(
+                t,
+                Type::EmptyList | Type::EmptyMap | Type::NoneLit | Type::Error
+            )
+        };
+        let key = pairs.iter().map(|p| p.0.ty).find(|&t| !unknown(t));
+        let value = pairs.iter().map(|p| p.1.ty).find(|&t| !unknown(t));
+        if pairs.is_empty() {
+            return Expr {
+                kind: ExprKind::Map(pairs),
+                ty: Type::EmptyMap,
+                span,
+            };
+        }
+        let Some(key) = key else {
+            for (k, _) in &pairs {
+                self.expect_value(k);
+            }
+            return error_expr(span);
+        };
+        if !self.check_key(key, pairs[0].0.span) {
+            return error_expr(span);
+        }
+        let Some(value) = value else {
+            // Only `[]`, `{}` or `none` as values: the context decides.
+            return Expr {
+                kind: ExprKind::Map(pairs),
+                ty: Type::EmptyMap,
+                span,
+            };
+        };
+        if !value.has_value() {
+            for (_, v) in &pairs {
+                self.expect_value(v);
+            }
+            return error_expr(span);
+        }
+        let value = if pairs.iter().any(|p| p.1.ty == Type::NoneLit)
+            && !matches!(value, Type::Optional(_))
+        {
+            self.optional_of(value)
+        } else {
+            value
+        };
+        let pairs: Vec<(Expr, Expr)> = pairs
+            .into_iter()
+            .map(|(k, v)| {
+                (
+                    self.coerce(k, key, "the key"),
+                    self.coerce(v, value, "the value"),
+                )
+            })
+            .collect();
+        let ty = self.map_of(key, value);
+        Expr {
+            kind: ExprKind::Map(pairs),
+            ty,
+            span,
+        }
+    }
+
+    /// `get`, `has`, `remove`, `clear` on a map; `add`, `has`, `remove`, `clear` on a set.
+    fn map_method(
+        &mut self,
+        coll: Expr,
+        base: &ast::Expr,
+        name: &ast::Ident,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        let (key, is_set) = match coll.ty {
+            Type::Map(id) => (self.maps[id].0, false),
+            Type::Set(id) => (self.sets[id], true),
+            _ => unreachable!(),
+        };
+        let methods: &[&str] = if is_set {
+            &["add", "has", "remove", "clear"]
+        } else {
+            &["get", "has", "remove", "clear"]
+        };
+        let wanted = match name.name.as_str() {
+            "clear" => 0,
+            m if methods.contains(&m) => 1,
+            other => {
+                let mut diagnostic = Diagnostic::error(
+                    "E0222",
+                    format!("`{}` has no method named `{other}`", self.tn(coll.ty)),
+                    name.span,
+                );
+                diagnostic = match closest(other, methods.iter().copied()) {
+                    Some(similar) => diagnostic.with_help(format!("did you mean `{similar}`?")),
+                    None => diagnostic.with_help(format!(
+                        "it has {} and `.len`",
+                        methods
+                            .iter()
+                            .map(|m| format!("`{m}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )),
+                };
+                self.report(diagnostic);
+                for arg in args {
+                    self.expr(&arg.value);
+                }
+                return error_expr(span);
+            }
+        };
+        let values: Vec<Expr> = args.iter().map(|a| self.expr(&a.value)).collect();
+        if values.len() != wanted || args.iter().any(|a| a.name.is_some()) {
+            let plural = if wanted == 1 { "" } else { "s" };
+            self.report(Diagnostic::error(
+                "E0215",
+                format!(
+                    "`{}` takes {wanted} argument{plural}, but {} were given",
+                    name.name,
+                    values.len()
+                ),
+                span,
+            ));
+            return error_expr(span);
+        }
+        let changes = matches!(name.name.as_str(), "add" | "remove" | "clear");
+        if changes {
+            match as_place(&coll) {
+                Some(place) => self.check_mutable(&place, base.span, Some(&name.name)),
+                None => self.report(
+                    Diagnostic::error(
+                        "E0206",
+                        format!(
+                            "cannot call `{}` on a value that is not stored in a variable",
+                            name.name
+                        ),
+                        base.span,
+                    )
+                    .with_help("store it with `var` first"),
+                ),
+            }
+        }
+        let coll_box = Box::new(coll.clone());
+        let key_arg = values
+            .into_iter()
+            .next()
+            .map(|v| Box::new(self.coerce(v, key, if is_set { "the value" } else { "the key" })));
+        let (builtin, ty) = match (name.name.as_str(), key_arg) {
+            ("get", Some(key)) => {
+                let Type::Map(id) = coll.ty else {
+                    unreachable!()
+                };
+                let value = self.maps[id].1;
+                (
+                    Builtin::MapGet { map: coll_box, key },
+                    self.optional_of(value),
+                )
+            }
+            ("has", Some(key)) => (
+                Builtin::Has {
+                    coll: coll_box,
+                    key,
+                },
+                Type::Bool,
+            ),
+            ("remove", Some(key)) => (
+                Builtin::Remove {
+                    coll: coll_box,
+                    key,
+                },
+                Type::Bool,
+            ),
+            ("add", Some(value)) => (
+                Builtin::SetAdd {
+                    set: coll_box,
+                    value,
+                },
+                Type::Void,
+            ),
+            _ => (Builtin::Clear(coll_box), Type::Void),
+        };
+        Expr {
+            kind: ExprKind::Builtin(builtin),
+            ty,
+            span,
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Optionals and errors
     // -----------------------------------------------------------------------
 
@@ -3628,7 +4023,8 @@ impl Checker {
             Type::Void | Type::Never | Type::Failure | Type::Result(_) | Type::NoneLit => false,
             Type::Optional(id) => self.comparable(self.optionals[id]),
             Type::List(id) => self.comparable(self.lists[id]),
-            Type::EmptyList => false,
+            Type::Map(id) => self.comparable(self.maps[id].1),
+            Type::EmptyList | Type::EmptyMap => false,
             Type::Struct(id) => self.structs[id]
                 .fields
                 .iter()
@@ -4489,6 +4885,22 @@ impl Checker {
         bindings: &mut HashMap<String, Type>,
     ) {
         match &pattern.kind {
+            ast::TypeKind::Named { path, args }
+                if path.len() == 1 && matches!(path[0].name.as_str(), "map" | "set") =>
+            {
+                match (arg, args.as_slice()) {
+                    (Type::Map(id), [key, value]) => {
+                        let (k, v) = self.maps[id];
+                        self.unify(key, k, generics, bindings);
+                        self.unify(value, v, generics, bindings);
+                    }
+                    (Type::Set(id), [elem]) => {
+                        let e = self.sets[id];
+                        self.unify(elem, e, generics, bindings);
+                    }
+                    _ => {}
+                }
+            }
             ast::TypeKind::Named { path, args } if path.len() == 1 => {
                 let name = &path[0].name;
                 if args.is_empty() && generics.iter().any(|g| &g.name.name == name) {
@@ -4785,6 +5197,42 @@ impl Checker {
             ));
             return error_expr(span);
         };
+        if matches!(name.as_str(), "map" | "set") {
+            // `map[string, int]()` and `set[int]()`: an empty one.
+            for arg in args {
+                self.expr(&arg.value);
+            }
+            let ty = self.resolve_type(&ast::TypeExpr {
+                kind: ast::TypeKind::Named {
+                    path: vec![ast::Ident {
+                        name: name.clone(),
+                        span: base.span,
+                    }],
+                    args: items.iter().filter_map(expr_as_type).collect(),
+                },
+                span,
+            });
+            if items.iter().any(|i| expr_as_type(i).is_none()) {
+                self.report(Diagnostic::error("E0204", "this is not a type", span));
+                return error_expr(span);
+            }
+            if !args.is_empty() {
+                self.report(Diagnostic::error(
+                    "E0215",
+                    format!("`{name}[...]()` takes no arguments"),
+                    span,
+                ));
+            }
+            return if ty == Type::Error {
+                error_expr(span)
+            } else {
+                Expr {
+                    kind: ExprKind::Map(Vec::new()),
+                    ty,
+                    span,
+                }
+            };
+        }
         let is_fn = self.generic_fns.contains_key(name);
         let is_type = self.generic_types.contains_key(name);
         if !is_fn && !is_type {
@@ -5104,7 +5552,8 @@ impl Checker {
             }
             ast::ExprKind::Index { expr: base, items }
                 if matches!(&base.kind, ast::ExprKind::Name(n)
-                    if self.lookup(n).is_none() && self.name_is_generic_or_interface(n)) =>
+                    if self.lookup(n).is_none()
+                        && (self.name_is_generic_or_interface(n) || n == "map" || n == "set")) =>
             {
                 return self.call_with_type_args(base, items, args, span);
             }
@@ -5297,7 +5746,7 @@ impl Checker {
                 },
             };
             let param = &params[index];
-            let value = if matches!(value.ty, Type::NoneLit | Type::EmptyList)
+            let value = if matches!(value.ty, Type::NoneLit | Type::EmptyList | Type::EmptyMap)
                 || self.expect_value(&value)
             {
                 self.coerce(value, param.ty, &format!("the {arg_word} `{}`", param.name))
@@ -5539,6 +5988,16 @@ fn fold(expr: &Expr) -> Result<Expr, Option<Diagnostic>> {
         }),
         ExprKind::List(items) => Ok(Expr {
             kind: ExprKind::List(items.iter().map(fold).collect::<Result<_, _>>()?),
+            ty: expr.ty,
+            span,
+        }),
+        ExprKind::Map(entries) => Ok(Expr {
+            kind: ExprKind::Map(
+                entries
+                    .iter()
+                    .map(|(k, v)| Ok::<_, Option<Diagnostic>>((fold(k)?, fold(v)?)))
+                    .collect::<Result<_, _>>()?,
+            ),
             ty: expr.ty,
             span,
         }),

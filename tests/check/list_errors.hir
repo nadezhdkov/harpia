@@ -77,12 +77,12 @@ error[E0202]: the index should be `int`, but this is `string`
 21 |     print(ys["a"])
    |              ^^^
 
-error[E0243]: an index is a single `int`
+error[E0243]: an index is a single value
   --> tests/check/list_errors.wh:22:14
    |
 22 |     print(ys[1, 2])
    |              ^
-   = help: `list[i]` takes one index
+   = help: `xs[i]` takes one index
 
 error[E0201]: cannot index `int`
   --> tests/check/list_errors.wh:24:11
@@ -119,12 +119,12 @@ error[E0242]: this index is computed twice by a compound assignment
    |     ^^^^^^^^^^^^^
    = help: store the index in a variable first, or write `xs[i] = xs[i] + ...`
 
-error[E0221]: `for` over a list takes a variable, or an index and a variable
+error[E0221]: `for` over a collection takes one variable, or two
   --> tests/check/list_errors.wh:31:9
    |
 31 |     for k, v, w in ys {
    |         ^^^^^^^
-   = help: write `for x in list` or `for i, x in list`
+   = help: write `for x in xs`, `for i, x in xs` or `for key, value in map`
 
 error[E0221]: a range gives one number at a time, so `for` takes one variable here
   --> tests/check/list_errors.wh:34:9

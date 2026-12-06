@@ -27,6 +27,12 @@ pub enum Type {
     /// `[]T`: a list of `T`. The index is in `Program::lists`, which holds `T`;
     /// equal types have equal indices.
     List(usize),
+    /// `map[K, V]`. The index is in `Program::maps`, which holds `(K, V)`.
+    Map(usize),
+    /// `set[T]`. The index is in `Program::sets`, which holds `T`.
+    Set(usize),
+    /// The type of the literal `{}` until it meets a `map` or `set` that gives it a type.
+    EmptyMap,
     /// The built-in `Error` type, made by `error("message")`.
     Failure,
     /// The type of the literal `[]` until it meets a `[]T` that gives it a type.
@@ -51,6 +57,8 @@ pub struct TypeNames<'a> {
     pub optionals: &'a [Type],
     pub results: &'a [Type],
     pub lists: &'a [Type],
+    pub maps: &'a [(Type, Type)],
+    pub sets: &'a [Type],
 }
 
 impl Type {
@@ -62,6 +70,12 @@ impl Type {
             Type::Result(id) => return format!("!{}", names.results[id].name(names)),
             Type::List(id) => return format!("[]{}", names.lists[id].name(names)),
             Type::EmptyList => "[]",
+            Type::Map(id) => {
+                let (key, value) = names.maps[id];
+                return format!("map[{}, {}]", key.name(names), value.name(names));
+            }
+            Type::Set(id) => return format!("set[{}]", names.sets[id].name(names)),
+            Type::EmptyMap => "{}",
             Type::Failure => "Error",
             Type::NoneLit => "none",
             Type::Int => "int",
@@ -91,6 +105,8 @@ impl Type {
                 | Type::Optional(_)
                 | Type::Result(_)
                 | Type::List(_)
+                | Type::Map(_)
+                | Type::Set(_)
                 | Type::Failure
                 | Type::Error
         )
@@ -109,6 +125,8 @@ impl Type {
                 | Type::Optional(_)
                 | Type::Result(_)
                 | Type::List(_)
+                | Type::Map(_)
+                | Type::Set(_)
                 | Type::Failure
         )
     }
@@ -129,6 +147,10 @@ pub struct Program {
     pub optionals: Vec<Type>,
     /// The `T` of every `[]T` the program uses.
     pub lists: Vec<Type>,
+    /// The `(K, V)` of every `map[K, V]` the program uses.
+    pub maps: Vec<(Type, Type)>,
+    /// The `T` of every `set[T]` the program uses.
+    pub sets: Vec<Type>,
     /// The `T` of every `!T` the program uses.
     pub results: Vec<Type>,
     pub functions: Vec<Function>,
@@ -143,6 +165,8 @@ impl Program {
             optionals: &self.optionals,
             results: &self.results,
             lists: &self.lists,
+            maps: &self.maps,
+            sets: &self.sets,
         }
     }
 }
@@ -360,7 +384,10 @@ pub enum ExprKind {
     },
     /// `[a, b, c]`; empty for `[]`.
     List(Vec<Expr>),
-    /// `list[index]`; stops the program when the index is out of range.
+    /// `{key: value, ...}`; empty for `{}`, which is also the empty `set`.
+    Map(Vec<(Expr, Expr)>),
+    /// `list[index]` stops the program when the index is out of range; `map[key]`
+    /// when the key is missing.
     Index {
         list: Box<Expr>,
         index: Box<Expr>,
@@ -447,8 +474,28 @@ pub enum Builtin {
     Error(Box<Expr>),
     /// `e.message` of an `Error`.
     ErrorMessage(Box<Expr>),
-    /// `.len` of a list or a string.
+    /// `.len` of a list, string, map or set.
     Len(Box<Expr>),
+    /// `map.get(key)`: the value, or `none`.
+    MapGet {
+        map: Box<Expr>,
+        key: Box<Expr>,
+    },
+    /// `map.has(key)`, `set.has(value)`.
+    Has {
+        coll: Box<Expr>,
+        key: Box<Expr>,
+    },
+    /// `map.remove(key)`, `set.remove(value)`: whether it was there; `coll` is a place.
+    Remove {
+        coll: Box<Expr>,
+        key: Box<Expr>,
+    },
+    /// `set.add(value)`; `set` is a place.
+    SetAdd {
+        set: Box<Expr>,
+        value: Box<Expr>,
+    },
     /// `list.push(value)`; `list` is a place.
     Push {
         list: Box<Expr>,
@@ -456,6 +503,6 @@ pub enum Builtin {
     },
     /// `list.pop()`: the last element, or `none` when empty; `list` is a place.
     Pop(Box<Expr>),
-    /// `list.clear()`; `list` is a place.
+    /// `clear()` of a list, map or set; it is a place.
     Clear(Box<Expr>),
 }

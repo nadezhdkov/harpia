@@ -1,0 +1,15 @@
+{"Ana": 20, "John": 25} 2 20 none true
+{"Ana": 21, "John": 25, "Bia": 30} {"Ana": 20, "John": 25}
+true false {"Ana": 21, "Bia": 30}
+Ana 21
+Bia 30
+Ana
+Bia
+{"a": 3, "b": 1, "c": 1}
+Some([1, 2])
+{3, 1} 2 true false false
+1
+{"x": 1, "y": 2} {"x": 1} {"x", "y"} {"x"}
+1000 998001 none
+{"k": [1, 2]} true
+{} {}

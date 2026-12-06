@@ -64,12 +64,15 @@ fn place_text(program: &Program, func: &Function, place: &Place) -> String {
                 ty = def.ty;
             }
             Step::Index(index) => {
-                let Type::List(id) = ty else { break };
                 let shown = expr_node(program, func, index)
                     .inline()
                     .unwrap_or_else(|| "..".into());
                 text.push_str(&format!("[{shown}]"));
-                ty = program.lists[id];
+                ty = match ty {
+                    Type::List(id) => program.lists[id],
+                    Type::Map(id) => program.maps[id].1,
+                    _ => break,
+                };
             }
         }
     }
@@ -361,6 +364,18 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
         ExprKind::Index { list, index } => {
             Node::new(typed(program, "index", expr.ty), children(&[list, index]))
         }
+        ExprKind::Map(entries) => Node::new(
+            typed(program, "map", expr.ty),
+            entries
+                .iter()
+                .map(|(k, v)| {
+                    Node::new(
+                        "entry",
+                        vec![expr_node(program, func, k), expr_node(program, func, v)],
+                    )
+                })
+                .collect(),
+        ),
         ExprKind::Slice { list, start, end } => {
             let mut nodes = vec![expr_node(program, func, list)];
             for (label, bound) in [("From", start), ("To", end)] {
@@ -396,6 +411,12 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             Builtin::Error(message) => Node::new("error:Error", children(&[message])),
             Builtin::ErrorMessage(error) => Node::new("message:string", children(&[error])),
             Builtin::Len(list) => Node::new("len:int", children(&[list])),
+            Builtin::MapGet { map, key } => {
+                Node::new(typed(program, "get", expr.ty), children(&[map, key]))
+            }
+            Builtin::Has { coll, key } => Node::new("has:bool", children(&[coll, key])),
+            Builtin::Remove { coll, key } => Node::new("remove:bool", children(&[coll, key])),
+            Builtin::SetAdd { set, value } => Node::new("add", children(&[set, value])),
             Builtin::Push { list, value } => Node::new("push", children(&[list, value])),
             Builtin::Pop(list) => Node::new(typed(program, "pop", expr.ty), children(&[list])),
             Builtin::Clear(list) => Node::new("clear", children(&[list])),
