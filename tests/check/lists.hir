@@ -1,0 +1,81 @@
+Struct Stack
+  items: []int
+
+Fn Stack.push(mut self, x: int)
+  push(.items:[]int(self), x)
+
+Fn Stack.pop(mut self) -> ?int
+  Return(pop:?int(.items:[]int(self)))
+
+Fn Stack.size(self) -> int
+  Return(len:int(.items:[]int(self)))
+
+Fn sum(xs: []int) -> int
+  Var total: int(0)
+  ForEach x
+    In(xs)
+    Assign total(+:int(total, x))
+  Return(total)
+
+Fn main()
+  Var xs: []int(list:[]int(10, 20, 30, 40, 50))
+  print(xs, len:int(xs), index:int(xs, 0), index:int(xs, -1), sep(" "), end("\n"))
+  Let ys: []int(xs)
+  Assign xs[0](99)
+  Assign xs[1](+:int(index:int(xs, 1), 5))
+  print(xs, ys, sep(" "), end("\n"))
+  push(xs, 60)
+  print
+    pop:?int(xs)
+    len:int(xs)
+    slice:[]int(xs, From(1), To(3))
+    slice:[]int(xs, To(2))
+    slice:[]int(xs, From(3))
+    sep(" ")
+    end("\n")
+  ForEach i, x
+    In(xs)
+    print(i, x, sep(" "), end("\n"))
+  print
+    call sum:int(xs)
+    call first[int]:int(xs)
+    call first[string]:string(list:[]string("a", "b"))
+    sep(" ")
+    end("\n")
+  Var names: []string(list:[]string)
+  push(names, "Ana")
+  push(names, "Bia")
+  print
+    names
+    ==:bool(names, list:[]string("Ana", "Bia"))
+    !=:bool(names, list:[]string("x"))
+    sep(" ")
+    end("\n")
+  Var grid: [][]int(list:[][]int(list:[]int(1, 2), list:[]int(3)))
+  Let row: []int(index:[]int(grid, 0))
+  Assign grid[0][1](7)
+  push(index:[]int(grid, 1), 4)
+  print(grid, row, sep(" "), end("\n"))
+  Var s: Stack(Stack(items: list:[]int))
+  method Stack.push:void(s, 1)
+  method Stack.push:void(s, 2)
+  Let t: Stack(s)
+  method Stack.push:void(s, 3)
+  print
+    method Stack.size:int(s)
+    method Stack.size:int(t)
+    method Stack.pop:?int(s)
+    method Stack.pop:?int(s)
+    sep(" ")
+    end("\n")
+  Let e: []?int(list:[]?int(some:?int(1), none:?int))
+  print(e, sep(" "), end("\n"))
+  Var q: []int(list:[]int(1, 2, 3))
+  clear(q)
+  print(q, pop:?int(q), sep(" "), end("\n"))
+
+Fn first[int](xs: []int) -> int
+  Return(index:int(xs, 0))
+
+Fn first[string](xs: []string) -> string
+  Return(index:string(xs, 0))

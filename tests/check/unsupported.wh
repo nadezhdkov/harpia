@@ -12,13 +12,10 @@ interface Container[T] {
 fn pick(flag: bool) -> ?int = none
 
 fn main() {
-    let items = [1, 2, 3]
+    let fixed: [3]int = [1, 2, 3]
     let r = 0..3
     for c in "abc" {
         print(c)
-    }
-    for i, n in items {
-        print(i)
     }
     if let x = pick(true) {
         print(x)

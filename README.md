@@ -11,10 +11,10 @@ fn main() {
 }
 ```
 
-> **Status:** roadmap phase 4, part 4 of 4. whope compiles small programs to native executables
+> **Status:** roadmap phase 5, part 1 of 4. whope compiles small programs to native executables
 > through C: variables, functions, `int` / `float` / `bool` / `string`, operators, `print`,
 > control flow (`if`, `while`, `for`, `loop`, `break`, `continue`, `defer`), structs with
-> methods, enums with `match`, optionals and errors (`?T`, `!T`), generics and interfaces. The parser already reads the whole language; the compiler names the roadmap phase
+> methods, enums with `match`, optionals and errors (`?T`, `!T`), generics and interfaces, and lists. The parser already reads the whole language; the compiler names the roadmap phase
 > that brings each feature it does not support yet.
 
 The language design lives in the *whope — Language Design v0.3* document.
@@ -106,6 +106,6 @@ the two differ, the English one is right, and the Portuguese one should be fixed
 1. **Lexer, parser and AST** ← done
 2. **Minimal compiler: variables, functions, `print`, C output** ← done
 3. **Control flow: `if`, `while`, `for`, `loop`, `break`, `continue`, `defer`** ← done
-4. Structs (**done**), enums and `match` (**done**), optionals and errors (**done**), interfaces and generics
-5. Runtime: classes, ARC, strings, lists, maps
+4. Structs, enums and `match`, optionals and errors, interfaces and generics ← done
+5. Runtime: lists (**5a, done**), maps and sets (5b), classes and ARC (5c), interfaces as values (5d)
 6. Standard library, then tooling, interop, concurrency, attributes

@@ -36,6 +36,61 @@ static void *wh_alloc(size_t size) {
     return memory;
 }
 
+/* ---- Lists ----------------------------------------------------------------
+ * One C type for every `[]T`: the length, the room, and the elements. The
+ * element size is passed where it matters. A list has value semantics: the
+ * compiler copies it (wh_clone_*) whenever a variable is read as a value, so
+ * two variables never share elements. Growing a list never frees the old
+ * buffer (there is no memory management until ARC, roadmap phase 5c). */
+
+typedef struct {
+    int64_t len;
+    int64_t cap;
+    void *data;
+} wh_list;
+
+static int64_t wh_index(int64_t i, int64_t len) {
+    if (i < 0) i += len;
+    if (i < 0 || i >= len) wh_panic("list index out of range");
+    return i;
+}
+
+static void *wh_at(wh_list l, int64_t i, size_t size) {
+    return (char *)l.data + (size_t)wh_index(i, l.len) * size;
+}
+
+static wh_list wh_list_new(int64_t n, size_t size) {
+    return (wh_list){n, n, wh_alloc((size_t)n * size)};
+}
+
+static wh_list wh_list_copy(wh_list l, size_t size) {
+    wh_list r = wh_list_new(l.len, size);
+    if (l.len) memcpy(r.data, l.data, (size_t)l.len * size);
+    return r;
+}
+
+static void wh_list_reserve(wh_list *l, size_t size) {
+    if (l->len < l->cap) return;
+    if (l->cap > INT64_MAX / 2 / (int64_t)size) wh_panic("list too large");
+    int64_t cap = l->cap ? l->cap * 2 : 4;
+    void *data = wh_alloc((size_t)cap * size);
+    if (l->len) memcpy(data, l->data, (size_t)l->len * size);
+    l->data = data;
+    l->cap = cap;
+}
+
+static wh_list wh_slice(wh_list l, bool has_start, int64_t start, bool has_end, int64_t end,
+                        size_t size) {
+    if (!has_start) start = 0;
+    else if (start < 0) start += l.len;
+    if (!has_end) end = l.len;
+    else if (end < 0) end += l.len;
+    if (start < 0 || end > l.len || start > end) wh_panic("slice out of range");
+    wh_list r = wh_list_new(end - start, size);
+    if (end > start) memcpy(r.data, (char *)l.data + (size_t)start * size, (size_t)(end - start) * size);
+    return r;
+}
+
 /* ---- int: overflow and division by zero stop the program --------------- */
 
 static int64_t wh_add(int64_t a, int64_t b) {

@@ -92,7 +92,7 @@ error[E0221]: cannot loop over `int`
    |
 38 |     for x in 10 { }
    |              ^^
-   = help: loop over a range of numbers: `for i in 0..n`, or `0..=n` to include `n`
+   = help: loop over a list, or over a range of numbers: `for i in 0..n`, or `0..=n` to include `n`
 
 error[E0202]: the end of the range should be `int`, but this is `float`
   --> tests/check/control_flow_errors.wh:39:17

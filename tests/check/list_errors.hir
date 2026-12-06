@@ -1,0 +1,167 @@
+error[E0241]: cannot tell the element type of this empty list
+ --> tests/check/list_errors.wh:8:13
+  |
+8 |     let a = []
+  |             ^^
+  = help: give it a type: `let xs: []int = []`
+
+error[E0202]: the list element should be `int`, but this is `string`
+ --> tests/check/list_errors.wh:9:17
+  |
+9 |     let b = [1, "two"]
+  |                 ^^^^^
+
+error[E0202]: a list cannot hold `void`
+  --> tests/check/list_errors.wh:10:12
+   |
+10 |     let c: []void = []
+   |            ^^^^^^
+
+error[E0299]: fixed-size arrays are not supported yet
+  --> tests/check/list_errors.wh:11:12
+   |
+11 |     let d: [3]int = [1, 2, 3]
+   |            ^^^^^^
+   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
+
+error[E0206]: cannot change `xs[..]`, because `xs` is declared with `let`
+  --> tests/check/list_errors.wh:13:5
+   |
+13 |     xs[0] = 5
+   |     ^^^^^
+   = help: declare it with `var` to allow changes: `var xs = ...`
+
+error[E0206]: cannot call `mut fn push` on `xs`, declared with `let`
+  --> tests/check/list_errors.wh:14:5
+   |
+14 |     xs.push(4)
+   |     ^^
+   = help: declare it with `var` to allow changes: `var xs = ...`
+
+error[E0202]: the new element should be `int`, but this is `string`
+  --> tests/check/list_errors.wh:16:13
+   |
+16 |     ys.push("x")
+   |             ^^^
+
+error[E0215]: `push` takes 1 argument, but 0 were given
+  --> tests/check/list_errors.wh:17:5
+   |
+17 |     ys.push()
+   |     ^^^^^^^^^
+
+error[E0222]: `[]int` has no method named `shrink`
+  --> tests/check/list_errors.wh:18:8
+   |
+18 |     ys.shrink()
+   |        ^^^^^^
+   = help: lists have `push`, `pop`, `clear` and `.len`
+
+error[E0206]: cannot change part of a value that is not stored in a variable
+  --> tests/check/list_errors.wh:19:5
+   |
+19 |     ys.len = 3
+   |     ^^^^^^
+   = help: store the value in a `var` first, then change its field
+
+error[E0222]: `[]int` has only the property `len`
+  --> tests/check/list_errors.wh:20:14
+   |
+20 |     print(ys.size)
+   |              ^^^^
+   = help: read its length with `.len`
+
+error[E0202]: the index should be `int`, but this is `string`
+  --> tests/check/list_errors.wh:21:14
+   |
+21 |     print(ys["a"])
+   |              ^^^
+
+error[E0243]: an index is a single `int`
+  --> tests/check/list_errors.wh:22:14
+   |
+22 |     print(ys[1, 2])
+   |              ^
+   = help: `list[i]` takes one index
+
+error[E0201]: cannot index `int`
+  --> tests/check/list_errors.wh:24:11
+   |
+24 |     print(n[0])
+   |           ^
+   = help: only lists can be indexed
+
+error[E0201]: cannot slice `int`
+  --> tests/check/list_errors.wh:25:11
+   |
+25 |     print(n[1:2])
+   |           ^
+   = help: only lists can be sliced
+
+error[E0206]: cannot call `push` on a list that is not stored in a variable
+  --> tests/check/list_errors.wh:26:5
+   |
+26 |     make().push(1)
+   |     ^^^^^^
+   = help: store the list with `var` first
+
+error[E0206]: cannot change part of a value that is not stored in a variable
+  --> tests/check/list_errors.wh:27:5
+   |
+27 |     make()[0] = 2
+   |     ^^^^^^^^^
+   = help: store the value in a `var` first, then change its field
+
+error[E0242]: this index is computed twice by a compound assignment
+  --> tests/check/list_errors.wh:30:5
+   |
+30 |     ys[make()[0]] += 1
+   |     ^^^^^^^^^^^^^
+   = help: store the index in a variable first, or write `xs[i] = xs[i] + ...`
+
+error[E0221]: `for` over a list takes a variable, or an index and a variable
+  --> tests/check/list_errors.wh:31:9
+   |
+31 |     for k, v, w in ys {
+   |         ^^^^^^^
+   = help: write `for x in list` or `for i, x in list`
+
+error[E0221]: a range gives one number at a time, so `for` takes one variable here
+  --> tests/check/list_errors.wh:34:9
+   |
+34 |     for k, v in 0..3 {
+   |         ^^^^
+   = help: `for i, x in list` is for lists
+
+error[E0201]: cannot index `?[]int`
+  --> tests/check/list_errors.wh:38:11
+   |
+38 |     print(ok[0])
+   |           ^^
+   = help: it may be `none`: unwrap it first with `if let`
+
+error[E0201]: cannot compare `[]int` with `[]float`
+  --> tests/check/list_errors.wh:39:11
+   |
+39 |     print(ys == [1.5])
+   |           ^^^^^^^^^^^
+
+error[E0201]: cannot compare `[]int` with `[]string`
+  --> tests/check/list_errors.wh:40:11
+   |
+40 |     print([1] == ["a"])
+   |           ^^^^^^^^^^^^
+
+error[E0299]: indexing a string is not supported yet
+  --> tests/check/list_errors.wh:42:11
+   |
+42 |     print(s[0])
+   |           ^^^^
+   = help: this arrives in roadmap phase 6 (standard library)
+
+error[E0299]: slicing a string is not supported yet
+  --> tests/check/list_errors.wh:43:11
+   |
+43 |     print(s[1:2])
+   |           ^^^^^^
+   = help: this arrives in roadmap phase 6 (standard library)

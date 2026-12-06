@@ -31,7 +31,7 @@ fn main() {
 - `+` joins strings; `==` and `<` compare them byte by byte; `"{expr}"` interpolates.
 - `print(values..., sep: " ", end: "\n")` and `input(prompt)`.
 - Arguments and operands run left to right, in the order they are written.
-- Strings built at run time are not freed yet; ARC arrives in phase 5.
+- Strings built at run time are not freed yet; ARC arrives in phase 5c.
 
 ### Control flow
 
@@ -254,6 +254,45 @@ fn main() {
   (`while checking max[Plain]`). A generic that is never used is not checked.
 - Not yet: an interface as the type of a value (`let s: Shape`) needs references and comes with classes (phase 5);
   generic methods, generic interfaces and default methods in interfaces.
+
+### Lists
+
+```whope
+struct Stack {
+    items: []int = []
+    mut fn push(x: int) { self.items.push(x) }
+    fn size() -> int = self.items.len
+}
+
+fn main() {
+    var xs = [10, 20, 30, 40, 50]
+    print(xs.len, xs[0], xs[-1])           // 5 10 50: a negative index counts from the end
+    let copy = xs                          // a list is a value: `copy` is independent
+    xs[0] = 99
+    xs.push(60)
+    print(xs.pop(), xs[1:3], xs[:2], xs[3:])   // Some(60) [20, 30] [99, 20] [40, 50]
+    for i, x in xs { print(i, x) }         // `for x in xs` without the index
+    var names: []string = []               // `[]` needs a type to go with
+    names.push("Ana")
+    print(names == ["Ana"])
+}
+```
+
+- `[]T` is a list of `T`; `[a, b, c]` writes one. The literal `[]` takes its type from where it is used.
+  `[1, none]` is a `[]?int`.
+- `xs[i]` stops the program with a `panic:` message when `i` is out of range, like integer overflow does.
+  `xs[a:b]`, `xs[:b]` and `xs[a:]` make a new list and stop the program when the bounds are out of range.
+- `.len` gives the length of a list or of a string (in bytes). `push(x)`, `pop()` (a `?T`) and `clear()` change the
+  list, so it must be a `var`; the same rule applies to `xs[i] = ...`, `xs[i] += ...` and to a list in a field.
+- **Lists have value semantics.** `let b = a`, passing a list to a function and storing it in a struct all copy it.
+  The compiler copies when a variable is read as a value, not when it is only looked at (`xs[i]`, `xs.len`,
+  `for x in xs`, `==`), so reading is cheap and a copy is made only when a list changes hands.
+- `for x in xs` walks a copy of the list, so the body can change `xs`. The loop variables cannot change.
+- `==` and `!=` compare lists element by element; `print` shows `[1, 2, 3]` (strings in quotes).
+- Generics work over lists: `fn first[T](xs: []T) -> T`.
+- Lists are not freed yet (nothing is, until ARC in phase 5c).
+- Not yet: fixed-size arrays `[N]T`, a step in slices (`xs[::-1]`), `+` on lists, indexing and slicing strings,
+  ranges as lists, and list comprehensions.
 
 ## Statements and line breaks
 

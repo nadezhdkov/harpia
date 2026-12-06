@@ -1,0 +1,44 @@
+struct Box {
+    items: []int = []
+}
+
+fn make() -> []int = [1]
+
+fn main() {
+    let a = []
+    let b = [1, "two"]
+    let c: []void = []
+    let d: [3]int = [1, 2, 3]
+    let xs = [1, 2, 3]
+    xs[0] = 5
+    xs.push(4)
+    var ys = [1, 2]
+    ys.push("x")
+    ys.push()
+    ys.shrink()
+    ys.len = 3
+    print(ys.size)
+    print(ys["a"])
+    print(ys[1, 2])
+    let n = 5
+    print(n[0])
+    print(n[1:2])
+    make().push(1)
+    make()[0] = 2
+    var i = 0
+    ys[i + 1] += 1
+    ys[make()[0]] += 1
+    for k, v, w in ys {
+        print(k)
+    }
+    for k, v in 0..3 {
+        print(k)
+    }
+    let ok: ?[]int = []
+    print(ok[0])
+    print(ys == [1.5])
+    print([1] == ["a"])
+    let s = "text"
+    print(s[0])
+    print(s[1:2])
+}
