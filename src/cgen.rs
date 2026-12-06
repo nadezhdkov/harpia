@@ -253,7 +253,7 @@ fn emit_struct(program: &Program, id: StructId, out: &mut String) {
     let _ = writeln!(
         out,
         "static bool wh_eq_{}({c_name} a, {c_name} b) {{\n    return {eq};\n}}\n",
-        def.name
+        ident(&def.name)
     );
 
     let text = show_record(program, &def.name, &def.fields, false, |field| {
@@ -262,7 +262,7 @@ fn emit_struct(program: &Program, id: StructId, out: &mut String) {
     let _ = writeln!(
         out,
         "static wh_str wh_show_{}({c_name} v) {{\n    return {text};\n}}\n",
-        def.name
+        ident(&def.name)
     );
 }
 
@@ -311,11 +311,11 @@ fn emit_enum(program: &Program, id: EnumId, out: &mut String) {
     let tags: Vec<String> = def
         .variants
         .iter()
-        .map(|v| format!("wh_tag_{}_{}", def.name, v.name))
+        .map(|v| format!("wh_tag_{}_{}", ident(&def.name), v.name))
         .collect();
     if tags.is_empty() {
         // C has no empty enums; nothing can be built, so the tag is never read.
-        let _ = writeln!(out, "enum {{ wh_tag_{}_none }};", def.name);
+        let _ = writeln!(out, "enum {{ wh_tag_{}_none }};", ident(&def.name));
     } else {
         let _ = writeln!(out, "enum {{ {} }};", tags.join(", "));
     }
@@ -341,7 +341,7 @@ fn emit_enum(program: &Program, id: EnumId, out: &mut String) {
     let _ = writeln!(
         out,
         "static bool wh_eq_{}({c_name} a, {c_name} b) {{\n    if (a.tag != b.tag) return false;\n    switch (a.tag) {{",
-        def.name
+        ident(&def.name)
     );
     for (variant, tag) in def.variants.iter().zip(&tags) {
         if variant.fields.is_empty() {
@@ -367,7 +367,7 @@ fn emit_enum(program: &Program, id: EnumId, out: &mut String) {
     let _ = writeln!(
         out,
         "static wh_str wh_show_{}({c_name} v) {{\n    switch (v.tag) {{",
-        def.name
+        ident(&def.name)
     );
     for (variant, tag) in def.variants.iter().zip(&tags) {
         let text = show_record(program, &variant.name, &variant.fields, true, |field| {
@@ -382,8 +382,8 @@ fn emit_enum(program: &Program, id: EnumId, out: &mut String) {
 fn equal(program: &Program, ty: Type, a: &str, b: &str) -> String {
     match ty {
         Type::Str => format!("wh_str_eq({a}, {b})"),
-        Type::Struct(id) => format!("wh_eq_{}({a}, {b})", program.structs[id].name),
-        Type::Enum(id) => format!("wh_eq_{}({a}, {b})", program.enums[id].name),
+        Type::Struct(id) => format!("wh_eq_{}({a}, {b})", ident(&program.structs[id].name)),
+        Type::Enum(id) => format!("wh_eq_{}({a}, {b})", ident(&program.enums[id].name)),
         Type::Optional(id) if comparable(program, ty) => format!("wh_eq_opt_{id}({a}, {b})"),
         Type::Failure => format!("wh_str_eq({a}, {b})"),
         // The checker never compares these; the C still has to compile.
@@ -399,7 +399,7 @@ fn c_type(program: &Program, ty: Type) -> String {
         Type::Bool => "bool".into(),
         Type::Str => "wh_str".into(),
         Type::Struct(id) => struct_name(program, id),
-        Type::Enum(id) => format!("wh_e_{}", program.enums[id].name),
+        Type::Enum(id) => format!("wh_e_{}", ident(&program.enums[id].name)),
         Type::Optional(id) => format!("wh_opt_{id}"),
         Type::Result(id) => format!("wh_res_{id}"),
         Type::Failure => "wh_str".into(),
@@ -408,7 +408,27 @@ fn c_type(program: &Program, ty: Type) -> String {
 }
 
 fn struct_name(program: &Program, id: StructId) -> String {
-    format!("wh_s_{}", program.structs[id].name)
+    format!("wh_s_{}", ident(&program.structs[id].name))
+}
+
+/// A type or function name as a C identifier. Generic instances are named
+/// `Pair[string, int]`; each character that C does not accept becomes letters.
+fn ident(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for ch in name.chars() {
+        match ch {
+            'a'..='z' | 'A'..='Z' | '0'..='9' | '_' => out.push(ch),
+            '[' => out.push_str("_L"),
+            ']' => out.push_str("R_"),
+            ',' => out.push_str("_C"),
+            '?' => out.push('Q'),
+            '!' => out.push('X'),
+            '.' => out.push('D'),
+            ' ' => {}
+            _ => out.push_str("_u"),
+        }
+    }
+    out
 }
 
 /// A field name safe in C.
@@ -425,9 +445,9 @@ fn field_name(name: &str) -> String {
 fn fn_name(func: &Function) -> String {
     match func.name.split_once('.') {
         Some((owner, method)) if func.receiver.is_some() => {
-            format!("wh_m{}_{owner}_{method}", owner.len())
+            format!("wh_m{}_{}_{method}", ident(owner).len(), ident(owner))
         }
-        _ => format!("wh_fn_{}", func.name),
+        _ => format!("wh_fn_{}", ident(&func.name)),
     }
 }
 
@@ -1030,7 +1050,7 @@ impl<'p> FnEmitter<'p> {
             (None, ExprKind::Variant { id, variant, .. }) => {
                 let enum_def = &self.program.enums[*id];
                 let def = &enum_def.variants[*variant];
-                let tag = format!(".tag = wh_tag_{}_{}", enum_def.name, def.name);
+                let tag = format!(".tag = wh_tag_{}_{}", ident(&enum_def.name), def.name);
                 let c_name = c_type(self.program, Type::Enum(*id));
                 if texts.is_empty() {
                     format!("({c_name}){{ {tag} }}")
@@ -1290,7 +1310,8 @@ impl<'p> FnEmitter<'p> {
                 let variant_def = &def.variants[*variant];
                 let mut tests = vec![format!(
                     "{path}.tag == wh_tag_{}_{}",
-                    def.name, variant_def.name
+                    ident(&def.name),
+                    variant_def.name
                 )];
                 for (field, sub) in variant_def.fields.iter().zip(fields) {
                     let sub_path = format!(
@@ -1514,8 +1535,8 @@ impl<'p> FnEmitter<'p> {
 /// The text `print` and interpolation show for a value of type `ty`.
 fn show(program: &Program, value: String, ty: Type) -> String {
     match ty {
-        Type::Struct(id) => format!("wh_show_{}({value})", program.structs[id].name),
-        Type::Enum(id) => format!("wh_show_{}({value})", program.enums[id].name),
+        Type::Struct(id) => format!("wh_show_{}({value})", ident(&program.structs[id].name)),
+        Type::Enum(id) => format!("wh_show_{}({value})", ident(&program.enums[id].name)),
         Type::Optional(id) => format!("wh_show_opt_{id}({value})"),
         Type::Result(id) => format!("wh_show_res_{id}({value})"),
         Type::Int => format!("wh_int_str({value})"),
