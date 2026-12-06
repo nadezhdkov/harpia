@@ -1,0 +1,231 @@
+error[E0207]: the field `x` is declared twice
+ --> tests/check/struct_errors.wh:4:5
+  |
+4 |     x: float
+  |     ^
+
+error[E0213]: `Point` already has a field named `y`
+ --> tests/check/struct_errors.wh:7:8
+  |
+7 |     fn y() -> int = 1
+  |        ^
+  = help: choose another name for this method
+
+error[E0213]: the method `Point.sum` is defined twice
+ --> tests/check/struct_errors.wh:8:8
+  |
+8 |     fn sum() -> int = 0
+  |        ^^^
+  = help: choose another name for this method
+
+error[E0206]: cannot change `self.x`, because this method is not `mut fn`
+  --> tests/check/struct_errors.wh:11:9
+   |
+11 |         self.x = 5
+   |         ^^^^^^
+   = help: declare the method with `mut fn` to let it change `self`
+
+error[E0203]: unknown name `x`
+  --> tests/check/struct_errors.wh:12:15
+   |
+12 |         print(x)
+   |               ^
+   = help: inside a method, write `self.x`
+
+error[E0203]: unknown name `sum`
+  --> tests/check/struct_errors.wh:13:9
+   |
+13 |         sum()
+   |         ^^^
+   = help: inside a method, write `self.sum`
+
+error[E0223]: the struct `Node` contains itself, through `next`
+  --> tests/check/struct_errors.wh:21:8
+   |
+21 | struct Node {
+   |        ^^^^
+   = help: a struct holds its fields by value, so its size would be infinite; classes, which hold references, arrive in roadmap phase 5
+
+error[E0223]: the struct `A` contains itself, through `b.a`
+  --> tests/check/struct_errors.wh:25:8
+   |
+25 | struct A { b: B }
+   |        ^
+   = help: a struct holds its fields by value, so its size would be infinite; classes, which hold references, arrive in roadmap phase 5
+
+error[E0213]: `int` is a built-in type
+  --> tests/check/struct_errors.wh:28:8
+   |
+28 | struct int { v: int }
+   |        ^^^
+   = help: choose another name for this struct
+
+error[E0202]: the default value should be `int`, but this is `float`
+  --> tests/check/struct_errors.wh:31:14
+   |
+31 |     w: int = 1.5
+   |              ^^^
+   = help: convert it with `int(x)`, which drops the fraction
+
+error[E0204]: unknown type `Pointt`
+  --> tests/check/struct_errors.wh:32:8
+   |
+32 |     h: Pointt
+   |        ^^^^^^
+   = help: did you mean `Point`?
+
+error[E0213]: `Point` is already the name of a struct
+  --> tests/check/struct_errors.wh:35:4
+   |
+35 | fn Point() {}
+   |    ^^^^^
+   = help: choose another name for this function
+
+error[E0206]: cannot change `p.x`, because `p` is a parameter
+  --> tests/check/struct_errors.wh:38:5
+   |
+38 |     p.x = 1
+   |     ^^^
+   = help: parameters cannot change; copy it first: `var p = p`
+
+error[E0206]: cannot call `mut fn shift` on `p`, a parameter
+  --> tests/check/struct_errors.wh:39:5
+   |
+39 |     p.shift(1)
+   |     ^
+   = help: parameters cannot change; copy it first: `var p = p`
+
+error[E0206]: cannot change `p.x`, because `p` is declared with `let`
+  --> tests/check/struct_errors.wh:46:5
+   |
+46 |     p.x = 3
+   |     ^^^
+   = help: declare it with `var` to allow changes: `var p = ...`
+
+error[E0206]: cannot call `mut fn shift` on `p`, declared with `let`
+  --> tests/check/struct_errors.wh:47:5
+   |
+47 |     p.shift(1)
+   |     ^
+   = help: declare it with `var` to allow changes: `var p = ...`
+
+error[E0206]: cannot call `mut fn shift` on a value that is not stored in a variable
+  --> tests/check/struct_errors.wh:48:5
+   |
+48 |     make().shift(1)
+   |     ^^^^^^
+   = help: `shift` changes the value it is called on; store it with `var` first
+
+error[E0206]: cannot change a field of a value that is not stored in a variable
+  --> tests/check/struct_errors.wh:49:5
+   |
+49 |     make().x = 4
+   |     ^^^^^^^^
+   = help: store the value in a `var` first, then change its field
+
+error[E0205]: missing the field `y` of `Point`
+  --> tests/check/struct_errors.wh:50:13
+   |
+50 |     let q = Point(x: 1)
+   |             ^^^^^^^^^^^
+   = help: give it a value, `y: ...`, or a default in the struct: `y: int = ...`
+
+error[E0215]: `Point` has no field named `z`
+  --> tests/check/struct_errors.wh:51:31
+   |
+51 |     let r = Point(x: 1, y: 2, z: 3)
+   |                               ^
+   = help: did you mean `x`?
+
+error[E0205]: `Point` has 2 fields, but more values were given
+  --> tests/check/struct_errors.wh:52:25
+   |
+52 |     let s = Point(1, 2, 3)
+   |                         ^
+
+error[E0205]: missing the field `y` of `Point`
+  --> tests/check/struct_errors.wh:53:13
+   |
+53 |     let t = Point(x: 1, yy: 2)
+   |             ^^^^^^^^^^^^^^^^^^
+   = help: give it a value, `y: ...`, or a default in the struct: `y: int = ...`
+
+error[E0215]: `Point` has no field named `yy`
+  --> tests/check/struct_errors.wh:53:25
+   |
+53 |     let t = Point(x: 1, yy: 2)
+   |                         ^^
+   = help: did you mean `y`?
+
+error[E0222]: `Point` has no field named `z`
+  --> tests/check/struct_errors.wh:54:13
+   |
+54 |     print(p.z)
+   |             ^
+   = help: did you mean `x`?
+
+error[E0222]: `sum` is a method of `Point`, not a field
+  --> tests/check/struct_errors.wh:55:13
+   |
+55 |     print(p.sum)
+   |             ^^^
+   = help: call it: `.sum()`
+
+error[E0209]: `x` is a field of `Point`, not a method
+  --> tests/check/struct_errors.wh:56:7
+   |
+56 |     p.x()
+   |       ^
+   = help: read it without parentheses: `.x`
+
+error[E0222]: `Point` has no method named `missing`
+  --> tests/check/struct_errors.wh:57:7
+   |
+57 |     p.missing()
+   |       ^^^^^^^
+
+error[E0222]: `int` has no fields
+  --> tests/check/struct_errors.wh:59:13
+   |
+59 |     print(n.x)
+   |             ^
+
+error[E0222]: `int` has no methods
+  --> tests/check/struct_errors.wh:60:7
+   |
+60 |     n.go()
+   |       ^^
+
+error[E0224]: `self` exists only inside methods
+  --> tests/check/struct_errors.wh:61:11
+   |
+61 |     print(self)
+   |           ^^^^
+   = help: methods are the `fn` declared inside a `struct`
+
+error[E0209]: `Point` is a struct, not a value
+  --> tests/check/struct_errors.wh:62:13
+   |
+62 |     let u = Point
+   |             ^^^^^
+   = help: create one with `Point(field: value, ...)`
+
+error[E0203]: unknown name `Pont`
+  --> tests/check/struct_errors.wh:63:13
+   |
+63 |     let v = Pont(x: 1, y: 2)
+   |             ^^^^
+   = help: did you mean `Point`?
+
+error[E0201]: cannot compare `Point` with `Point`
+  --> tests/check/struct_errors.wh:64:11
+   |
+64 |     print(p < p)
+   |           ^^^^^
+   = help: structs can be compared only with `==` and `!=`; compare their fields instead
+
+error[E0201]: cannot compare `Point` with `int`
+  --> tests/check/struct_errors.wh:65:11
+   |
+65 |     print(p == 1)
+   |           ^^^^^^

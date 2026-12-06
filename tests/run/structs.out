@@ -1,0 +1,10 @@
+Vector2(x: 3.0, y: 4.0) 25.0
+Vector2(x: 3.0, y: 4.0) Vector2(x: 4.0, y: 5.0)
+Vector2(x: 13.0, y: 14.0) Vector2(x: 3.0, y: 4.0)
+Player(name: "Ana", pos: Vector2(x: 2.5, y: 9.5), score: 7, alive: true)
+Ana at Vector2(x: 2.5, y: 9.5) with 7
+Vector2(x: 5.5, y: 13.5)
+true true true
+Empty()
+Vector2(x: 0.0, y: 0.0) 0.0
+Player(name: "Bo", pos: Vector2(x: 3.0, y: 4.0), score: 7, alive: true)

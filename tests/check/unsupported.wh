@@ -1,7 +1,12 @@
 import std.fs
 
-struct Point {
+class Point {
     x: int
+}
+
+struct Pair[A, B] {
+    first: A
+    second: B
 }
 
 @inline

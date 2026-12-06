@@ -2,8 +2,8 @@
 //!
 //! Every name points at what it means (a local by id, a function by id),
 //! every expression has a type, `const` values are already computed, and
-//! sugar is gone: `x += 1` is `x = x + 1`, and call arguments are listed in
-//! parameter order with defaults filled in.
+//! sugar is gone: `x += 1` is `x = x + 1`, and call and constructor arguments
+//! are listed in parameter (or field) order with defaults filled in.
 
 use crate::ast::{BinaryOp, UnaryOp};
 use crate::span::Span;
@@ -14,6 +14,8 @@ pub enum Type {
     Float,
     Bool,
     Str,
+    /// A value of a `struct`, by its index in `Program::structs`.
+    Struct(StructId),
     #[default]
     Void,
     /// The type of code that never finishes normally: a `return`, a `break`, a
@@ -26,37 +28,47 @@ pub enum Type {
 }
 
 impl Type {
-    pub fn name(self) -> &'static str {
+    /// The name the programmer writes; `structs` names struct types.
+    pub fn name(self, structs: &[StructDef]) -> String {
         match self {
             Type::Int => "int",
             Type::Float => "float",
             Type::Bool => "bool",
             Type::Str => "string",
+            Type::Struct(id) => return structs[id].name.clone(),
             Type::Void => "void",
             Type::Never => "never",
             Type::Error => "{error}",
         }
+        .to_string()
     }
 
-    /// Types that `print` and string interpolation can show.
+    /// Types that `print` and string interpolation can show. A struct shows
+    /// as `Point(x: 1, y: 2)`.
     pub fn is_printable(self) -> bool {
         matches!(
             self,
-            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Error
+            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Struct(_) | Type::Error
         )
     }
 
     /// Types with values a variable can hold.
     pub fn has_value(self) -> bool {
-        matches!(self, Type::Int | Type::Float | Type::Bool | Type::Str)
+        matches!(
+            self,
+            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Struct(_)
+        )
     }
 }
 
 pub type LocalId = usize;
 pub type FuncId = usize;
+pub type StructId = usize;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
+    /// Every struct comes after the structs its fields hold, so C can define them in order.
+    pub structs: Vec<StructDef>,
     pub functions: Vec<Function>,
     pub main: FuncId,
 }
@@ -69,9 +81,31 @@ pub struct Local {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct StructDef {
+    pub name: String,
+    pub fields: Vec<FieldDef>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldDef {
+    pub name: String,
+    pub ty: Type,
+}
+
+/// The `self` of a method.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Receiver {
+    pub owner: StructId,
+    /// `mut fn`: the method changes the value it is called on.
+    pub mutable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Function {
     pub name: String,
-    /// The first locals; `params[i]` is the id of the i-th parameter.
+    /// `Some` for a method; `self` is then local 0, before the parameters.
+    pub receiver: Option<Receiver>,
+    /// The first locals after `self`; `params[i]` is the id of the i-th parameter.
     pub params: Vec<LocalId>,
     pub ret: Type,
     pub locals: Vec<Local>,
@@ -104,7 +138,7 @@ pub enum Stmt {
         value: Expr,
     },
     Assign {
-        local: LocalId,
+        place: Place,
         value: Expr,
     },
     Expr(Expr),
@@ -141,6 +175,14 @@ impl Stmt {
     }
 }
 
+/// Something that can be assigned to: a local, or a field of one, `a.b.c`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub local: LocalId,
+    /// Field indices, outermost first.
+    pub fields: Vec<usize>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Expr {
     pub kind: ExprKind,
@@ -171,6 +213,24 @@ pub enum ExprKind {
         func: FuncId,
         args: Vec<Expr>,
         order: Vec<usize>,
+    },
+    /// `recv.method(args)`. A `mut fn` gets `recv` as a place, which it changes.
+    MethodCall {
+        func: FuncId,
+        receiver: Box<Expr>,
+        args: Vec<Expr>,
+        order: Vec<usize>,
+    },
+    /// `Point(x: 1, y: 2)`: `args` in field order, `order` as for `Call`.
+    Construct {
+        id: StructId,
+        args: Vec<Expr>,
+        order: Vec<usize>,
+    },
+    /// `value.field`, by field index.
+    Field {
+        expr: Box<Expr>,
+        field: usize,
     },
     Builtin(Builtin),
     /// `else_branch` is another `If` (for `else if`) or a `Block`.

@@ -1,0 +1,22 @@
+struct Point {
+    x: int
+    y: int = 0
+
+    fn manhattan() -> int = self.x + self.y
+
+    mut fn translate(dx: int) {
+        self.x += dx
+    }
+}
+
+struct Line {
+    from: Point
+    to: Point
+}
+
+fn main() {
+    var line = Line(from: Point(x: 1), to: Point(3, 4))
+    line.to.translate(2)
+    line.from.y += 1
+    print(line.to.manhattan(), line == line)
+}

@@ -122,7 +122,7 @@ error[E0214]: this has no value
    |             ^^^^^^^^
    = help: this loop has no `break`, so it never ends; give it one with `break <value>`
 
-error[E0206]: cannot change `i`, declared with `let`
+error[E0206]: cannot change `i`, the variable of a `for` loop
   --> tests/check/control_flow_errors.wh:48:9
    |
 48 |         i = 5

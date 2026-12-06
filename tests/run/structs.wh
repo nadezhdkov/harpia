@@ -1,0 +1,71 @@
+struct Vector2 {
+    x: float
+    y: float
+
+    fn length_squared() -> float = self.x * self.x + self.y * self.y
+
+    fn plus(other: Vector2) -> Vector2 = Vector2(x: self.x + other.x, y: self.y + other.y)
+
+    mut fn move(dx: float, dy: float) {
+        self.x += dx
+        self.y += dy
+    }
+
+    mut fn reset() {
+        self.x = 0.0
+        self.y = 0.0
+    }
+}
+
+struct Player {
+    name: string
+    pos: Vector2
+    score: int = 0
+    alive: bool = true
+
+    mut fn hit(points: int) {
+        self.score += points
+        // A mut fn can call another mut fn on a field of self.
+        self.pos.move(1.0, 0.0)
+    }
+
+    fn describe() -> string = "{self.name} at {self.pos} with {self.score}"
+}
+
+struct Empty {}
+
+fn shifted(v: Vector2) -> Vector2 {
+    var copy = v
+    copy.move(10.0, 10.0)
+    return copy
+}
+
+fn main() {
+    var a = Vector2(x: 3.0, y: 4.0)
+    print(a, a.length_squared())
+
+    // Structs are values: copies are independent.
+    var b = a
+    b.move(1.0, 1.0)
+    print(a, b)
+    print(shifted(a), a)
+
+    // Named or positional, defaults filled in.
+    var p = Player(name: "Ana", pos: Vector2(1.0, 2.0))
+    let q = Player("Bo", a, score: 7)
+    p.hit(5)
+    p.hit(2)
+    p.pos.y = 9.5
+    p.pos.x -= 0.5
+    print(p)
+    print(p.describe())
+    print(q.pos.plus(p.pos))
+
+    // Equality compares every field.
+    print(a == Vector2(x: 3.0, y: 4.0), a != b, Empty() == Empty())
+    print(Empty())
+    b.reset()
+    print(b, "{b.x}")
+    let label = string(q)
+    print(label)
+}

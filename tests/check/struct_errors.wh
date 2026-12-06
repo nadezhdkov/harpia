@@ -1,0 +1,66 @@
+struct Point {
+    x: int
+    y: int
+    x: float
+
+    fn sum() -> int = self.x + self.y
+    fn y() -> int = 1
+    fn sum() -> int = 0
+
+    fn bad() {
+        self.x = 5
+        print(x)
+        sum()
+    }
+
+    mut fn shift(d: int) {
+        self.x += d
+    }
+}
+
+struct Node {
+    next: Node
+}
+
+struct A { b: B }
+struct B { a: A }
+
+struct int { v: int }
+
+struct Size {
+    w: int = 1.5
+    h: Pointt
+}
+
+fn Point() {}
+
+fn take(p: Point) {
+    p.x = 1
+    p.shift(1)
+}
+
+fn make() -> Point = Point(x: 1, y: 2)
+
+fn main() {
+    let p = Point(x: 1, y: 2)
+    p.x = 3
+    p.shift(1)
+    make().shift(1)
+    make().x = 4
+    let q = Point(x: 1)
+    let r = Point(x: 1, y: 2, z: 3)
+    let s = Point(1, 2, 3)
+    let t = Point(x: 1, yy: 2)
+    print(p.z)
+    print(p.sum)
+    p.x()
+    p.missing()
+    let n = 5
+    print(n.x)
+    n.go()
+    print(self)
+    let u = Point
+    let v = Pont(x: 1, y: 2)
+    print(p < p)
+    print(p == 1)
+}

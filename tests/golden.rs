@@ -131,7 +131,7 @@ fn run_golden_files() {
 /// Every example program compiles once its features exist; the rest must at least parse.
 #[test]
 fn examples_check_without_errors() {
-    for name in ["hello.wh", "fizzbuzz.wh"] {
+    for name in ["hello.wh", "fizzbuzz.wh", "bank.wh"] {
         let file = load(&root().join("examples").join(name));
         if let Err(diagnostics) = driver::check(&file) {
             let errors: Vec<String> = diagnostics.iter().map(|d| d.render(&file)).collect();
