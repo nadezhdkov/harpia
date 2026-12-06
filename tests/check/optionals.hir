@@ -1,0 +1,35 @@
+Struct Node
+  value: int
+  next: ?int
+
+Fn first(items: int) -> ?Node
+  If:void
+    Cond(>:bool(items, 0))
+    Then
+      Return(some:?Node(Node(value: items, next: none:?int)))
+  Return(none:?Node)
+
+Fn parse(text: string) -> !int
+  If:void
+    Cond(==:bool(text, ""))
+    Then
+      Return(fail:!int(error:Error("empty")))
+  Return(ok:!int(42))
+
+Fn main() -> !void
+  Let n: int(try:int(call parse:!int("x")))
+  Let maybe: ?int(some:?int(n))
+  Match:void
+    On(call first:?Node(n))
+    Arm Some(node)
+      Block:void
+        print(.value:int(node), ??:int(.next:?int(node), 0), maybe, sep(" "), end("\n"))
+    Arm _
+      Block:void
+  print
+    Match:?int
+      On(call first:?Node(0))
+      Arm Some(chain) => some:?int(.value:int(chain))
+      Arm none => none:?int
+    sep(" ")
+    end("\n")

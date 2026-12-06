@@ -1,0 +1,34 @@
+Some(2) none
+Some(2) none none
+none true true true
+-1 5
+Ana unknown
+an no nickname
+none none
+found Ana 30
+nobody home
+half is 4
+odd
+admin guest zed nobody
+small 3
+Ok(3.0)
+Err(Division by zero)
+ok 4.0
+failed: Division by zero
+sum 7.0
+Invalid operator: ^
+  (double_sum done)
+Ok(6.0)
+  quotient ok
+  (checked_div done)
+Ok(2.0)
+  (checked_div done)
+Err(Division by zero)
+  registered 30
+fine
+bad negative age
+Err(too old)
+  registered 1
+--- stderr
+error: too old
+--- exit code 1

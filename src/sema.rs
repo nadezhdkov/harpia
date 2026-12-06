@@ -13,7 +13,7 @@ use crate::ast::{self, BinaryOp, LetKind, UnaryOp};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
     self, Arm, Block, Builtin, EnumDef, EnumId, Expr, ExprKind, FieldDef, Function, Local, LocalId,
-    Pat, Place, Receiver, Stmt, StructDef, StructId, Type, VariantDef,
+    Pat, Place, Receiver, Stmt, StructDef, StructId, Type, TypeNames, VariantDef,
 };
 use crate::span::Span;
 
@@ -39,17 +39,17 @@ pub fn check(program: &ast::Program) -> CheckResult {
     }
 }
 
-const BUILTINS: &[&str] = &["print", "input", "string", "int", "float"];
+const BUILTINS: &[&str] = &["print", "input", "string", "int", "float", "error"];
 
 /// Type names the language defines, which a struct cannot take.
 const BUILTIN_TYPES: &[&str] = &[
-    "int", "i64", "float", "f64", "bool", "string", "void", "i8", "i16", "i32", "u8", "u16", "u32",
-    "u64", "usize", "uint", "byte", "f32", "char",
+    "int", "i64", "float", "f64", "bool", "string", "void", "Error", "i8", "i16", "i32", "u8",
+    "u16", "u32", "u64", "usize", "uint", "byte", "f32", "char",
 ];
 
 fn phase_name(phase: u8) -> &'static str {
     match phase {
-        4 => "optionals, errors, interfaces and generics",
+        4 => "interfaces, generics and the rest of the type system",
         5 => "runtime: classes, lists and maps",
         6 => "standard library",
         8 => "interop",
@@ -153,6 +153,9 @@ struct Checker {
     enums: Vec<EnumDef>,
     enum_info: Vec<EnumInfo>,
     enum_ids: HashMap<String, EnumId>,
+    /// The `T` of every `?T` and `!T` used so far (see `hir::Program`).
+    optionals: Vec<Type>,
+    results: Vec<Type>,
     consts: HashMap<String, Expr>,
     /// Declarations already reported as not supported yet: uses of their
     /// names are not reported again.
@@ -240,7 +243,98 @@ impl Checker {
 
     /// The name of a type, as the programmer writes it.
     fn tn(&self, ty: Type) -> String {
-        ty.name(&self.structs, &self.enums)
+        ty.name(&TypeNames {
+            structs: &self.structs,
+            enums: &self.enums,
+            optionals: &self.optionals,
+            results: &self.results,
+        })
+    }
+
+    fn optional_of(&mut self, inner: Type) -> Type {
+        let id = self.optionals.iter().position(|&t| t == inner);
+        Type::Optional(id.unwrap_or_else(|| {
+            self.optionals.push(inner);
+            self.optionals.len() - 1
+        }))
+    }
+
+    fn result_of(&mut self, ok: Type) -> Type {
+        let id = self.results.iter().position(|&t| t == ok);
+        Type::Result(id.unwrap_or_else(|| {
+            self.results.push(ok);
+            self.results.len() - 1
+        }))
+    }
+
+    /// `!void`: a function that gives no value but can fail.
+    fn is_void_result(&self, ty: Type) -> bool {
+        matches!(ty, Type::Result(id) if self.results[id] == Type::Void)
+    }
+
+    /// A local no name refers to: the value a `?.` chain is working on.
+    fn hidden_local(&mut self, name: &str, ty: Type) -> LocalId {
+        self.locals.push(Local {
+            name: name.to_string(),
+            ty,
+            mutable: false,
+        });
+        self.locals.len() - 1
+    }
+
+    /// Whether a value of type `from` can be used where `to` is expected, as
+    /// is or by wrapping: a `T` is a `?T` and a `!T`, `none` is any `?T` and an
+    /// `Error` is any `!T`.
+    fn convertible(&self, from: Type, to: Type) -> bool {
+        if from == to {
+            return true;
+        }
+        match (from, to) {
+            (Type::NoneLit, Type::Optional(_)) | (Type::Failure, Type::Result(_)) => true,
+            (_, Type::Optional(id)) => {
+                !matches!(from, Type::Void | Type::Never | Type::NoneLit)
+                    && self.convertible(from, self.optionals[id])
+            }
+            (_, Type::Result(id)) => {
+                let ok = self.results[id];
+                ok != Type::Void
+                    && !matches!(
+                        from,
+                        Type::Void | Type::Never | Type::NoneLit | Type::Result(_)
+                    )
+                    && self.convertible(from, ok)
+            }
+            _ => false,
+        }
+    }
+
+    /// Like `expect_type`, but also makes the conversions `convertible` allows.
+    fn coerce(&mut self, expr: Expr, expected: Type, what: &str) -> Expr {
+        let span = expr.span;
+        if expr.ty == expected
+            || expr.ty == Type::Error
+            || expected == Type::Error
+            || !self.convertible(expr.ty, expected)
+        {
+            self.expect_type(&expr, expected, what);
+            return expr;
+        }
+        let wrap = |kind, ty| Expr { kind, ty, span };
+        match (expected, expr.ty) {
+            (Type::Optional(_), Type::NoneLit) => wrap(ExprKind::None, expected),
+            (Type::Result(_), Type::Failure) => wrap(ExprKind::Fail(Box::new(expr)), expected),
+            (Type::Optional(id), _) => {
+                let inner = self.optionals[id];
+                let value = self.coerce(expr, inner, what);
+                wrap(ExprKind::Some(Box::new(value)), expected)
+            }
+            (Type::Result(id), _) => {
+                let ok = self.results[id];
+                let value = self.coerce(expr, ok, what);
+                wrap(ExprKind::Ok(Some(Box::new(value))), expected)
+            }
+            _ => unreachable!("convertible lists the conversions"),
+        }
     }
 
     /// "a `string`", "an `int`".
@@ -312,6 +406,13 @@ impl Checker {
     /// Reports a `void` or `never` value used where a value is needed.
     fn expect_value(&mut self, expr: &Expr) -> bool {
         let help = match (expr.ty, &expr.kind) {
+            (Type::NoneLit, _) => {
+                self.report(
+                    Diagnostic::error("E0231", "cannot tell which type this `none` is", expr.span)
+                        .with_help("give it a type: `let x: ?int = none`"),
+                );
+                return false;
+            }
             (Type::Never, ExprKind::Loop(_)) => {
                 "this loop has no `break`, so it never ends; give it one with `break <value>`"
             }
@@ -474,6 +575,8 @@ impl Checker {
         Some(hir::Program {
             structs: self.structs.clone(),
             enums: self.enums.clone(),
+            optionals: self.optionals.clone(),
+            results: self.results.clone(),
             functions,
             main: main?,
         })
@@ -593,7 +696,7 @@ impl Checker {
                 }
                 let default = param.default.as_ref().and_then(|default| {
                     let value = self.expr(default);
-                    self.expect_type(&value, ty, "the default value");
+                    let value = self.coerce(value, ty, "the default value");
                     self.const_value(&value)
                 });
                 fields.push(FieldDef {
@@ -640,7 +743,7 @@ impl Checker {
             }
             let default = field.default.as_ref().and_then(|default| {
                 let value = self.expr(default);
-                self.expect_type(&value, ty, "the default value");
+                let value = self.coerce(value, ty, "the default value");
                 self.const_value(&value)
             });
             self.structs[id].fields.push(FieldDef {
@@ -656,18 +759,23 @@ impl Checker {
     fn check_cycles(&mut self) {
         // Nodes are structs (their id), then enums (their id plus the struct count).
         let count = self.structs.len();
-        let node_of = |ty: Type| match ty {
-            Type::Struct(id) => Some(id),
-            Type::Enum(id) => Some(count + id),
-            _ => None,
-        };
+        fn node_of(c: &Checker, count: usize, ty: Type) -> Option<usize> {
+            match ty {
+                Type::Struct(id) => Some(id),
+                Type::Enum(id) => Some(count + id),
+                // `?T` and `!T` hold their `T` inline.
+                Type::Optional(id) => node_of(c, count, c.optionals[id]),
+                Type::Result(id) => node_of(c, count, c.results[id]),
+                _ => None,
+            }
+        }
         // The fields of a node: a name for messages and the node it holds, if any.
         let edges = |c: &Self, node: usize| -> Vec<(String, Option<usize>)> {
             if node < count {
                 c.structs[node]
                     .fields
                     .iter()
-                    .map(|f| (f.name.clone(), node_of(f.ty)))
+                    .map(|f| (f.name.clone(), node_of(c, count, f.ty)))
                     .collect()
             } else {
                 let def = &c.enums[node - count];
@@ -676,7 +784,7 @@ impl Checker {
                     .flat_map(|v| {
                         v.fields
                             .iter()
-                            .map(|f| (format!("{}.{}", v.name, f.name), node_of(f.ty)))
+                            .map(|f| (format!("{}.{}", v.name, f.name), node_of(c, count, f.ty)))
                     })
                     .collect()
             }
@@ -733,14 +841,23 @@ impl Checker {
                 // Break the cycle, so later stages can still work on the program.
                 if node < count {
                     for field in &mut self.structs[node].fields {
-                        if matches!(field.ty, Type::Struct(_) | Type::Enum(_)) {
+                        if matches!(
+                            field.ty,
+                            Type::Struct(_) | Type::Enum(_) | Type::Optional(_) | Type::Result(_)
+                        ) {
                             field.ty = Type::Error;
                         }
                     }
                 } else {
                     for variant in &mut self.enums[node - count].variants {
                         for field in &mut variant.fields {
-                            if matches!(field.ty, Type::Struct(_) | Type::Enum(_)) {
+                            if matches!(
+                                field.ty,
+                                Type::Struct(_)
+                                    | Type::Enum(_)
+                                    | Type::Optional(_)
+                                    | Type::Result(_)
+                            ) {
                                 field.ty = Type::Error;
                             }
                         }
@@ -764,15 +881,18 @@ impl Checker {
             return None;
         };
         let sig = &self.functions[id];
-        if !sig.params.is_empty() || sig.ret != Type::Void {
+        let ret = sig.ret;
+        let ok_ret = ret == Type::Void || self.is_void_result(ret);
+        let sig = &self.functions[id];
+        if !sig.params.is_empty() || !ok_ret {
             let span = sig.span;
             self.report(
                 Diagnostic::error(
                     "E0212",
-                    "`main` must take no parameters and return nothing",
+                    "`main` must take no parameters and return nothing (or `!void`)",
                     span,
                 )
-                .with_help("declare it as `fn main() { ... }`"),
+                .with_help("declare it as `fn main() { ... }` or `fn main() -> !void { ... }`"),
             );
             return None;
         }
@@ -788,6 +908,7 @@ impl Checker {
                     "bool" => Type::Bool,
                     "string" => Type::Str,
                     "void" => Type::Void,
+                    "Error" => Type::Failure,
                     name @ ("i8" | "i16" | "i32" | "u8" | "u16" | "u32" | "u64" | "usize"
                     | "uint" | "byte" | "f32" | "char") => {
                         self.unsupported(&format!("the type `{name}` is"), 4, ty.span);
@@ -801,7 +922,8 @@ impl Checker {
                     name => {
                         let mut diagnostic =
                             Diagnostic::error("E0204", format!("unknown type `{name}`"), ty.span);
-                        let mut known: Vec<&str> = vec!["int", "float", "bool", "string", "void"];
+                        let mut known: Vec<&str> =
+                            vec!["int", "float", "bool", "string", "void", "Error"];
                         known.extend(self.struct_ids.keys().map(String::as_str));
                         known.extend(self.enum_ids.keys().map(String::as_str));
                         if let Some(similar) = closest(name, known.into_iter()) {
@@ -820,13 +942,34 @@ impl Checker {
                 self.unsupported("module paths in types are", 6, ty.span);
                 Type::Error
             }
-            ast::TypeKind::Optional(_) => {
-                self.unsupported("optional types are", 4, ty.span);
-                Type::Error
+            ast::TypeKind::Optional(inner) => {
+                let inner = self.resolve_type(inner);
+                match inner {
+                    Type::Error => Type::Error,
+                    Type::Void => {
+                        self.report(
+                            Diagnostic::error("E0202", "`void` cannot be optional", ty.span)
+                                .with_help("a function that returns nothing has no `?void`; use `!void` if it can fail"),
+                        );
+                        Type::Error
+                    }
+                    inner => self.optional_of(inner),
+                }
             }
-            ast::TypeKind::Fallible(_) => {
-                self.unsupported("error types are", 4, ty.span);
-                Type::Error
+            ast::TypeKind::Fallible(inner) => {
+                let ok = self.resolve_type(inner);
+                match ok {
+                    Type::Error => Type::Error,
+                    Type::Result(_) => {
+                        self.report(Diagnostic::error(
+                            "E0202",
+                            "`!` cannot be applied to a type that already is `!T`",
+                            ty.span,
+                        ));
+                        Type::Error
+                    }
+                    ok => self.result_of(ok),
+                }
             }
             ast::TypeKind::List(_) | ast::TypeKind::Array { .. } => {
                 self.unsupported("lists and arrays are", 5, ty.span);
@@ -929,7 +1072,7 @@ impl Checker {
             }
             let default = param.default.as_ref().and_then(|default| {
                 let value = self.expr(default);
-                self.expect_type(&value, ty, "the default value");
+                let value = self.coerce(value, ty, "the default value");
                 self.const_value(&value)
             });
             params.push(ParamSig {
@@ -981,10 +1124,10 @@ impl Checker {
             self.unsupported("destructuring is", 4, decl.pattern.span);
             return;
         };
-        let value = self.expr(&decl.value);
+        let mut value = self.expr(&decl.value);
         if let Some(ty) = &decl.ty {
             let ty = self.resolve_type(ty);
-            self.expect_type(&value, ty, "the value");
+            value = self.coerce(value, ty, "the value");
         }
         let Some(literal) = self.const_value(&value) else {
             return;
@@ -1064,7 +1207,11 @@ impl Checker {
             Some(ast::FnBody::Block(block)) => {
                 // Parameters and the body share one scope: a `let` cannot hide a parameter.
                 let body = self.stmts(&block.stmts, false);
-                if sig.ret != Type::Void && sig.ret != Type::Error && body.ty() != Type::Never {
+                if sig.ret != Type::Void
+                    && sig.ret != Type::Error
+                    && !self.is_void_result(sig.ret)
+                    && body.ty() != Type::Never
+                {
                     let help = match block.stmts.last().map(|s| &s.kind) {
                         Some(ast::StmtKind::While { .. }) => {
                             "a `while` loop can stop when its condition is false; \
@@ -1101,7 +1248,7 @@ impl Checker {
                 let stmt = if sig.ret == Type::Void {
                     Stmt::Expr(value)
                 } else {
-                    self.expect_type(&value, sig.ret, "the return value");
+                    let value = self.coerce(value, sig.ret, "the return value");
                     Stmt::Return(Some(value))
                 };
                 Block {
@@ -1429,11 +1576,13 @@ impl Checker {
             return None;
         };
 
-        let value = self.expr(&decl.value);
-        let has_value = self.expect_value(&value);
+        let mut value = self.expr(&decl.value);
         let declared = decl.ty.as_ref().map(|ty| self.resolve_type(ty));
+        // `let x: ?int = none` gives `none` its type; without one it has none.
+        let has_value =
+            (declared.is_some() && value.ty == Type::NoneLit) || self.expect_value(&value);
         if let Some(declared) = declared {
-            self.expect_type(&value, declared, "the value");
+            value = self.coerce(value, declared, "the value");
         }
         let ty = match declared {
             Some(ty) => ty,
@@ -1553,7 +1702,7 @@ impl Checker {
             }
         };
         let text = self.place_text(&place);
-        self.expect_type(&value, ty, &format!("the new value of `{text}`"));
+        let value = self.coerce(value, ty, &format!("the new value of `{text}`"));
         Some(Stmt::Assign { place, value })
     }
 
@@ -1648,7 +1797,7 @@ impl Checker {
             );
         }
         let Some(value) = value else {
-            if self.ret != Type::Void && self.ret != Type::Error {
+            if self.ret != Type::Void && self.ret != Type::Error && !self.is_void_result(self.ret) {
                 self.report(Diagnostic::error(
                     "E0202",
                     format!(
@@ -1671,9 +1820,9 @@ impl Checker {
                         )),
                 );
             }
-        } else {
-            self.expect_type(&value, self.ret, "the return value");
+            return Stmt::Return(Some(value));
         }
+        let value = self.coerce(value, self.ret, "the return value");
         Stmt::Return(Some(value))
     }
 
@@ -1714,7 +1863,7 @@ impl Checker {
             ast::ExprKind::Call { callee, args } => self.call(callee, args, span),
             ast::ExprKind::Duration(_) => self.unsupported_expr("durations are", 6, span),
             ast::ExprKind::Char(_) => self.unsupported_expr("the `char` type is", 4, span),
-            ast::ExprKind::None => self.unsupported_expr("optionals are", 4, span),
+            ast::ExprKind::None => literal(ExprKind::None, Type::NoneLit),
             ast::ExprKind::SelfValue => match self.self_local {
                 Some(local) => Expr {
                     kind: ExprKind::Local(local),
@@ -1740,7 +1889,7 @@ impl Checker {
             ast::ExprKind::Index { .. } | ast::ExprKind::Slice { .. } => {
                 self.unsupported_expr("indexing is", 5, span)
             }
-            ast::ExprKind::Try(_) => self.unsupported_expr("`?` is", 4, span),
+            ast::ExprKind::Try(inner) => self.try_expr(inner, span),
             ast::ExprKind::If {
                 cond,
                 then_block,
@@ -1788,21 +1937,40 @@ impl Checker {
         span: Span,
         as_value: bool,
     ) -> Expr {
-        self.scopes.push(HashMap::new());
         let cond = match cond {
-            ast::Condition::Expr(cond) => self.condition(cond),
             ast::Condition::Let { pattern, value } => {
-                self.expr(value);
-                self.bind_unsupported(pattern);
-                self.unsupported_expr("`if let` is", 4, pattern.span)
+                return self.if_let(pattern, value, then_block, else_branch, span, as_value);
             }
+            ast::Condition::Expr(cond) => cond,
         };
+        self.scopes.push(HashMap::new());
+        let cond = self.condition(cond);
         let then_block = self.block(then_block, as_value);
         self.scopes.pop();
         let else_branch = else_branch.map(|e| Box::new(self.expr_as(e, as_value)));
 
         let then_ty = then_block.ty();
-        let ty = match &else_branch {
+        let ty = self.if_type(then_ty, else_branch.as_deref(), span, as_value);
+        Expr {
+            kind: ExprKind::If {
+                cond: Box::new(cond),
+                then_block,
+                else_branch,
+            },
+            ty,
+            span,
+        }
+    }
+
+    /// The type of an `if` (or `if let`) from the type of its `then` branch and its `else`.
+    fn if_type(
+        &mut self,
+        then_ty: Type,
+        else_branch: Option<&Expr>,
+        span: Span,
+        as_value: bool,
+    ) -> Type {
+        match else_branch {
             None if as_value && then_ty.has_value() => {
                 self.report(
                     Diagnostic::error(
@@ -1843,15 +2011,6 @@ impl Checker {
                     Type::Error
                 }
             },
-        };
-        Expr {
-            kind: ExprKind::If {
-                cond: Box::new(cond),
-                then_block,
-                else_branch,
-            },
-            ty,
-            span,
         }
     }
 
@@ -1861,10 +2020,47 @@ impl Checker {
         }
         let value = self.expr(base);
         if optional {
-            return self.unsupported_expr("`?.` is", 4, span);
+            return self.opt_chain(value, base, name, None, span);
         }
+        self.field_of(value, name, span)
+    }
+
+    /// `value.name`, once `value` is checked.
+    fn field_of(&mut self, value: Expr, name: &ast::Ident, span: Span) -> Expr {
         let id = match value.ty {
             Type::Struct(id) => id,
+            Type::Failure if name.name == "message" => {
+                return Expr {
+                    kind: ExprKind::Builtin(Builtin::ErrorMessage(Box::new(value))),
+                    ty: Type::Str,
+                    span,
+                };
+            }
+            Type::Failure => {
+                self.report(
+                    Diagnostic::error(
+                        "E0222",
+                        "an `Error` has only the field `message`",
+                        name.span,
+                    )
+                    .with_help("read it with `e.message`"),
+                );
+                return error_expr(span);
+            }
+            Type::Optional(_) => {
+                self.report(
+                    Diagnostic::error(
+                        "E0222",
+                        format!("`{}` may be `none`, so it has no fields", self.tn(value.ty)),
+                        name.span,
+                    )
+                    .with_help(format!(
+                        "use `?.{}` to get `none` when it is missing, or unwrap it with `if let`",
+                        name.name
+                    )),
+                );
+                return error_expr(span);
+            }
             Type::Error => return error_expr(span),
             Type::Str => return self.unsupported_expr("properties of strings are", 5, span),
             Type::Void | Type::Never => {
@@ -1941,15 +2137,26 @@ impl Checker {
         span: Span,
     ) -> Expr {
         let receiver = self.expr(base);
+        if optional {
+            return self.opt_chain(receiver, base, name, Some(args), span);
+        }
+        self.method_call_on(receiver, base, name, args, span)
+    }
+
+    /// `receiver.name(args)`, once `receiver` is checked.
+    fn method_call_on(
+        &mut self,
+        receiver: Expr,
+        base: &ast::Expr,
+        name: &ast::Ident,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
         let check_args = |c: &mut Self| {
             for arg in args {
                 c.expr(&arg.value);
             }
         };
-        if optional {
-            check_args(self);
-            return self.unsupported_expr("`?.` is", 4, span);
-        }
         if let Type::Enum(id) = receiver.ty {
             let Some(&func) = self.enum_info[id].methods.get(&name.name) else {
                 let def = &self.enums[id];
@@ -2349,6 +2556,46 @@ impl Checker {
                     (text, tys, test)
                 })
                 .collect(),
+            Type::Optional(id) => {
+                let inner = self.optionals[id];
+                let none: CtorTest = Box::new(|pat| match pat {
+                    Pat::None | Pat::Wild | Pat::Bind(_) => Some(Vec::new()),
+                    _ => None,
+                });
+                let some: CtorTest = Box::new(|pat| match pat {
+                    Pat::Some(p) => Some(vec![(**p).clone()]),
+                    Pat::Wild | Pat::Bind(_) => Some(vec![Pat::Wild]),
+                    _ => None,
+                });
+                vec![
+                    ("none".to_string(), Vec::new(), none),
+                    ("Some(_)".to_string(), vec![inner], some),
+                ]
+            }
+            Type::Result(id) => {
+                let ok = self.results[id];
+                let ok_tys = if ok == Type::Void {
+                    Vec::new()
+                } else {
+                    vec![ok]
+                };
+                let n = ok_tys.len();
+                let ok_test: CtorTest = Box::new(move |pat| match pat {
+                    Pat::Ok(p) => Some(p.iter().map(|p| (**p).clone()).collect()),
+                    Pat::Wild | Pat::Bind(_) => Some(vec![Pat::Wild; n]),
+                    _ => None,
+                });
+                let err: CtorTest = Box::new(|pat| match pat {
+                    Pat::Err(p) => Some(vec![(**p).clone()]),
+                    Pat::Wild | Pat::Bind(_) => Some(vec![Pat::Wild]),
+                    _ => None,
+                });
+                let ok_text = if n == 0 { "Ok" } else { "Ok(_)" };
+                vec![
+                    (ok_text.to_string(), ok_tys, ok_test),
+                    ("Err(_)".to_string(), vec![Type::Failure], err),
+                ]
+            }
             Type::Bool => [true, false]
                 .into_iter()
                 .map(|b| {
@@ -2533,7 +2780,17 @@ impl Checker {
                 return Pat::Wild;
             }
             ast::ExprKind::None => {
-                self.unsupported("optionals are", 4, span);
+                if matches!(ty, Type::Optional(_)) {
+                    return Pat::None;
+                }
+                self.report(Diagnostic::error(
+                    "E0202",
+                    format!(
+                        "this pattern is `none`, but the value matched is {}",
+                        self.a_type(ty)
+                    ),
+                    span,
+                ));
                 return Pat::Wild;
             }
             _ => match self.int_pattern(expr) {
@@ -2574,6 +2831,11 @@ impl Checker {
         match &pattern.kind {
             ast::PatternKind::Wildcard => Pat::Wild,
             ast::PatternKind::Name(name) => {
+                if matches!(name.as_str(), "Some" | "Ok" | "Err")
+                    && let Some(pat) = self.wrapper_pattern(name, &[], ty, span, bound)
+                {
+                    return pat;
+                }
                 if let Type::Enum(id) = ty
                     && let Some(variant) = self.variant_index(id, name)
                 {
@@ -2629,6 +2891,11 @@ impl Checker {
                 None => Pat::Wild,
             },
             ast::PatternKind::Variant { path, fields } => {
+                if let [only] = path.as_slice()
+                    && let Some(pat) = self.wrapper_pattern(&only.name, fields, ty, span, bound)
+                {
+                    return pat;
+                }
                 match self.pattern_variant(path, ty, span) {
                     Some((id, variant)) => self.variant_pattern(id, variant, fields, span, bound),
                     None => {
@@ -2689,6 +2956,364 @@ impl Checker {
                 Pat::Or(alts)
             }
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Optionals and errors
+    // -----------------------------------------------------------------------
+
+    /// Types `==` can compare: not `void`, errors or results, and no optional of them.
+    fn comparable(&self, ty: Type) -> bool {
+        match ty {
+            Type::Void | Type::Never | Type::Failure | Type::Result(_) | Type::NoneLit => false,
+            Type::Optional(id) => self.comparable(self.optionals[id]),
+            Type::Struct(id) => self.structs[id]
+                .fields
+                .iter()
+                .all(|f| self.comparable(f.ty)),
+            Type::Enum(id) => self.enums[id]
+                .variants
+                .iter()
+                .all(|v| v.fields.iter().all(|f| self.comparable(f.ty))),
+            _ => true,
+        }
+    }
+
+    /// For `==`: `x == none` and `x == 5` with `x: ?int` compare two `?int`.
+    fn align_optionals(&mut self, mut lhs: Expr, mut rhs: Expr) -> (Expr, Expr) {
+        if matches!(lhs.ty, Type::Optional(_))
+            && rhs.ty != lhs.ty
+            && self.convertible(rhs.ty, lhs.ty)
+        {
+            rhs = self.coerce(rhs, lhs.ty, "the right side");
+        } else if matches!(rhs.ty, Type::Optional(_))
+            && lhs.ty != rhs.ty
+            && self.convertible(lhs.ty, rhs.ty)
+        {
+            lhs = self.coerce(lhs, rhs.ty, "the left side");
+        }
+        (lhs, rhs)
+    }
+
+    /// `a ?? b`: `a` when it is there, else `b`.
+    fn coalesce(&mut self, lhs: Expr, rhs: Expr, span: Span) -> Expr {
+        let Type::Optional(id) = lhs.ty else {
+            if lhs.ty != Type::Error {
+                self.report(
+                    Diagnostic::error(
+                        "E0201",
+                        format!(
+                            "`??` needs an optional on its left, but this is {}",
+                            self.a_type(lhs.ty)
+                        ),
+                        lhs.span,
+                    )
+                    .with_help(
+                        "only a `?T` can be `none`, so only it has something to fall back from",
+                    ),
+                );
+            }
+            return error_expr(span);
+        };
+        let inner = self.optionals[id];
+        if rhs.ty == Type::Error {
+            return error_expr(span);
+        }
+        // `a ?? b` with `b` optional too stays optional: `a ?? b ?? 0`.
+        let (rhs, ty) = if rhs.ty == lhs.ty || rhs.ty == Type::NoneLit {
+            (self.coerce(rhs, lhs.ty, "the fallback"), lhs.ty)
+        } else {
+            let rhs = self.coerce(rhs, inner, "the fallback");
+            let ty = if rhs.ty == inner { inner } else { Type::Error };
+            (rhs, ty)
+        };
+        Expr {
+            kind: ExprKind::Coalesce {
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            },
+            ty,
+            span,
+        }
+    }
+
+    /// `value?`: the value inside, or return `none` or the error at once.
+    fn try_expr(&mut self, inner: &ast::Expr, span: Span) -> Expr {
+        let value = self.expr(inner);
+        if self.defer_depth > 0 {
+            self.report(
+                Diagnostic::error("E0220", "`?` cannot leave a `defer`", span)
+                    .with_help("deferred code runs while a block ends, so it must run to its end"),
+            );
+        }
+        let (ty, same_kind) = match value.ty {
+            Type::Error => return error_expr(span),
+            Type::Optional(id) => (
+                self.optionals[id],
+                matches!(self.ret, Type::Optional(_) | Type::Error),
+            ),
+            Type::Result(id) => (
+                self.results[id],
+                matches!(self.ret, Type::Result(_) | Type::Error),
+            ),
+            other => {
+                self.report(
+                    Diagnostic::error(
+                        "E0233",
+                        format!(
+                            "`?` works on `?T` and `!T`, but this is {}",
+                            self.a_type(other)
+                        ),
+                        value.span,
+                    )
+                    .with_help("a value that cannot be missing or fail needs no `?`"),
+                );
+                return error_expr(span);
+            }
+        };
+        if !same_kind {
+            let (what, wants) = if matches!(value.ty, Type::Optional(_)) {
+                ("`none`", "an optional, like `-> ?T`")
+            } else {
+                ("the error", "a fallible type, like `-> !T`")
+            };
+            self.report(
+                Diagnostic::error(
+                    "E0232",
+                    format!(
+                        "`?` returns {what} to the caller, but this function returns `{}`",
+                        self.tn(self.ret)
+                    ),
+                    span,
+                )
+                .with_help(format!(
+                    "make the function return {wants}, or handle the value here"
+                )),
+            );
+        }
+        Expr {
+            kind: ExprKind::Try(Box::new(value)),
+            ty,
+            span,
+        }
+    }
+
+    /// `a?.b` and `a?.m(args)`: `none` when `a` is, else `b` (or the call) on what is inside.
+    fn opt_chain(
+        &mut self,
+        value: Expr,
+        base: &ast::Expr,
+        name: &ast::Ident,
+        args: Option<&[ast::Arg]>,
+        span: Span,
+    ) -> Expr {
+        let inner = match value.ty {
+            Type::Optional(id) => self.optionals[id],
+            other => {
+                for arg in args.unwrap_or(&[]) {
+                    self.expr(&arg.value);
+                }
+                if other != Type::Error {
+                    self.report(
+                        Diagnostic::error(
+                            "E0234",
+                            format!(
+                                "`?.` needs an optional on its left, but this is {}",
+                                self.a_type(other)
+                            ),
+                            base.span,
+                        )
+                        .with_help(format!("use `.{}`; only a `?T` can be `none`", name.name)),
+                    );
+                }
+                return error_expr(span);
+            }
+        };
+        let tmp = self.hidden_local("chain", inner);
+        let receiver = Expr {
+            kind: ExprKind::Local(tmp),
+            ty: inner,
+            span: base.span,
+        };
+        let member = match args {
+            None => self.field_of(receiver, name, span),
+            Some(args) => self.method_call_on(receiver, base, name, args, span),
+        };
+        if member.ty == Type::Error {
+            return error_expr(span);
+        }
+        let ty = match member.ty {
+            Type::Void => Type::Void,
+            Type::Optional(_) => member.ty,
+            other => self.optional_of(other),
+        };
+        let present = match member.ty {
+            Type::Void | Type::Optional(_) => member,
+            _ => Expr {
+                kind: ExprKind::Some(Box::new(member)),
+                ty,
+                span,
+            },
+        };
+        let absent = if ty == Type::Void {
+            Expr {
+                kind: ExprKind::Block(Block::default()),
+                ty: Type::Void,
+                span,
+            }
+        } else {
+            Expr {
+                kind: ExprKind::None,
+                ty,
+                span,
+            }
+        };
+        Expr {
+            kind: ExprKind::Match {
+                scrutinee: Box::new(value),
+                arms: vec![
+                    Arm {
+                        pattern: Pat::Some(Box::new(Pat::Bind(tmp))),
+                        guard: None,
+                        body: present,
+                    },
+                    Arm {
+                        pattern: Pat::None,
+                        guard: None,
+                        body: absent,
+                    },
+                ],
+            },
+            ty,
+            span,
+        }
+    }
+
+    /// `if let pattern = value { ... } else { ... }`, written as a `match` with two arms.
+    /// With an optional or a fallible `value`, a pattern that is not `Some(..)`,
+    /// `none`, `Ok(..)` or `Err(..)` matches the value inside.
+    fn if_let(
+        &mut self,
+        pattern: &ast::Pattern,
+        value: &ast::Expr,
+        then_block: &ast::Block,
+        else_branch: Option<&ast::Expr>,
+        span: Span,
+        as_value: bool,
+    ) -> Expr {
+        let scrutinee = self.expr(value);
+        let sty = if self.expect_value(&scrutinee) {
+            scrutinee.ty
+        } else {
+            Type::Error
+        };
+        self.scopes.push(HashMap::new());
+        let mut bound = Vec::new();
+        let explicit = matches!(
+            &pattern.kind,
+            ast::PatternKind::Variant { path, .. } if path.len() == 1 && matches!(path[0].name.as_str(), "Some" | "Ok" | "Err")
+        ) || matches!(&pattern.kind, ast::PatternKind::Literal(e) if matches!(e.kind, ast::ExprKind::None))
+            || matches!(&pattern.kind, ast::PatternKind::Name(n) if n == "Ok");
+        let pat = match sty {
+            Type::Optional(id) if !explicit => {
+                let inner = self.optionals[id];
+                Pat::Some(Box::new(self.pattern(pattern, inner, &mut bound)))
+            }
+            Type::Result(id) if !explicit => {
+                let ok = self.results[id];
+                if ok == Type::Void {
+                    self.report(
+                        Diagnostic::error("E0202", "a `!void` has no value to bind", pattern.span)
+                            .with_help("use `Err(e)` to get the error"),
+                    );
+                    self.bind_unsupported(pattern);
+                    Pat::Wild
+                } else {
+                    Pat::Ok(Some(Box::new(self.pattern(pattern, ok, &mut bound))))
+                }
+            }
+            _ => self.pattern(pattern, sty, &mut bound),
+        };
+        let then_block = self.block(then_block, as_value);
+        self.scopes.pop();
+        let else_branch = else_branch.map(|e| Box::new(self.expr_as(e, as_value)));
+        let then_ty = then_block.ty();
+        let ty = self.if_type(then_ty, else_branch.as_deref(), span, as_value);
+        let then_expr = Expr {
+            kind: ExprKind::Block(then_block),
+            ty: then_ty,
+            span,
+        };
+        let else_expr = match else_branch {
+            Some(branch) => *branch,
+            None => Expr {
+                kind: ExprKind::Block(Block::default()),
+                ty: Type::Void,
+                span,
+            },
+        };
+        Expr {
+            kind: ExprKind::Match {
+                scrutinee: Box::new(scrutinee),
+                arms: vec![
+                    Arm {
+                        pattern: pat,
+                        guard: None,
+                        body: then_expr,
+                    },
+                    Arm {
+                        pattern: Pat::Wild,
+                        guard: None,
+                        body: else_expr,
+                    },
+                ],
+            },
+            ty,
+            span,
+        }
+    }
+
+    /// `Some(p)`, `Ok(p)`, `Err(p)` and `Ok` patterns, when `ty` is the type they are for.
+    fn wrapper_pattern(
+        &mut self,
+        name: &str,
+        fields: &[ast::Pattern],
+        ty: Type,
+        span: Span,
+        bound: &mut Vec<String>,
+    ) -> Option<Pat> {
+        let (inner, expected) = match (name, ty) {
+            ("Some", Type::Optional(id)) => (Some(self.optionals[id]), 1),
+            ("Ok", Type::Result(id)) => {
+                let ok = self.results[id];
+                if ok == Type::Void {
+                    (None, 0)
+                } else {
+                    (Some(ok), 1)
+                }
+            }
+            ("Err", Type::Result(_)) => (Some(Type::Failure), 1),
+            _ => return None,
+        };
+        if fields.len() != expected {
+            let plural = if expected == 1 { "" } else { "s" };
+            self.report(Diagnostic::error(
+                "E0228",
+                format!(
+                    "`{name}` has {expected} field{plural}, but this pattern has {}",
+                    fields.len()
+                ),
+                span,
+            ));
+            fields.iter().for_each(|p| self.bind_unsupported(p));
+            return Some(Pat::Wild);
+        }
+        let sub = inner.map(|inner| Box::new(self.pattern(&fields[0], inner, bound)));
+        Some(match (name, sub) {
+            ("Some", Some(sub)) => Pat::Some(sub),
+            ("Err", Some(sub)) => Pat::Err(sub),
+            (_, sub) => Pat::Ok(sub),
+        })
     }
 
     fn int_too_large(&mut self, text: &str, span: Span) -> Expr {
@@ -2849,9 +3474,13 @@ impl Checker {
 
     fn binary(&mut self, op: BinaryOp, lhs: Expr, rhs: Expr, span: Span) -> Expr {
         use BinaryOp::*;
+        let (lhs, rhs) = if matches!(op, Eq | NotEq) {
+            self.align_optionals(lhs, rhs)
+        } else {
+            (lhs, rhs)
+        };
         let (lt, rt) = (lhs.ty, rhs.ty);
         let unsupported = match op {
-            Coalesce => Some(("`??` is", 4)),
             Range | RangeInclusive => Some(("ranges outside a `for` loop are", 5)),
             In | NotIn => Some(("`in` is", 5)),
             Is => Some(("`is` is", 4)),
@@ -2866,6 +3495,10 @@ impl Checker {
             return error_expr(span);
         }
 
+        if op == Coalesce {
+            return self.coalesce(lhs, rhs, span);
+        }
+        let comparable = self.comparable(lt);
         let numeric = |t: Type| matches!(t, Type::Int | Type::Float);
         let ty = if lt == Type::Error || rt == Type::Error {
             Some(Type::Error)
@@ -2876,7 +3509,7 @@ impl Checker {
                 BitAnd | BitOr | BitXor | Shl | Shr if lt == Type::Int && rt == Type::Int => {
                     Some(Type::Int)
                 }
-                Eq | NotEq if lt == rt && lt != Type::Void => Some(Type::Bool),
+                Eq | NotEq if lt == rt && comparable => Some(Type::Bool),
                 Lt | LtEq | Gt | GtEq if lt == rt && (numeric(lt) || lt == Type::Str) => {
                     Some(Type::Bool)
                 }
@@ -2988,6 +3621,23 @@ impl Checker {
                 };
             }
             "string" | "int" | "float" => return self.conversion(name, args, span),
+            "error" => {
+                let params = [ParamSig {
+                    name: "message".into(),
+                    ty: Type::Str,
+                    default: None,
+                }];
+                let Some((mut args, _)) =
+                    self.match_args("error", &params, args, span, ArgsOf::Function)
+                else {
+                    return error_expr(span);
+                };
+                return Expr {
+                    kind: ExprKind::Builtin(Builtin::Error(Box::new(args.remove(0)))),
+                    ty: Type::Failure,
+                    span,
+                };
+            }
             _ => {}
         }
         if let Some(&id) = self.struct_ids.get(name) {
@@ -3090,13 +3740,11 @@ impl Checker {
                 },
             };
             let param = &params[index];
-            if self.expect_value(&value) {
-                self.expect_type(
-                    &value,
-                    param.ty,
-                    &format!("the {arg_word} `{}`", param.name),
-                );
-            }
+            let value = if value.ty == Type::NoneLit || self.expect_value(&value) {
+                self.coerce(value, param.ty, &format!("the {arg_word} `{}`", param.name))
+            } else {
+                value
+            };
             slots[index] = Some(value);
             order.push(index);
         }
@@ -3286,9 +3934,16 @@ fn fold(expr: &Expr) -> Result<Expr, Option<Diagnostic>> {
     let make = |kind, ty| Ok(Expr { kind, ty, span });
     let fail = |message: &str| Err(Some(Diagnostic::error("E0211", message.to_string(), span)));
     match &expr.kind {
-        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) => {
-            Ok(expr.clone())
-        }
+        ExprKind::Int(_)
+        | ExprKind::Float(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Str(_)
+        | ExprKind::None => Ok(expr.clone()),
+        ExprKind::Some(inner) => Ok(Expr {
+            kind: ExprKind::Some(Box::new(fold(inner)?)),
+            ty: expr.ty,
+            span,
+        }),
         ExprKind::Error => Err(None),
         ExprKind::Unary { op, expr: operand } => match (op, fold(operand)?.kind) {
             (UnaryOp::Neg, ExprKind::Int(v)) => match v.checked_neg() {

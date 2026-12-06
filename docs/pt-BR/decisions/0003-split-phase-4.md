@@ -13,7 +13,7 @@ grande demais para revisar e esconderia erros de design.
 | ----- | -------- | -------- |
 | 4a | structs e métodos | mergeada (#3) |
 | 4b | enums e `match` | mergeada (#4) |
-| 4c | optionals e erros: `?T`, `!T`, `?`, `if let` | próxima |
+| 4c | optionals e erros: `?T`, `!T`, `?`, `if let` | pronta (pull request aberto) |
 | 4d | interfaces e generics | planejada |
 
 ## Consequências

@@ -108,7 +108,7 @@ error[E0299]: names in `|` patterns are not supported yet
    |
 70 |         1 | y => print("or")
    |         ^^^^^
-   = help: this arrives in roadmap phase 4 (optionals, errors, interfaces and generics)
+   = help: this arrives in roadmap phase 4 (interfaces, generics and the rest of the type system)
 
 error[E0226]: this `match` has no arms
   --> tests/check/enum_errors.wh:73:12

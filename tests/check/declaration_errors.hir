@@ -25,12 +25,12 @@ error[E0213]: the function `twice` is defined twice
   |    ^^^^^
   = help: choose another name for this function
 
-error[E0212]: `main` must take no parameters and return nothing
+error[E0212]: `main` must take no parameters and return nothing (or `!void`)
  --> tests/check/declaration_errors.wh:9:4
   |
 9 | fn main(args: string) {
   |    ^^^^
-  = help: declare it as `fn main() { ... }`
+  = help: declare it as `fn main() { ... }` or `fn main() -> !void { ... }`
 
 error[E0210]: the number `9223372036854775808` is too large for `int`
   --> tests/check/declaration_errors.wh:10:15
