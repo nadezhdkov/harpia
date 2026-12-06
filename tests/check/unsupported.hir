@@ -5,65 +5,72 @@ error[E0299]: imports are not supported yet
   | ^^^^^^^^^^^^^
   = help: this arrives in roadmap phase 6 (standard library)
 
-error[E0299]: structs are not supported yet
- --> tests/check/unsupported.wh:3:8
+error[E0299]: classes are not supported yet
+ --> tests/check/unsupported.wh:3:7
   |
-3 | struct Point {
-  |        ^^^^^
-  = help: this arrives in roadmap phase 4 (structs, enums, optionals and errors)
+3 | class Point {
+  |       ^^^^^
+  = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
+
+error[E0299]: generic structs are not supported yet
+ --> tests/check/unsupported.wh:7:13
+  |
+7 | struct Pair[A, B] {
+  |             ^
+  = help: this arrives in roadmap phase 4 (enums, match, optionals, errors, interfaces and generics)
 
 error[E0299]: attributes are not supported yet
- --> tests/check/unsupported.wh:7:1
-  |
-7 | @inline
-  | ^^^^^^^
-  = help: this arrives in roadmap phase 10 (attributes)
+  --> tests/check/unsupported.wh:12:1
+   |
+12 | @inline
+   | ^^^^^^^
+   = help: this arrives in roadmap phase 10 (attributes)
 
 error[E0299]: optional types are not supported yet
- --> tests/check/unsupported.wh:8:24
-  |
-8 | fn pick(flag: bool) -> ?int = none
-  |                        ^^^^
-  = help: this arrives in roadmap phase 4 (structs, enums, optionals and errors)
+  --> tests/check/unsupported.wh:13:24
+   |
+13 | fn pick(flag: bool) -> ?int = none
+   |                        ^^^^
+   = help: this arrives in roadmap phase 4 (enums, match, optionals, errors, interfaces and generics)
 
 error[E0299]: optionals are not supported yet
- --> tests/check/unsupported.wh:8:31
-  |
-8 | fn pick(flag: bool) -> ?int = none
-  |                               ^^^^
-  = help: this arrives in roadmap phase 4 (structs, enums, optionals and errors)
+  --> tests/check/unsupported.wh:13:31
+   |
+13 | fn pick(flag: bool) -> ?int = none
+   |                               ^^^^
+   = help: this arrives in roadmap phase 4 (enums, match, optionals, errors, interfaces and generics)
 
 error[E0299]: lists are not supported yet
-  --> tests/check/unsupported.wh:11:17
+  --> tests/check/unsupported.wh:16:17
    |
-11 |     let items = [1, 2, 3]
+16 |     let items = [1, 2, 3]
    |                 ^^^^^^^^^
    = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
 error[E0299]: ranges outside a `for` loop are not supported yet
-  --> tests/check/unsupported.wh:12:13
+  --> tests/check/unsupported.wh:17:13
    |
-12 |     let r = 0..3
+17 |     let r = 0..3
    |             ^^^^
    = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
 error[E0299]: looping over the characters of a string is not supported yet
-  --> tests/check/unsupported.wh:13:14
+  --> tests/check/unsupported.wh:18:14
    |
-13 |     for c in "abc" {
+18 |     for c in "abc" {
    |              ^^^^^
    = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
 error[E0299]: `for` with several variables is not supported yet
-  --> tests/check/unsupported.wh:16:9
+  --> tests/check/unsupported.wh:21:9
    |
-16 |     for i, n in items {
+21 |     for i, n in items {
    |         ^^^^
    = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
 
 error[E0299]: `if let` is not supported yet
-  --> tests/check/unsupported.wh:19:12
+  --> tests/check/unsupported.wh:24:12
    |
-19 |     if let x = pick(true) {
+24 |     if let x = pick(true) {
    |            ^
-   = help: this arrives in roadmap phase 4 (structs, enums, optionals and errors)
+   = help: this arrives in roadmap phase 4 (enums, match, optionals, errors, interfaces and generics)

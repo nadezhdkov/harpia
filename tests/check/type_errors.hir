@@ -64,7 +64,7 @@ error[E0215]: `half` has no parameter named `m`
    |
 18 |     half(m: 3)
    |          ^
-   = help: its parameters are `n`
+   = help: did you mean `n`?
 
 error[E0206]: cannot assign to `say`, which is a function
   --> tests/check/type_errors.wh:19:5

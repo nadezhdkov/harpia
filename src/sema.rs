@@ -11,7 +11,10 @@ use std::collections::HashMap;
 
 use crate::ast::{self, BinaryOp, LetKind, UnaryOp};
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, Block, Builtin, Expr, ExprKind, Function, Local, LocalId, Stmt, Type};
+use crate::hir::{
+    self, Block, Builtin, Expr, ExprKind, FieldDef, Function, Local, LocalId, Place, Receiver,
+    Stmt, StructDef, StructId, Type,
+};
 use crate::span::Span;
 
 pub struct CheckResult {
@@ -38,9 +41,15 @@ pub fn check(program: &ast::Program) -> CheckResult {
 
 const BUILTINS: &[&str] = &["print", "input", "string", "int", "float"];
 
+/// Type names the language defines, which a struct cannot take.
+const BUILTIN_TYPES: &[&str] = &[
+    "int", "i64", "float", "f64", "bool", "string", "void", "i8", "i16", "i32", "u8", "u16", "u32",
+    "u64", "usize", "uint", "byte", "f32", "char",
+];
+
 fn phase_name(phase: u8) -> &'static str {
     match phase {
-        4 => "structs, enums, optionals and errors",
+        4 => "enums, match, optionals, errors, interfaces and generics",
         5 => "runtime: classes, lists and maps",
         6 => "standard library",
         8 => "interop",
@@ -61,11 +70,29 @@ struct ParamSig {
 
 #[derive(Debug, Clone)]
 struct Signature {
+    /// `area`, or `Circle.area` for a method.
     name: String,
     /// The function name, where errors about the signature point.
     span: Span,
+    receiver: Option<Receiver>,
     params: Vec<ParamSig>,
     ret: Type,
+}
+
+/// What the checker knows about a struct beyond its `StructDef`.
+#[derive(Debug, Clone)]
+struct StructInfo {
+    span: Span,
+    /// Default values of the fields, in field order.
+    defaults: Vec<Option<Expr>>,
+    methods: HashMap<String, usize>,
+}
+
+/// What `match_args` is matching: messages speak of arguments or of fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ArgsOf {
+    Function,
+    Struct,
 }
 
 #[derive(Debug, Clone)]
@@ -100,6 +127,9 @@ struct Checker {
     diagnostics: Vec<Diagnostic>,
     functions: Vec<Signature>,
     function_ids: HashMap<String, usize>,
+    structs: Vec<StructDef>,
+    struct_info: Vec<StructInfo>,
+    struct_ids: HashMap<String, StructId>,
     consts: HashMap<String, Expr>,
     /// Declarations already reported as not supported yet: uses of their
     /// names are not reported again.
@@ -115,16 +145,24 @@ struct Checker {
     defer_depth: usize,
     /// Locals that are the variable of a `for` loop.
     for_vars: std::collections::HashSet<LocalId>,
+    /// The `self` of the method being checked.
+    self_local: Option<LocalId>,
 }
 
-/// "a `string`", "an `int`".
-fn a_type(ty: Type) -> String {
-    let article = if ty.name().starts_with(['a', 'e', 'i', 'o', 'u']) {
-        "an"
-    } else {
-        "a"
-    };
-    format!("{article} `{}`", ty.name())
+/// The place an expression reads, if it reads a local or a field of one.
+fn as_place(expr: &Expr) -> Option<Place> {
+    match &expr.kind {
+        ExprKind::Local(local) => Some(Place {
+            local: *local,
+            fields: Vec::new(),
+        }),
+        ExprKind::Field { expr, field } => {
+            let mut place = as_place(expr)?;
+            place.fields.push(*field);
+            Some(place)
+        }
+        _ => None,
+    }
 }
 
 fn error_expr(span: Span) -> Expr {
@@ -177,6 +215,22 @@ impl Checker {
     // Errors
     // -----------------------------------------------------------------------
 
+    /// The name of a type, as the programmer writes it.
+    fn tn(&self, ty: Type) -> String {
+        ty.name(&self.structs)
+    }
+
+    /// "a `string`", "an `int`".
+    fn a_type(&self, ty: Type) -> String {
+        let name = self.tn(ty);
+        let article = if name.starts_with(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U']) {
+            "an"
+        } else {
+            "a"
+        };
+        format!("{article} `{name}`")
+    }
+
     fn report(&mut self, diagnostic: Diagnostic) {
         self.diagnostics.push(diagnostic);
     }
@@ -221,8 +275,8 @@ impl Checker {
             "E0202",
             format!(
                 "{what} should be `{}`, but this is `{}`",
-                expected.name(),
-                expr.ty.name()
+                self.tn(expected),
+                self.tn(expr.ty)
             ),
             expr.span,
         );
@@ -259,6 +313,27 @@ impl Checker {
     // -----------------------------------------------------------------------
 
     fn program(&mut self, program: &ast::Program) -> Option<hir::Program> {
+        // Declarations come in passes, so any item can use any other, wherever
+        // it is written: struct names, then constants, then fields, then
+        // function signatures, then bodies.
+        let mut structs = Vec::new();
+        for item in &program.items {
+            if let ast::ItemKind::Struct(decl) = &item.kind
+                && let Some(id) = self.declare_struct(decl)
+            {
+                structs.push((id, decl));
+            }
+        }
+        for item in &program.items {
+            if let ast::ItemKind::Const(decl) = &item.kind {
+                self.global_const(decl);
+            }
+        }
+        for &(id, decl) in &structs {
+            self.struct_fields(id, decl);
+        }
+        self.check_struct_cycles();
+
         let mut bodies = Vec::new();
         for item in &program.items {
             if let Some(attr) = item.attrs.first() {
@@ -266,14 +341,43 @@ impl Checker {
             }
             match &item.kind {
                 ast::ItemKind::Fn(decl) => {
-                    if let Some(id) = self.declare_fn(decl) {
+                    if let Some(id) = self.declare_fn(decl, None) {
                         bodies.push((id, decl));
                     }
                 }
-                ast::ItemKind::Const(decl) => self.global_const(decl),
+                ast::ItemKind::Const(_) => {}
                 ast::ItemKind::Struct(decl) => {
-                    self.unsupported("structs are", 4, decl.name.span);
-                    self.unsupported_names.insert(decl.name.name.clone());
+                    let Some(&(owner, _)) = structs.iter().find(|(_, d)| std::ptr::eq(*d, decl))
+                    else {
+                        continue;
+                    };
+                    for member in &decl.members {
+                        if let Some(attr) = member.attrs.first() {
+                            self.unsupported("attributes are", 10, attr.span);
+                        }
+                        match &member.kind {
+                            ast::MemberKind::Method(method) => {
+                                let receiver = Receiver {
+                                    owner,
+                                    mutable: method.is_mut,
+                                };
+                                if let Some(id) = self.declare_fn(method, Some(receiver)) {
+                                    bodies.push((id, method));
+                                }
+                            }
+                            ast::MemberKind::Init { .. } => self.report(
+                                Diagnostic::error("E0299", "`init` in a struct is not supported", member.span)
+                                    .with_help(format!(
+                                        "create the value with `{}(field: value, ...)`; `init` arrives with classes in roadmap phase 5",
+                                        decl.name.name
+                                    )),
+                            ),
+                            ast::MemberKind::Deinit(_) => {
+                                self.unsupported("`deinit` is", 5, member.span)
+                            }
+                            ast::MemberKind::Field(_) => {}
+                        }
+                    }
                 }
                 ast::ItemKind::Class(decl) => {
                     self.unsupported("classes are", 5, decl.name.span);
@@ -296,15 +400,157 @@ impl Checker {
         }
 
         let main = self.check_main();
+        // Methods come after the functions in `bodies`; ids follow declaration order.
+        bodies.sort_by_key(|(id, _)| *id);
         let mut functions = Vec::with_capacity(bodies.len());
         for (id, decl) in bodies {
             debug_assert_eq!(id, functions.len());
             functions.push(self.check_fn(id, decl));
         }
         Some(hir::Program {
+            structs: self.structs.clone(),
             functions,
             main: main?,
         })
+    }
+
+    /// Registers a struct's name; its fields come later, once every type name is known.
+    fn declare_struct(&mut self, decl: &ast::TypeDecl) -> Option<StructId> {
+        let name = &decl.name.name;
+        if let Some(generic) = decl.generics.first() {
+            self.unsupported("generic structs are", 4, generic.name.span);
+            self.unsupported_names.insert(name.clone());
+            return None;
+        }
+        if let Some(interface) = decl.implements.first() {
+            self.unsupported("`implements` is", 4, interface.span);
+        }
+        let taken = if BUILTIN_TYPES.contains(&name.as_str()) {
+            Some(format!("`{name}` is a built-in type"))
+        } else if self.struct_ids.contains_key(name) {
+            Some(format!("the struct `{name}` is defined twice"))
+        } else {
+            None
+        };
+        if let Some(message) = taken {
+            self.report(
+                Diagnostic::error("E0213", message, decl.name.span)
+                    .with_help("choose another name for this struct"),
+            );
+            return None;
+        }
+        let id = self.structs.len();
+        self.structs.push(StructDef {
+            name: name.clone(),
+            fields: Vec::new(),
+        });
+        self.struct_info.push(StructInfo {
+            span: decl.name.span,
+            defaults: Vec::new(),
+            methods: HashMap::new(),
+        });
+        self.struct_ids.insert(name.clone(), id);
+        Some(id)
+    }
+
+    fn struct_fields(&mut self, id: StructId, decl: &ast::TypeDecl) {
+        for member in &decl.members {
+            let ast::MemberKind::Field(field) = &member.kind else {
+                continue;
+            };
+            if field.is_weak {
+                self.unsupported("`weak` fields are", 5, member.span);
+            }
+            let ty = self.resolve_type(&field.ty);
+            if ty == Type::Void {
+                self.report(Diagnostic::error(
+                    "E0202",
+                    "a field cannot have the type `void`",
+                    field.ty.span,
+                ));
+            }
+            if self.structs[id]
+                .fields
+                .iter()
+                .any(|f| f.name == field.name.name)
+            {
+                self.report(Diagnostic::error(
+                    "E0207",
+                    format!("the field `{}` is declared twice", field.name.name),
+                    field.name.span,
+                ));
+                continue;
+            }
+            let default = field.default.as_ref().and_then(|default| {
+                let value = self.expr(default);
+                self.expect_type(&value, ty, "the default value");
+                self.const_value(&value)
+            });
+            self.structs[id].fields.push(FieldDef {
+                name: field.name.name.clone(),
+                ty,
+            });
+            self.struct_info[id].defaults.push(default);
+        }
+    }
+
+    /// A struct holds its fields by value, so it cannot hold itself, even
+    /// through other structs: its size would be infinite.
+    fn check_struct_cycles(&mut self) {
+        // 0: not visited, 1: on the current path, 2: done.
+        fn visit(
+            structs: &[StructDef],
+            id: StructId,
+            state: &mut [u8],
+            path: &mut Vec<String>,
+        ) -> Option<Vec<String>> {
+            match state[id] {
+                1 => return Some(path.clone()),
+                2 => return None,
+                _ => {}
+            }
+            state[id] = 1;
+            for field in &structs[id].fields {
+                if let Type::Struct(inner) = field.ty {
+                    path.push(field.name.clone());
+                    if let Some(cycle) = visit(structs, inner, state, path) {
+                        return Some(cycle);
+                    }
+                    path.pop();
+                }
+            }
+            state[id] = 2;
+            None
+        }
+        let mut state = vec![0u8; self.structs.len()];
+        for id in 0..self.structs.len() {
+            if state[id] != 0 {
+                continue;
+            }
+            let mut path = Vec::new();
+            if let Some(cycle) = visit(&self.structs, id, &mut state, &mut path) {
+                let name = &self.structs[id].name;
+                let through = cycle.join(".");
+                self.report(
+                    Diagnostic::error(
+                        "E0223",
+                        format!("the struct `{name}` contains itself, through `{through}`"),
+                        self.struct_info[id].span,
+                    )
+                    .with_help(
+                        "a struct holds its fields by value, so its size would be infinite; \
+                         classes, which hold references, arrive in roadmap phase 5",
+                    ),
+                );
+                // Break the cycle, so later stages can still work on the program.
+                for field in &mut self.structs[id].fields {
+                    if matches!(field.ty, Type::Struct(_)) {
+                        field.ty = Type::Error;
+                    }
+                }
+                state.iter_mut().for_each(|s| *s = 0);
+            }
+        }
     }
 
     fn check_main(&mut self) -> Option<usize> {
@@ -350,10 +596,14 @@ impl Checker {
                         Type::Error
                     }
                     name if self.unsupported_names.contains(name) => Type::Error,
+                    name if self.struct_ids.contains_key(name) => {
+                        Type::Struct(self.struct_ids[name])
+                    }
                     name => {
                         let mut diagnostic =
                             Diagnostic::error("E0204", format!("unknown type `{name}`"), ty.span);
-                        let known = ["int", "float", "bool", "string", "void"];
+                        let mut known: Vec<&str> = vec!["int", "float", "bool", "string", "void"];
+                        known.extend(self.struct_ids.keys().map(String::as_str));
                         if let Some(similar) = closest(name, known.into_iter()) {
                             diagnostic = diagnostic.with_help(format!("did you mean `{similar}`?"));
                         }
@@ -397,17 +647,39 @@ impl Checker {
         }
     }
 
-    fn declare_fn(&mut self, decl: &ast::FnDecl) -> Option<usize> {
+    fn declare_fn(&mut self, decl: &ast::FnDecl, receiver: Option<Receiver>) -> Option<usize> {
         let name = &decl.name.name;
-        if self.function_ids.contains_key(name) || BUILTINS.contains(&name.as_str()) {
-            let message = if BUILTINS.contains(&name.as_str()) {
-                format!("`{name}` is a built-in function")
+        let taken = match receiver {
+            Some(Receiver { owner, .. }) => {
+                let def = &self.structs[owner];
+                if def.fields.iter().any(|f| &f.name == name) {
+                    Some(format!("`{}` already has a field named `{name}`", def.name))
+                } else if self.struct_info[owner].methods.contains_key(name) {
+                    Some(format!("the method `{}.{name}` is defined twice", def.name))
+                } else {
+                    None
+                }
+            }
+            None if BUILTINS.contains(&name.as_str()) => {
+                Some(format!("`{name}` is a built-in function"))
+            }
+            None if self.struct_ids.contains_key(name) => {
+                Some(format!("`{name}` is already the name of a struct"))
+            }
+            None if self.function_ids.contains_key(name) => {
+                Some(format!("the function `{name}` is defined twice"))
+            }
+            None => None,
+        };
+        if let Some(message) = taken {
+            let what = if receiver.is_some() {
+                "method"
             } else {
-                format!("the function `{name}` is defined twice")
+                "function"
             };
             self.report(
                 Diagnostic::error("E0213", message, decl.name.span)
-                    .with_help("choose another name for this function"),
+                    .with_help(format!("choose another name for this {what}")),
             );
             return None;
         }
@@ -449,13 +721,25 @@ impl Checker {
         };
 
         let id = self.functions.len();
+        let full_name = match receiver {
+            Some(r) => format!("{}.{name}", self.structs[r.owner].name),
+            None => name.clone(),
+        };
         self.functions.push(Signature {
-            name: name.clone(),
+            name: full_name,
             span: decl.name.span,
+            receiver,
             params,
             ret,
         });
-        self.function_ids.insert(name.clone(), id);
+        match receiver {
+            Some(r) => {
+                self.struct_info[r.owner].methods.insert(name.clone(), id);
+            }
+            None => {
+                self.function_ids.insert(name.clone(), id);
+            }
+        }
         Some(id)
     }
 
@@ -523,10 +807,19 @@ impl Checker {
         self.locals = Vec::new();
         self.scopes = vec![HashMap::new()];
         self.ret = sig.ret;
-        self.param_count = sig.params.len();
+        self.param_count = sig.params.len() + usize::from(sig.receiver.is_some());
         self.loops = Vec::new();
         self.defer_depth = 0;
         self.for_vars.clear();
+        // `self` is local 0 of a method. It is a keyword, so it is not in any scope.
+        self.self_local = sig.receiver.map(|r| {
+            self.locals.push(Local {
+                name: "self".into(),
+                ty: Type::Struct(r.owner),
+                mutable: r.mutable,
+            });
+            0
+        });
 
         let params = sig
             .params
@@ -561,7 +854,7 @@ impl Checker {
                             format!(
                                 "`{}` should return `{}`, but it can end without `return`",
                                 sig.name,
-                                sig.ret.name()
+                                self.tn(sig.ret)
                             ),
                             decl.name.span,
                         )
@@ -588,6 +881,7 @@ impl Checker {
 
         Function {
             name: sig.name,
+            receiver: sig.receiver,
             params,
             ret: sig.ret,
             locals: std::mem::take(&mut self.locals),
@@ -777,7 +1071,7 @@ impl Checker {
                         if t == Type::Void {
                             "no value".to_string()
                         } else {
-                            a_type(t)
+                            self.a_type(t)
                         }
                     };
                     let mut diagnostic = Diagnostic::error(
@@ -825,7 +1119,7 @@ impl Checker {
                     Type::Error => {}
                     Type::Str => self.unsupported("looping over the characters of a string is", 5, iter.span),
                     ty => self.report(
-                        Diagnostic::error("E0221", format!("cannot loop over `{}`", ty.name()), iter.span)
+                        Diagnostic::error("E0221", format!("cannot loop over `{}`", self.tn(ty)), iter.span)
                             .with_help("loop over a range of numbers: `for i in 0..n`, or `0..=n` to include `n`"),
                     ),
                 }
@@ -942,63 +1236,73 @@ impl Checker {
     }
 
     fn assign(&mut self, target: &ast::Expr, op: ast::AssignOp, value: &ast::Expr) -> Option<Stmt> {
-        let name = match &target.kind {
-            ast::ExprKind::Name(name) => name,
+        let (place, ty) = match &target.kind {
+            ast::ExprKind::Name(name) => {
+                let local = match self.lookup(name) {
+                    Some(Binding::Local(local)) => local,
+                    Some(Binding::Const(_)) => {
+                        self.report(Diagnostic::error(
+                            "E0206",
+                            format!("cannot change the constant `{name}`"),
+                            target.span,
+                        ));
+                        self.expr(value);
+                        return None;
+                    }
+                    None if self.function_ids.contains_key(name)
+                        || BUILTINS.contains(&name.as_str()) =>
+                    {
+                        self.report(Diagnostic::error(
+                            "E0206",
+                            format!("cannot assign to `{name}`, which is a function"),
+                            target.span,
+                        ));
+                        self.expr(value);
+                        return None;
+                    }
+                    None => {
+                        self.unknown_name(name, target.span);
+                        self.expr(value);
+                        return None;
+                    }
+                };
+                let place = Place {
+                    local,
+                    fields: Vec::new(),
+                };
+                (place, self.locals[local].ty)
+            }
+            ast::ExprKind::Field { .. } => {
+                let lhs = self.expr(target);
+                if lhs.ty == Type::Error {
+                    self.expr(value);
+                    return None;
+                }
+                let Some(place) = as_place(&lhs) else {
+                    self.report(
+                        Diagnostic::error(
+                            "E0206",
+                            "cannot change a field of a value that is not stored in a variable",
+                            target.span,
+                        )
+                        .with_help("store the value in a `var` first, then change its field"),
+                    );
+                    self.expr(value);
+                    return None;
+                };
+                (place, lhs.ty)
+            }
             ast::ExprKind::Tuple(_) => {
                 self.unsupported("assigning several values at once is", 4, target.span);
                 return None;
             }
             _ => {
-                self.unsupported("assigning to fields and elements is", 4, target.span);
+                self.unsupported("assigning to elements is", 5, target.span);
                 return None;
             }
         };
         let value = self.expr(value);
-        let local = match self.lookup(name) {
-            Some(Binding::Local(local)) => local,
-            Some(Binding::Const(_)) => {
-                self.report(Diagnostic::error(
-                    "E0206",
-                    format!("cannot change the constant `{name}`"),
-                    target.span,
-                ));
-                return None;
-            }
-            None if self.function_ids.contains_key(name) || BUILTINS.contains(&name.as_str()) => {
-                self.report(Diagnostic::error(
-                    "E0206",
-                    format!("cannot assign to `{name}`, which is a function"),
-                    target.span,
-                ));
-                return None;
-            }
-            None => {
-                self.unknown_name(name, target.span);
-                return None;
-            }
-        };
-
-        let info = self.locals[local].clone();
-        if !info.mutable {
-            let is_param = local < self.param_count;
-            let help = if is_param {
-                format!("parameters cannot change; copy it first: `var {name} = {name}`")
-            } else if self.for_vars.contains(&local) {
-                format!(
-                    "the variable of a `for` loop cannot change; copy it first: `var {name} = {name}`"
-                )
-            } else {
-                format!("declare it with `var` to allow changes: `var {name} = ...`")
-            };
-            self.report(
-                Diagnostic::error(
-                    "E0206",
-                    format!("cannot change `{name}`, declared with `let`"),
-                    target.span,
-                )
-                .with_help(help),
-            );
-        }
+        self.check_mutable(&place, target.span, None);
 
         let value = match op {
             ast::AssignOp::Assign => value,
@@ -1010,17 +1314,97 @@ impl Checker {
                     ast::AssignOp::Div => BinaryOp::Div,
                     _ => BinaryOp::Rem,
                 };
-                let current = Expr {
-                    kind: ExprKind::Local(local),
-                    ty: info.ty,
-                    span: target.span,
-                };
+                let current = self.place_expr(&place, target.span);
                 let span = Span::new(target.span.start, value.span.end);
                 self.binary(op, current, value, span)
             }
         };
-        self.expect_type(&value, info.ty, &format!("the new value of `{name}`"));
-        Some(Stmt::Assign { local, value })
+        let text = self.place_text(&place);
+        self.expect_type(&value, ty, &format!("the new value of `{text}`"));
+        Some(Stmt::Assign { place, value })
+    }
+
+    /// `p.pos.x`, as the programmer wrote it.
+    fn place_text(&self, place: &Place) -> String {
+        let mut text = self.locals[place.local].name.clone();
+        let mut ty = self.locals[place.local].ty;
+        for &field in &place.fields {
+            let Type::Struct(id) = ty else { break };
+            let def = &self.structs[id].fields[field];
+            text.push('.');
+            text.push_str(&def.name);
+            ty = def.ty;
+        }
+        text
+    }
+
+    /// Reading a place, for `x += 1`.
+    fn place_expr(&self, place: &Place, span: Span) -> Expr {
+        let mut expr = Expr {
+            kind: ExprKind::Local(place.local),
+            ty: self.locals[place.local].ty,
+            span,
+        };
+        for &field in &place.fields {
+            let Type::Struct(id) = expr.ty else { break };
+            let ty = self.structs[id].fields[field].ty;
+            expr = Expr {
+                kind: ExprKind::Field {
+                    expr: Box::new(expr),
+                    field,
+                },
+                ty,
+                span,
+            };
+        }
+        expr
+    }
+
+    /// Reports a change to a place whose variable cannot change: by an
+    /// assignment, or by calling the `mut fn` named `method` on it.
+    fn check_mutable(&mut self, place: &Place, span: Span, method: Option<&str>) {
+        let local = place.local;
+        if self.locals[local].mutable {
+            return;
+        }
+        let text = self.place_text(place);
+        let root = self.locals[local].name.clone();
+        let action = match method {
+            Some(method) => format!("cannot call `mut fn {method}` on `{text}`"),
+            None => format!("cannot change `{text}`"),
+        };
+        let (reason, help) = if self.self_local == Some(local) {
+            (
+                ", because this method is not `mut fn`".to_string(),
+                "declare the method with `mut fn` to let it change `self`".to_string(),
+            )
+        } else {
+            let (what, help) = if local < self.param_count {
+                (
+                    "a parameter",
+                    format!("parameters cannot change; copy it first: `var {root} = {root}`"),
+                )
+            } else if self.for_vars.contains(&local) {
+                (
+                    "the variable of a `for` loop",
+                    format!(
+                        "the variable of a `for` loop cannot change; copy it first: `var {root} = {root}`"
+                    ),
+                )
+            } else {
+                (
+                    "declared with `let`",
+                    format!("declare it with `var` to allow changes: `var {root} = ...`"),
+                )
+            };
+            let reason = if place.fields.is_empty() {
+                format!(", {what}")
+            } else {
+                format!(", because `{root}` is {what}")
+            };
+            (reason, help)
+        };
+        self.report(Diagnostic::error("E0206", format!("{action}{reason}"), span).with_help(help));
     }
 
     fn return_stmt(&mut self, value: Option<&ast::Expr>, span: Span) -> Stmt {
@@ -1036,7 +1420,7 @@ impl Checker {
                     "E0202",
                     format!(
                         "this function returns `{}`, so `return` needs a value",
-                        self.ret.name()
+                        self.tn(self.ret)
                     ),
                     span,
                 ));
@@ -1050,7 +1434,7 @@ impl Checker {
                     Diagnostic::error("E0202", "this function does not return a value", value.span)
                         .with_help(format!(
                             "add `-> {}` after the parameters to return it",
-                            value.ty.name()
+                            self.tn(value.ty)
                         )),
                 );
             }
@@ -1098,11 +1482,28 @@ impl Checker {
             ast::ExprKind::Duration(_) => self.unsupported_expr("durations are", 6, span),
             ast::ExprKind::Char(_) => self.unsupported_expr("the `char` type is", 4, span),
             ast::ExprKind::None => self.unsupported_expr("optionals are", 4, span),
-            ast::ExprKind::SelfValue => self.unsupported_expr("`self` is", 4, span),
+            ast::ExprKind::SelfValue => match self.self_local {
+                Some(local) => Expr {
+                    kind: ExprKind::Local(local),
+                    ty: self.locals[local].ty,
+                    span,
+                },
+                None => {
+                    self.report(
+                        Diagnostic::error("E0224", "`self` exists only inside methods", span)
+                            .with_help("methods are the `fn` declared inside a `struct`"),
+                    );
+                    error_expr(span)
+                }
+            },
             ast::ExprKind::List(_) => self.unsupported_expr("lists are", 5, span),
             ast::ExprKind::Map(_) => self.unsupported_expr("maps are", 5, span),
             ast::ExprKind::Tuple(_) => self.unsupported_expr("tuples are", 4, span),
-            ast::ExprKind::Field { .. } => self.unsupported_expr("fields and methods are", 4, span),
+            ast::ExprKind::Field {
+                expr: base,
+                name,
+                optional,
+            } => self.field(base, name, *optional, span),
             ast::ExprKind::Index { .. } | ast::ExprKind::Slice { .. } => {
                 self.unsupported_expr("indexing is", 5, span)
             }
@@ -1176,7 +1577,7 @@ impl Checker {
                     )
                     .with_help(format!(
                         "add `else {{ ... }}` ending with {}",
-                        a_type(then_ty)
+                        self.a_type(then_ty)
                     )),
                 );
                 Type::Error
@@ -1192,8 +1593,8 @@ impl Checker {
                         "E0218",
                         format!(
                             "the branches of this `if` have different types: `{}` and `{}`",
-                            a.name(),
-                            b.name()
+                            self.tn(a),
+                            self.tn(b)
                         ),
                         at,
                     );
@@ -1216,6 +1617,196 @@ impl Checker {
             },
             ty,
             span,
+        }
+    }
+
+    fn field(&mut self, base: &ast::Expr, name: &ast::Ident, optional: bool, span: Span) -> Expr {
+        let value = self.expr(base);
+        if optional {
+            return self.unsupported_expr("`?.` is", 4, span);
+        }
+        let id = match value.ty {
+            Type::Struct(id) => id,
+            Type::Error => return error_expr(span),
+            Type::Str => return self.unsupported_expr("properties of strings are", 5, span),
+            Type::Void | Type::Never => {
+                self.expect_value(&value);
+                return error_expr(span);
+            }
+            ty => {
+                self.report(Diagnostic::error(
+                    "E0222",
+                    format!("`{}` has no fields", self.tn(ty)),
+                    name.span,
+                ));
+                return error_expr(span);
+            }
+        };
+        let def = &self.structs[id];
+        if let Some(field) = def.fields.iter().position(|f| f.name == name.name) {
+            return Expr {
+                ty: def.fields[field].ty,
+                kind: ExprKind::Field {
+                    expr: Box::new(value),
+                    field,
+                },
+                span,
+            };
+        }
+        let struct_name = def.name.clone();
+        let diagnostic = if self.struct_info[id].methods.contains_key(&name.name) {
+            Diagnostic::error(
+                "E0222",
+                format!(
+                    "`{}` is a method of `{struct_name}`, not a field",
+                    name.name
+                ),
+                name.span,
+            )
+            .with_help(format!("call it: `.{}()`", name.name))
+        } else {
+            self.no_member(id, &name.name, "field", name.span)
+        };
+        self.report(diagnostic);
+        error_expr(span)
+    }
+
+    /// "`Point` has no field named `z`", with a suggestion.
+    fn no_member(&self, id: StructId, name: &str, what: &str, span: Span) -> Diagnostic {
+        let def = &self.structs[id];
+        let info = &self.struct_info[id];
+        let mut diagnostic = Diagnostic::error(
+            "E0222",
+            format!("`{}` has no {what} named `{name}`", def.name),
+            span,
+        );
+        let candidates = def
+            .fields
+            .iter()
+            .map(|f| f.name.as_str())
+            .chain(info.methods.keys().map(String::as_str));
+        if let Some(similar) = closest(name, candidates) {
+            diagnostic = diagnostic.with_help(format!("did you mean `{similar}`?"));
+        } else if what == "field" && !def.fields.is_empty() {
+            let names: Vec<String> = def.fields.iter().map(|f| format!("`{}`", f.name)).collect();
+            diagnostic = diagnostic.with_help(format!("its fields are {}", names.join(", ")));
+        }
+        diagnostic
+    }
+
+    fn method_call(
+        &mut self,
+        base: &ast::Expr,
+        name: &ast::Ident,
+        optional: bool,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        let receiver = self.expr(base);
+        let check_args = |c: &mut Self| {
+            for arg in args {
+                c.expr(&arg.value);
+            }
+        };
+        if optional {
+            check_args(self);
+            return self.unsupported_expr("`?.` is", 4, span);
+        }
+        let id = match receiver.ty {
+            Type::Struct(id) => id,
+            Type::Error => {
+                check_args(self);
+                return error_expr(span);
+            }
+            Type::Str => {
+                check_args(self);
+                return self.unsupported_expr("methods of strings are", 5, span);
+            }
+            Type::Void | Type::Never => {
+                self.expect_value(&receiver);
+                check_args(self);
+                return error_expr(span);
+            }
+            ty => {
+                self.report(Diagnostic::error(
+                    "E0222",
+                    format!("`{}` has no methods", self.tn(ty)),
+                    name.span,
+                ));
+                check_args(self);
+                return error_expr(span);
+            }
+        };
+        let Some(&func) = self.struct_info[id].methods.get(&name.name) else {
+            let def = &self.structs[id];
+            let diagnostic = if def.fields.iter().any(|f| f.name == name.name) {
+                Diagnostic::error(
+                    "E0209",
+                    format!("`{}` is a field of `{}`, not a method", name.name, def.name),
+                    name.span,
+                )
+                .with_help(format!("read it without parentheses: `.{}`", name.name))
+            } else {
+                self.no_member(id, &name.name, "method", name.span)
+            };
+            self.report(diagnostic);
+            check_args(self);
+            return error_expr(span);
+        };
+        let sig = self.functions[func].clone();
+        if sig.receiver.is_some_and(|r| r.mutable) {
+            match as_place(&receiver) {
+                Some(place) => self.check_mutable(&place, base.span, Some(&name.name)),
+                None => self.report(
+                    Diagnostic::error(
+                        "E0206",
+                        format!(
+                            "cannot call `mut fn {}` on a value that is not stored in a variable",
+                            name.name
+                        ),
+                        base.span,
+                    )
+                    .with_help(format!(
+                        "`{}` changes the value it is called on; store it with `var` first",
+                        name.name
+                    )),
+                ),
+            }
+        }
+        match self.match_args(&sig.name, &sig.params, args, span, ArgsOf::Function) {
+            Some((args, order)) => Expr {
+                kind: ExprKind::MethodCall {
+                    func,
+                    receiver: Box::new(receiver),
+                    args,
+                    order,
+                },
+                ty: sig.ret,
+                span,
+            },
+            None => error_expr(span),
+        }
+    }
+
+    fn construct(&mut self, id: StructId, args: &[ast::Arg], span: Span) -> Expr {
+        let params: Vec<ParamSig> = self.structs[id]
+            .fields
+            .iter()
+            .zip(&self.struct_info[id].defaults)
+            .map(|(field, default)| ParamSig {
+                name: field.name.clone(),
+                ty: field.ty,
+                default: default.clone(),
+            })
+            .collect();
+        let name = self.structs[id].name.clone();
+        match self.match_args(&name, &params, args, span, ArgsOf::Struct) {
+            Some((args, order)) => Expr {
+                kind: ExprKind::Construct { id, args, order },
+                ty: Type::Struct(id),
+                span,
+            },
+            None => error_expr(span),
         }
     }
 
@@ -1256,7 +1847,7 @@ impl Checker {
                     if self.expect_value(&value) && !value.ty.is_printable() {
                         self.report(Diagnostic::error(
                             "E0202",
-                            format!("a `{}` cannot be shown in a string", value.ty.name()),
+                            format!("a `{}` cannot be shown in a string", self.tn(value.ty)),
                             value.span,
                         ));
                     }
@@ -1278,8 +1869,15 @@ impl Checker {
         let mut candidates = self.visible_names();
         candidates.extend(self.function_ids.keys().cloned());
         candidates.extend(BUILTINS.iter().map(|b| b.to_string()));
+        candidates.extend(self.struct_ids.keys().cloned());
         let mut diagnostic = Diagnostic::error("E0203", format!("unknown name `{name}`"), span);
-        if let Some(similar) = closest(name, candidates.iter().map(String::as_str)) {
+        if let Some(self_local) = self.self_local
+            && let Type::Struct(id) = self.locals[self_local].ty
+            && (self.structs[id].fields.iter().any(|f| f.name == name)
+                || self.struct_info[id].methods.contains_key(name))
+        {
+            diagnostic = diagnostic.with_help(format!("inside a method, write `self.{name}`"));
+        } else if let Some(similar) = closest(name, candidates.iter().map(String::as_str)) {
             diagnostic = diagnostic.with_help(format!("did you mean `{similar}`?"));
         }
         self.report(diagnostic);
@@ -1293,6 +1891,13 @@ impl Checker {
                 span,
             },
             Some(Binding::Const(literal)) => Expr { span, ..literal },
+            None if self.struct_ids.contains_key(name) => {
+                self.report(
+                    Diagnostic::error("E0209", format!("`{name}` is a struct, not a value"), span)
+                        .with_help(format!("create one with `{name}(field: value, ...)`")),
+                );
+                error_expr(span)
+            }
             None if self.function_ids.contains_key(name) || BUILTINS.contains(&name) => {
                 self.report(
                     Diagnostic::error("E0209", format!("`{name}` is a function"), span).with_help(
@@ -1333,7 +1938,7 @@ impl Checker {
             (op, ty) => {
                 let mut diagnostic = Diagnostic::error(
                     "E0201",
-                    format!("cannot apply `{}` to `{}`", op.as_str(), ty.name()),
+                    format!("cannot apply `{}` to `{}`", op.as_str(), self.tn(ty)),
                     span,
                 );
                 if op == UnaryOp::Not {
@@ -1392,7 +1997,7 @@ impl Checker {
         };
 
         let ty = ty.unwrap_or_else(|| {
-            let (lname, rname) = (lt.name(), rt.name());
+            let (lname, rname) = (self.tn(lt), self.tn(rt));
             let message = match op {
                 Add => format!("cannot add `{lname}` and `{rname}`"),
                 Sub => format!("cannot subtract `{rname}` from `{lname}`"),
@@ -1411,6 +2016,10 @@ impl Checker {
                 Some("`and` and `or` work on `bool` values")
             } else if lt == Type::Void || rt == Type::Void {
                 Some("a function that returns nothing has no value to use here")
+            } else if lt == rt && matches!(lt, Type::Struct(_)) {
+                Some(
+                    "structs can be compared only with `==` and `!=`; compare their fields instead",
+                )
             } else {
                 None
             };
@@ -1439,7 +2048,11 @@ impl Checker {
     fn call(&mut self, callee: &ast::Expr, args: &[ast::Arg], span: Span) -> Expr {
         let name = match &callee.kind {
             ast::ExprKind::Name(name) => name,
-            ast::ExprKind::Field { .. } => return self.unsupported_expr("methods are", 4, span),
+            ast::ExprKind::Field {
+                expr: base,
+                name,
+                optional,
+            } => return self.method_call(base, name, *optional, args, span),
             _ => {
                 self.report(Diagnostic::error(
                     "E0209",
@@ -1470,7 +2083,9 @@ impl Checker {
                         span,
                     }),
                 }];
-                let Some((mut args, _)) = self.match_args("input", &params, args, span) else {
+                let Some((mut args, _)) =
+                    self.match_args("input", &params, args, span, ArgsOf::Function)
+                else {
                     return error_expr(span);
                 };
                 let prompt = Box::new(args.remove(0));
@@ -1483,6 +2098,9 @@ impl Checker {
             "string" | "int" | "float" => return self.conversion(name, args, span),
             _ => {}
         }
+        if let Some(&id) = self.struct_ids.get(name) {
+            return self.construct(id, args, span);
+        }
 
         let Some(&func) = self.function_ids.get(name) else {
             self.unknown_name(name, callee.span);
@@ -1493,7 +2111,7 @@ impl Checker {
             return error_expr(span);
         };
         let sig = self.functions[func].clone();
-        match self.match_args(&sig.name, &sig.params, args, span) {
+        match self.match_args(&sig.name, &sig.params, args, span, ArgsOf::Function) {
             Some((args, order)) => Expr {
                 kind: ExprKind::Call { func, args, order },
                 ty: sig.ret,
@@ -1510,7 +2128,12 @@ impl Checker {
         params: &[ParamSig],
         args: &[ast::Arg],
         span: Span,
+        of: ArgsOf,
     ) -> Option<(Vec<Expr>, Vec<usize>)> {
+        let (arg_word, param_word) = match of {
+            ArgsOf::Function => ("argument", "parameter"),
+            ArgsOf::Struct => ("field", "field"),
+        };
         let mut slots: Vec<Option<Expr>> = vec![None; params.len()];
         let mut order = Vec::with_capacity(params.len());
         let mut ok = true;
@@ -1522,13 +2145,15 @@ impl Checker {
                     if positional >= params.len() {
                         let count = params.len();
                         let plural = if count == 1 { "" } else { "s" };
-                        self.report(Diagnostic::error(
-                            "E0205",
-                            format!(
+                        let message = match of {
+                            ArgsOf::Function => format!(
                                 "`{fn_name}` takes {count} argument{plural}, but more were given"
                             ),
-                            value.span,
-                        ));
+                            ArgsOf::Struct => format!(
+                                "`{fn_name}` has {count} field{plural}, but more values were given"
+                            ),
+                        };
+                        self.report(Diagnostic::error("E0205", message, value.span));
                         ok = false;
                         continue;
                     }
@@ -1539,7 +2164,7 @@ impl Checker {
                     Some(index) if slots[index].is_some() => {
                         self.report(Diagnostic::error(
                             "E0215",
-                            format!("the argument `{}` is given twice", name.name),
+                            format!("the {arg_word} `{}` is given twice", name.name),
                             name.span,
                         ));
                         ok = false;
@@ -1550,14 +2175,19 @@ impl Checker {
                         let names: Vec<String> =
                             params.iter().map(|p| format!("`{}`", p.name)).collect();
                         let help = if names.is_empty() {
-                            "it takes no arguments".to_string()
+                            format!("it takes no {arg_word}s")
                         } else {
-                            format!("its parameters are {}", names.join(", "))
+                            format!("its {param_word}s are {}", names.join(", "))
+                        };
+                        let similar = closest(&name.name, params.iter().map(|p| p.name.as_str()));
+                        let help = match similar {
+                            Some(similar) => format!("did you mean `{similar}`?"),
+                            None => help,
                         };
                         self.report(
                             Diagnostic::error(
                                 "E0215",
-                                format!("`{fn_name}` has no parameter named `{}`", name.name),
+                                format!("`{fn_name}` has no {param_word} named `{}`", name.name),
                                 name.span,
                             )
                             .with_help(help),
@@ -1569,7 +2199,11 @@ impl Checker {
             };
             let param = &params[index];
             if self.expect_value(&value) {
-                self.expect_type(&value, param.ty, &format!("the argument `{}`", param.name));
+                self.expect_type(
+                    &value,
+                    param.ty,
+                    &format!("the {arg_word} `{}`", param.name),
+                );
             }
             slots[index] = Some(value);
             order.push(index);
@@ -1583,14 +2217,25 @@ impl Checker {
             match slot.or_else(|| param.default.clone().map(|d| Expr { span, ..d })) {
                 Some(value) => result.push(value),
                 None => {
-                    self.report(Diagnostic::error(
-                        "E0205",
-                        format!(
+                    let message = match of {
+                        ArgsOf::Function => format!(
                             "missing the argument `{}` in this call to `{fn_name}`",
                             param.name
                         ),
-                        span,
-                    ));
+                        ArgsOf::Struct => {
+                            format!("missing the field `{}` of `{fn_name}`", param.name)
+                        }
+                    };
+                    let mut diagnostic = Diagnostic::error("E0205", message, span);
+                    if of == ArgsOf::Struct {
+                        diagnostic = diagnostic.with_help(format!(
+                            "give it a value, `{}: ...`, or a default in the struct: `{}: {} = ...`",
+                            param.name,
+                            param.name,
+                            self.tn(param.ty)
+                        ));
+                    }
+                    self.report(diagnostic);
                     ok = false;
                 }
             }
@@ -1614,7 +2259,7 @@ impl Checker {
                     if self.expect_value(&value) && !value.ty.is_printable() {
                         self.report(Diagnostic::error(
                             "E0202",
-                            format!("`print` cannot show a `{}`", value.ty.name()),
+                            format!("`print` cannot show a `{}`", self.tn(value.ty)),
                             value.span,
                         ));
                     }
@@ -1658,7 +2303,8 @@ impl Checker {
             ty: Type::Error,
             default: None,
         }];
-        let Some((mut args, _)) = self.match_args(name, &params, args, span) else {
+        let Some((mut args, _)) = self.match_args(name, &params, args, span, ArgsOf::Function)
+        else {
             return error_expr(span);
         };
         let value = args.remove(0);
@@ -1685,7 +2331,7 @@ impl Checker {
         if !accepted {
             let mut diagnostic = Diagnostic::error(
                 "E0202",
-                format!("`{name}` cannot convert a `{}`", value.ty.name()),
+                format!("`{name}` cannot convert a `{}`", self.tn(value.ty)),
                 value.span,
             );
             if value.ty == Type::Str {

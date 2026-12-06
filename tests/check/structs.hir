@@ -1,0 +1,19 @@
+Struct Point
+  x: int
+  y: int
+
+Struct Line
+  from: Point
+  to: Point
+
+Fn Point.manhattan(self) -> int
+  Return(+:int(.x:int(self), .y:int(self)))
+
+Fn Point.translate(mut self, dx: int)
+  Assign self.x(+:int(.x:int(self), dx))
+
+Fn main()
+  Var line: Line(Line(from: Point(x: 1, y: 0), to: Point(x: 3, y: 4)))
+  method Point.translate:void(.to:Point(line), 2)
+  Assign line.from.y(+:int(.y:int(.from:Point(line)), 1))
+  print(method Point.manhattan:int(.to:Point(line)), ==:bool(line, line), sep(" "), end("\n"))

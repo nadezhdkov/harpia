@@ -13,6 +13,11 @@
 //! counterpart, so the deferred code is written out again at every point
 //! where its block ends: its last line, and each `return`, `break` and
 //! `continue` that leaves it.
+//!
+//! A whope struct is a C struct passed by value, which gives it value
+//! semantics for free. Each one also gets `wh_eq_<name>` for `==` and
+//! `wh_show_<name>` for `print`. A method is a function whose first
+//! parameter is `self`: a copy for `fn`, a pointer for `mut fn`.
 
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -29,8 +34,12 @@ pub fn emit(program: &Program) -> String {
     out.push('\n');
 
     out.push_str("/* ---- Program ---- */\n\n");
+    let order = struct_order(program);
+    for &id in &order {
+        emit_struct(program, id, &mut out);
+    }
     for func in &program.functions {
-        let _ = writeln!(out, "{};", signature(func, &param_names(func)));
+        let _ = writeln!(out, "{};", signature(program, func, &param_names(func)));
     }
     for func in &program.functions {
         out.push('\n');
@@ -39,23 +48,145 @@ pub fn emit(program: &Program) -> String {
     let _ = write!(
         out,
         "\nint main(void) {{\n    {}();\n    return 0;\n}}\n",
-        fn_name(&program.functions[program.main].name)
+        fn_name(&program.functions[program.main])
     );
     out
 }
 
-fn c_type(ty: Type) -> &'static str {
+/// Structs in an order C accepts: each after the structs its fields hold.
+/// The checker rejects structs that hold themselves, so there is one.
+fn struct_order(program: &Program) -> Vec<StructId> {
+    fn visit(program: &Program, id: StructId, done: &mut Vec<bool>, order: &mut Vec<StructId>) {
+        if done[id] {
+            return;
+        }
+        done[id] = true;
+        for field in &program.structs[id].fields {
+            if let Type::Struct(inner) = field.ty {
+                visit(program, inner, done, order);
+            }
+        }
+        order.push(id);
+    }
+    let mut done = vec![false; program.structs.len()];
+    let mut order = Vec::new();
+    for id in 0..program.structs.len() {
+        visit(program, id, &mut done, &mut order);
+    }
+    order
+}
+
+/// The C struct, its `==` and its text for `print`: `Point(x: 1, y: 2)`,
+/// strings in quotes.
+fn emit_struct(program: &Program, id: StructId, out: &mut String) {
+    let def = &program.structs[id];
+    let c_name = struct_name(program, id);
+    let _ = writeln!(out, "typedef struct {{");
+    for field in &def.fields {
+        let _ = writeln!(
+            out,
+            "    {} {};",
+            c_type(program, field.ty),
+            field_name(&field.name)
+        );
+    }
+    if def.fields.is_empty() {
+        // C has no empty structs.
+        let _ = writeln!(out, "    char unused;");
+    }
+    let _ = writeln!(out, "}} {c_name};\n");
+
+    let eq: Vec<String> = def
+        .fields
+        .iter()
+        .map(|f| {
+            let name = field_name(&f.name);
+            equal(program, f.ty, &format!("a.{name}"), &format!("b.{name}"))
+        })
+        .collect();
+    let eq = if eq.is_empty() {
+        "true".to_string()
+    } else {
+        eq.join(" && ")
+    };
+    let _ = writeln!(
+        out,
+        "static bool wh_eq_{}({c_name} a, {c_name} b) {{\n    return {eq};\n}}\n",
+        def.name
+    );
+
+    // Literal text waits in `pending`, so neighbouring pieces become one literal.
+    let mut text: Option<String> = None;
+    let mut pending = format!("{}(", def.name);
+    let join = |text: Option<String>, piece: String| match text {
+        Some(text) => format!("wh_concat({text}, {piece})"),
+        None => piece,
+    };
+    for (i, field) in def.fields.iter().enumerate() {
+        let sep = if i == 0 { "" } else { ", " };
+        pending.push_str(&format!("{sep}{}: ", field.name));
+        if field.ty == Type::Str {
+            pending.push('"');
+        }
+        text = Some(join(text, format!("WH_STR({})", c_string(&pending))));
+        pending.clear();
+        let value = show(program, format!("v.{}", field_name(&field.name)), field.ty);
+        text = Some(join(text, value));
+        if field.ty == Type::Str {
+            pending.push('"');
+        }
+    }
+    pending.push(')');
+    let text = join(text, format!("WH_STR({})", c_string(&pending)));
+    let _ = writeln!(
+        out,
+        "static wh_str wh_show_{}({c_name} v) {{\n    return {text};\n}}\n",
+        def.name
+    );
+}
+
+/// `a == b` in C for two values of type `ty`.
+fn equal(program: &Program, ty: Type, a: &str, b: &str) -> String {
     match ty {
-        Type::Int => "int64_t",
-        Type::Float => "double",
-        Type::Bool => "bool",
-        Type::Str => "wh_str",
-        Type::Void | Type::Never | Type::Error => "void",
+        Type::Str => format!("wh_str_eq({a}, {b})"),
+        Type::Struct(id) => format!("wh_eq_{}({a}, {b})", program.structs[id].name),
+        _ => format!("{a} == {b}"),
     }
 }
 
-fn fn_name(name: &str) -> String {
-    format!("wh_fn_{name}")
+fn c_type(program: &Program, ty: Type) -> String {
+    match ty {
+        Type::Int => "int64_t".into(),
+        Type::Float => "double".into(),
+        Type::Bool => "bool".into(),
+        Type::Str => "wh_str".into(),
+        Type::Struct(id) => struct_name(program, id),
+        Type::Void | Type::Never | Type::Error => "void".into(),
+    }
+}
+
+fn struct_name(program: &Program, id: StructId) -> String {
+    format!("wh_s_{}", program.structs[id].name)
+}
+
+/// A field name safe in C.
+fn field_name(name: &str) -> String {
+    if C_RESERVED.contains(&name) {
+        format!("u_{name}")
+    } else {
+        name.to_string()
+    }
+}
+
+/// `wh_fn_area` for a function, `wh_m5_Point_scale` for the method `Point.scale`:
+/// the length of the struct name keeps `A_b.c` and `A.b_c` apart.
+fn fn_name(func: &Function) -> String {
+    match func.name.split_once('.') {
+        Some((owner, method)) if func.receiver.is_some() => {
+            format!("wh_m{}_{owner}_{method}", owner.len())
+        }
+        _ => format!("wh_fn_{}", func.name),
+    }
 }
 
 const C_RESERVED: &[&str] = &[
@@ -100,13 +231,20 @@ fn param_names(func: &Function) -> Vec<String> {
     func.params.iter().map(|&id| names[id].clone()).collect()
 }
 
-fn signature(func: &Function, params: &[String]) -> String {
-    let params: Vec<String> = func
+fn signature(program: &Program, func: &Function, params: &[String]) -> String {
+    let mut params: Vec<String> = func
         .params
         .iter()
         .zip(params)
-        .map(|(&id, name)| format!("{} {name}", c_type(func.locals[id].ty)))
+        .map(|(&id, name)| format!("{} {name}", c_type(program, func.locals[id].ty)))
         .collect();
+    if let Some(receiver) = func.receiver {
+        let pointer = if receiver.mutable { "*" } else { "" };
+        params.insert(
+            0,
+            format!("{} {pointer}self", struct_name(program, receiver.owner)),
+        );
+    }
     let params = if params.is_empty() {
         "void".to_string()
     } else {
@@ -114,8 +252,8 @@ fn signature(func: &Function, params: &[String]) -> String {
     };
     format!(
         "static {} {}({params})",
-        c_type(func.ret),
-        fn_name(&func.name)
+        c_type(program, func.ret),
+        fn_name(func)
     )
 }
 
@@ -188,10 +326,15 @@ struct LoopTarget {
 
 impl<'p> FnEmitter<'p> {
     fn new(program: &'p Program, func: &'p Function) -> Self {
+        let mut names = local_names(func);
+        if func.receiver.is_some_and(|r| r.mutable) {
+            // `self` is a pointer in a `mut fn`; whope code uses the value it points at.
+            names[0] = "(*self)".into();
+        }
         Self {
             program,
             func,
-            names: local_names(func),
+            names,
             temps: 0,
             lines: Vec::new(),
             indent: 1,
@@ -208,7 +351,7 @@ impl<'p> FnEmitter<'p> {
             .iter()
             .map(|&id| self.names[id].clone())
             .collect();
-        let _ = writeln!(out, "{} {{", signature(self.func, &params));
+        let _ = writeln!(out, "{} {{", signature(self.program, self.func, &params));
         for line in &self.lines {
             out.push_str(line);
             out.push('\n');
@@ -228,7 +371,7 @@ impl<'p> FnEmitter<'p> {
 
     fn temp(&mut self, ty: Type, value: String) -> String {
         let name = self.fresh();
-        self.line(format!("{} {name} = {value};", c_type(ty)));
+        self.line(format!("{} {name} = {value};", c_type(self.program, ty)));
         name
     }
 
@@ -236,7 +379,7 @@ impl<'p> FnEmitter<'p> {
     fn result_temp(&mut self, ty: Type) -> Option<String> {
         ty.has_value().then(|| {
             let name = self.fresh();
-            self.line(format!("{} {name};", c_type(ty)));
+            self.line(format!("{} {name};", c_type(self.program, ty)));
             name
         })
     }
@@ -306,14 +449,21 @@ impl<'p> FnEmitter<'p> {
         match stmt {
             Stmt::Let { local, value } => {
                 let value = self.expr(value);
-                let ty = c_type(self.func.locals[*local].ty);
+                let ty = c_type(self.program, self.func.locals[*local].ty);
                 let name = self.names[*local].clone();
                 self.line(format!("{ty} {name} = {value};"));
             }
-            Stmt::Assign { local, value } => {
+            Stmt::Assign { place, value } => {
                 let value = self.expr(value);
-                let name = self.names[*local].clone();
-                self.line(format!("{name} = {value};"));
+                let mut target = self.names[place.local].clone();
+                let mut ty = self.func.locals[place.local].ty;
+                for &field in &place.fields {
+                    let Type::Struct(id) = ty else { unreachable!() };
+                    let def = &self.program.structs[id].fields[field];
+                    target = format!("{target}.{}", field_name(&def.name));
+                    ty = def.ty;
+                }
+                self.line(format!("{target} = {value};"));
             }
             Stmt::Expr(expr) => self.effect(expr),
             Stmt::Return(value) => {
@@ -510,7 +660,7 @@ impl<'p> FnEmitter<'p> {
     fn effect(&mut self, expr: &Expr) {
         match &expr.kind {
             ExprKind::Builtin(Builtin::Print { args, sep, end }) => self.print(args, sep, end),
-            ExprKind::Call { .. } => {
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
                 let call = self.call_text(expr);
                 self.line(format!("{call};"));
             }
@@ -533,7 +683,7 @@ impl<'p> FnEmitter<'p> {
         let parts: Vec<String> = values
             .into_iter()
             .zip(args)
-            .map(|(v, a)| show(v, a.ty))
+            .map(|(v, a)| show(self.program, v, a.ty))
             .collect();
         // A separator that is not a plain literal is computed once.
         let sep = if parts.len() > 2 && !sep.starts_with("WH_STR(") {
@@ -553,24 +703,63 @@ impl<'p> FnEmitter<'p> {
     /// The text `print` and interpolation show for a value.
     fn string_of(&mut self, expr: &Expr) -> String {
         let value = self.expr(expr);
-        show(value, expr.ty)
+        show(self.program, value, expr.ty)
     }
 
+    /// A function or method call, or a struct value: `(wh_s_Point){1, 2}`.
     fn call_text(&mut self, expr: &Expr) -> String {
-        let ExprKind::Call { func, args, order } = &expr.kind else {
-            unreachable!()
+        let (callee, receiver, args, order) = match &expr.kind {
+            ExprKind::Call { func, args, order } => (Some(*func), None, args, order),
+            ExprKind::MethodCall {
+                func,
+                receiver,
+                args,
+                order,
+            } => (Some(*func), Some(&**receiver), args, order),
+            ExprKind::Construct { args, order, .. } => (None, None, args, order),
+            _ => unreachable!(),
         };
-        let in_order: Vec<&Expr> = order.iter().map(|&i| &args[i]).collect();
-        let values = self.ordered(&in_order);
-        let mut args = vec![String::new(); values.len()];
+        let mutable = callee
+            .and_then(|f| self.program.functions[f].receiver)
+            .is_some_and(|r| r.mutable);
+        let mut in_order: Vec<&Expr> = order.iter().map(|&i| &args[i]).collect();
+        let receiver_text = match receiver {
+            // A `mut fn` gets the address of its receiver, a variable or a
+            // field of one: computing it has no effects, so it can come first.
+            Some(receiver) if mutable => Some(format!("&{}", self.expr(receiver))),
+            Some(receiver) => {
+                in_order.insert(0, receiver);
+                None
+            }
+            None => None,
+        };
+        let mut values = self.ordered(&in_order);
+        let receiver_text = match receiver_text {
+            Some(text) => Some(text),
+            None if receiver.is_some() => Some(values.remove(0)),
+            None => None,
+        };
+        let mut texts = vec![String::new(); values.len()];
         for (&i, value) in order.iter().zip(values) {
-            args[i] = value;
+            texts[i] = value;
         }
-        format!(
-            "{}({})",
-            fn_name(&self.program.functions[*func].name),
-            args.join(", ")
-        )
+        texts.splice(0..0, receiver_text);
+        match (callee, &expr.kind) {
+            (Some(func), _) => format!(
+                "{}({})",
+                fn_name(&self.program.functions[func]),
+                texts.join(", ")
+            ),
+            (None, ExprKind::Construct { id, .. }) => {
+                let fields = if texts.is_empty() {
+                    "0".to_string()
+                } else {
+                    texts.join(", ")
+                };
+                format!("({}){{{fields}}}", struct_name(self.program, *id))
+            }
+            _ => unreachable!(),
+        }
     }
 
     /// C text for several values that whope evaluates left to right. A value
@@ -608,13 +797,22 @@ impl<'p> FnEmitter<'p> {
                 }
             }
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs),
-            ExprKind::Call { .. } => {
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
                 let call = self.call_text(expr);
                 if expr.ty == Type::Void {
                     self.line(format!("{call};"));
                     return "/* void */".into();
                 }
                 self.temp(expr.ty, call)
+            }
+            ExprKind::Construct { .. } => self.call_text(expr),
+            ExprKind::Field { expr: base, field } => {
+                let value = self.expr(base);
+                let Type::Struct(id) = base.ty else {
+                    unreachable!()
+                };
+                let name = field_name(&self.program.structs[id].fields[*field].name);
+                format!("{value}.{name}")
             }
             ExprKind::Builtin(builtin) => self.builtin(builtin),
             ExprKind::If {
@@ -687,6 +885,11 @@ impl<'p> FnEmitter<'p> {
                 Pow => format!("pow({a}, {b})"),
                 op => format!("({a} {} {b})", c_op(op)),
             },
+            Type::Struct(_) => match op {
+                Eq => equal(self.program, lhs.ty, &a, &b),
+                NotEq => format!("(!{})", equal(self.program, lhs.ty, &a, &b)),
+                _ => unreachable!("the checker allows only == and != on structs"),
+            },
             Type::Str => match op {
                 Add => format!("wh_concat({a}, {b})"),
                 Eq => format!("wh_str_eq({a}, {b})"),
@@ -753,7 +956,11 @@ impl<'p> FnEmitter<'p> {
             Builtin::Interpolate(parts) => {
                 let refs: Vec<&Expr> = parts.iter().collect();
                 let values = self.ordered(&refs);
-                let mut texts = values.into_iter().zip(parts).map(|(v, p)| show(v, p.ty));
+                let program = self.program;
+                let mut texts = values
+                    .into_iter()
+                    .zip(parts)
+                    .map(|(v, p)| show(program, v, p.ty));
                 let first = texts.next().unwrap_or_else(|| "WH_STR(\"\")".into());
                 texts.fold(first, |acc, text| format!("wh_concat({acc}, {text})"))
             }
@@ -762,8 +969,9 @@ impl<'p> FnEmitter<'p> {
 }
 
 /// The text `print` and interpolation show for a value of type `ty`.
-fn show(value: String, ty: Type) -> String {
+fn show(program: &Program, value: String, ty: Type) -> String {
     match ty {
+        Type::Struct(id) => format!("wh_show_{}({value})", program.structs[id].name),
         Type::Int => format!("wh_int_str({value})"),
         Type::Float => format!("wh_float_str({value})"),
         Type::Bool => format!("wh_bool_str({value})"),
@@ -820,12 +1028,15 @@ fn has_effects(expr: &Expr) -> bool {
         | ExprKind::Str(_)
         | ExprKind::Local(_)
         | ExprKind::Error => false,
-        ExprKind::Unary { expr, .. } => has_effects(expr),
+        ExprKind::Unary { expr, .. } | ExprKind::Field { expr, .. } => has_effects(expr),
+        ExprKind::Construct { args, .. } => args.iter().any(has_effects),
         ExprKind::Binary { lhs, rhs, .. } => has_effects(lhs) || has_effects(rhs),
         // Conservative: they hold statements of their own.
-        ExprKind::Call { .. } | ExprKind::If { .. } | ExprKind::Block(_) | ExprKind::Loop(_) => {
-            true
-        }
+        ExprKind::Call { .. }
+        | ExprKind::MethodCall { .. }
+        | ExprKind::If { .. }
+        | ExprKind::Block(_)
+        | ExprKind::Loop(_) => true,
         ExprKind::Builtin(builtin) => match builtin {
             Builtin::Print { .. } | Builtin::Input { .. } => true,
             Builtin::ToString(e) | Builtin::ToInt(e) | Builtin::ToFloat(e) => has_effects(e),

@@ -1,0 +1,28 @@
+struct Account {
+    owner: string
+    balance: float = 0.0
+
+    mut fn deposit(amount: float) {
+        self.balance += amount
+    }
+
+    mut fn withdraw(amount: float) -> bool {
+        if amount > self.balance {
+            return false
+        }
+        self.balance -= amount
+        return true
+    }
+
+    fn summary() -> string = "{self.owner}: {self.balance}"
+}
+
+fn main() {
+    var account = Account(owner: "Ana")
+    account.deposit(100.0)
+    if not account.withdraw(250.0) {
+        print("Not enough money")
+    }
+    account.withdraw(30.0)
+    print(account.summary())
+}

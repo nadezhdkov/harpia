@@ -12,6 +12,15 @@ use crate::tree::Node;
 
 pub fn print_program(program: &Program) -> String {
     let mut out = String::new();
+    for def in &program.structs {
+        let fields = def
+            .fields
+            .iter()
+            .map(|f| Node::leaf(format!("{}: {}", f.name, f.ty.name(&program.structs))))
+            .collect();
+        Node::block(format!("Struct {}", def.name), fields).render(0, &mut out);
+        out.push('\n');
+    }
     for (i, func) in program.functions.iter().enumerate() {
         if i > 0 {
             out.push('\n');
@@ -21,15 +30,40 @@ pub fn print_program(program: &Program) -> String {
     out
 }
 
+/// `p.pos.x`
+fn place_text(program: &Program, func: &Function, place: &Place) -> String {
+    let mut text = func.locals[place.local].name.clone();
+    let mut ty = func.locals[place.local].ty;
+    for &field in &place.fields {
+        let Type::Struct(id) = ty else { break };
+        let def = &program.structs[id].fields[field];
+        text.push('.');
+        text.push_str(&def.name);
+        ty = def.ty;
+    }
+    text
+}
+
 fn function_node(program: &Program, func: &Function) -> Node {
-    let params: Vec<String> = func
+    let mut params: Vec<String> = func
         .params
         .iter()
-        .map(|&id| format!("{}: {}", func.locals[id].name, func.locals[id].ty.name()))
+        .map(|&id| {
+            format!(
+                "{}: {}",
+                func.locals[id].name,
+                func.locals[id].ty.name(&program.structs)
+            )
+        })
         .collect();
+    match func.receiver {
+        Some(r) if r.mutable => params.insert(0, "mut self".into()),
+        Some(_) => params.insert(0, "self".into()),
+        None => {}
+    }
     let mut label = format!("Fn {}({})", func.name, params.join(", "));
     if func.ret != Type::Void {
-        label.push_str(&format!(" -> {}", func.ret.name()));
+        label.push_str(&format!(" -> {}", func.ret.name(&program.structs)));
     }
     block_node(program, func, label, &func.body)
 }
@@ -53,12 +87,16 @@ fn stmt_node(program: &Program, func: &Function, stmt: &Stmt) -> Node {
             let local = &func.locals[*local];
             let keyword = if local.mutable { "Var" } else { "Let" };
             Node::new(
-                format!("{keyword} {}: {}", local.name, local.ty.name()),
+                format!(
+                    "{keyword} {}: {}",
+                    local.name,
+                    local.ty.name(&program.structs)
+                ),
                 vec![expr_node(program, func, value)],
             )
         }
-        Stmt::Assign { local, value } => Node::new(
-            format!("Assign {}", func.locals[*local].name),
+        Stmt::Assign { place, value } => Node::new(
+            format!("Assign {}", place_text(program, func, place)),
             vec![expr_node(program, func, value)],
         ),
         Stmt::Expr(expr) => expr_node(program, func, expr),
@@ -99,8 +137,8 @@ fn stmt_node(program: &Program, func: &Function, stmt: &Stmt) -> Node {
     }
 }
 
-fn typed(label: impl std::fmt::Display, ty: Type) -> String {
-    format!("{label}:{}", ty.name())
+fn typed(program: &Program, label: impl std::fmt::Display, ty: Type) -> String {
+    format!("{label}:{}", ty.name(&program.structs))
 }
 
 fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
@@ -112,17 +150,66 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
         ExprKind::Str(text) => Node::leaf(format!("{text:?}")),
         ExprKind::Local(id) => Node::leaf(func.locals[*id].name.clone()),
         ExprKind::Unary { op, expr: operand } => {
-            Node::new(typed(op.as_str(), expr.ty), children(&[operand]))
+            Node::new(typed(program, op.as_str(), expr.ty), children(&[operand]))
         }
         ExprKind::Binary { op, lhs, rhs } => {
-            Node::new(typed(op.as_str(), expr.ty), children(&[lhs, rhs]))
+            Node::new(typed(program, op.as_str(), expr.ty), children(&[lhs, rhs]))
         }
         ExprKind::Call {
             func: callee, args, ..
         } => Node::new(
-            typed(format!("call {}", program.functions[*callee].name), expr.ty),
+            typed(
+                program,
+                format!("call {}", program.functions[*callee].name),
+                expr.ty,
+            ),
             args.iter().map(|a| expr_node(program, func, a)).collect(),
         ),
+        ExprKind::MethodCall {
+            func: callee,
+            receiver,
+            args,
+            ..
+        } => {
+            let mut nodes = vec![expr_node(program, func, receiver)];
+            nodes.extend(args.iter().map(|a| expr_node(program, func, a)));
+            Node::new(
+                typed(
+                    program,
+                    format!("method {}", program.functions[*callee].name),
+                    expr.ty,
+                ),
+                nodes,
+            )
+        }
+        ExprKind::Construct { id, args, .. } => Node::new(
+            program.structs[*id].name.clone(),
+            program.structs[*id]
+                .fields
+                .iter()
+                .zip(args)
+                .map(|(f, a)| {
+                    let value = expr_node(program, func, a);
+                    match value.inline() {
+                        Some(text) => Node::leaf(format!("{}: {text}", f.name)),
+                        None => Node::new(format!("{}:", f.name), vec![value]),
+                    }
+                })
+                .collect(),
+        ),
+        ExprKind::Field { expr: base, field } => {
+            let Type::Struct(id) = base.ty else {
+                unreachable!("fields are read from structs")
+            };
+            Node::new(
+                typed(
+                    program,
+                    format!(".{}", program.structs[id].fields[*field].name),
+                    expr.ty,
+                ),
+                vec![expr_node(program, func, base)],
+            )
+        }
         ExprKind::Builtin(builtin) => match builtin {
             Builtin::Print { args, sep, end } => {
                 let mut nodes: Vec<Node> =
@@ -159,10 +246,12 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
                 }
                 None => {}
             }
-            Node::block(typed("If", expr.ty), nodes)
+            Node::block(typed(program, "If", expr.ty), nodes)
         }
-        ExprKind::Block(block) => block_node(program, func, typed("Block", expr.ty), block),
-        ExprKind::Loop(body) => block_node(program, func, typed("Loop", expr.ty), body),
+        ExprKind::Block(block) => {
+            block_node(program, func, typed(program, "Block", expr.ty), block)
+        }
+        ExprKind::Loop(body) => block_node(program, func, typed(program, "Loop", expr.ty), body),
         ExprKind::Error => Node::leaf("{error}"),
     }
 }

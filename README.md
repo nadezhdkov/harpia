@@ -11,10 +11,10 @@ fn main() {
 }
 ```
 
-> **Status:** roadmap phase 3. whope compiles small programs to native executables through C:
-> variables, functions, `int` / `float` / `bool` / `string`, operators, `print`, and control
-> flow (`if`, `while`, `for`, `loop`, `break`, `continue`, `defer`). Structs, enums and `match`
-> are next. The parser already reads the whole language; the compiler names the roadmap phase
+> **Status:** roadmap phase 4, part 1 of 4. whope compiles small programs to native executables
+> through C: variables, functions, `int` / `float` / `bool` / `string`, operators, `print`,
+> control flow (`if`, `while`, `for`, `loop`, `break`, `continue`, `defer`), and structs with
+> methods. Enums and `match` are next. The parser already reads the whole language; the compiler names the roadmap phase
 > that brings each feature it does not support yet.
 
 The language design lives in the *whope — Language Design v0.3* document.
@@ -151,6 +151,40 @@ fn main() {
 - A function with a return type must `return` on every path: the checker follows `if`/`else`
   and `loop`, and knows that a `while` or `for` may run zero times.
 
+### Structs
+
+```whope
+struct Account {
+    owner: string
+    balance: float = 0.0                  // a default: the field can be left out
+
+    fn summary() -> string = "{self.owner}: {self.balance}"
+
+    mut fn deposit(amount: float) {       // `mut fn` may change `self`
+        self.balance += amount
+    }
+}
+
+fn main() {
+    var account = Account(owner: "Ana")   // or positional: Account("Ana", 10.0)
+    account.deposit(100.0)
+    let copy = account                    // a copy: structs are values
+    print(account)                        // Account(owner: "Ana", balance: 100.0)
+    print(copy == account)                // true: `==` compares every field
+}
+```
+
+- A struct is a value: assigning it, passing it or returning it copies it.
+- Create one by naming it with its fields, by name or in order; defaults fill the rest.
+- Methods reach fields through `self`. A `fn` method sees a copy; a `mut fn` changes the
+  value it is called on, so it needs a `var` (or `self` in another `mut fn`).
+- Fields of a `var` can change, nested too: `line.from.x += 1`. Fields of a `let`, a parameter
+  or a `for` variable cannot.
+- `==` and `!=` compare field by field; `print` and interpolation show `Name(field: value, ...)`.
+- A struct cannot hold itself, even through another struct: its size would be infinite.
+  Generic structs and `implements` arrive later in phase 4; `init`, `deinit` and classes in
+  phase 5.
+
 ## Statements and line breaks
 
 A line break ends a statement, except when:
@@ -267,15 +301,15 @@ git diff tests/
 | E0202 | Value of the wrong type |
 | E0203 | Unknown name |
 | E0204 | Unknown type |
-| E0205 | Wrong number of arguments |
-| E0206 | Change to a `let`, a `const` or a function |
+| E0205 | Wrong number of arguments or fields |
+| E0206 | Change to a `let`, a parameter, a `const`, a function, or `self` outside `mut fn` |
 | E0207 | Name declared twice |
 | E0208 | Function can end without returning its value |
 | E0209 | Call of something that is not a function, or a function used as a value |
 | E0210 | Integer literal too large for `int` |
 | E0211 | `const` not computable at compile time |
 | E0212 | Missing or invalid `main` |
-| E0213 | Function defined twice, or named like a built-in |
+| E0213 | Function, method or struct defined twice, or named like a built-in |
 | E0214 | Use of something with no value: a call that returns nothing, a `loop` without `break value` |
 | E0215 | Unknown or repeated named argument |
 | E0216 | `break` or `continue` outside a loop |
@@ -284,6 +318,9 @@ git diff tests/
 | E0219 | `if` without `else` used as a value |
 | E0220 | `return`, `break` or `continue` leaving a `defer` |
 | E0221 | `for` over something that is not a range |
+| E0222 | Unknown field or method, or a field used as a method (or the reverse) |
+| E0223 | Struct that contains itself |
+| E0224 | `self` outside a method |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it) |
 
 ## Roadmap
@@ -291,6 +328,6 @@ git diff tests/
 1. **Lexer, parser and AST** ← done
 2. **Minimal compiler: variables, functions, `print`, C output** ← done
 3. **Control flow: `if`, `while`, `for`, `loop`, `break`, `continue`, `defer`** ← done
-4. Structs, enums, `match`, interfaces, generics, optionals, errors
+4. Structs (**done**), enums and `match`, optionals and errors, interfaces and generics
 5. Runtime: classes, ARC, strings, lists, maps
 6. Standard library, then tooling, interop, concurrency, attributes
