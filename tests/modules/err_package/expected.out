@@ -1,6 +1,6 @@
 --- stderr
 error[E0299]: importing packages is not supported yet
- --> main.wh:1:1
+ --> main.hp:1:1
   |
 1 | import github.com/ana/json
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^

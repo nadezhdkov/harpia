@@ -14,7 +14,7 @@ statement starts is E0111.
 
 - **Syntax**: the same as a top-level function, as a statement in any block.
 
-  ```whope
+  ```harpia
   fn main() {
       let base = 10
       fn scale(n: int) -> int = n * base

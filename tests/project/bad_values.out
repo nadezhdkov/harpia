@@ -11,8 +11,8 @@ error[E0302]: `1` is not a version
   |           ^^^
   = help: write three numbers: `0.1.0`
 error[E0302]: `latest` is not a language version
- --> tests/project/bad_values.toml:4:9
+ --> tests/project/bad_values.toml:4:10
   |
-4 | whope = "latest"
-  |         ^^^^^^^^
-  = help: write the major and minor numbers: `whope = "0.1"`
+4 | harpia = "latest"
+  |          ^^^^^^^^
+  = help: write the major and minor numbers: `harpia = "0.1"`

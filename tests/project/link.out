@@ -1,7 +1,7 @@
 Manifest {
     name: "native",
     version: "0.1.0",
-    whope: None,
+    harpia: None,
     link: Link {
         libs: [
             "m",

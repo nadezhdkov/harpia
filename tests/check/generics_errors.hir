@@ -1,111 +1,111 @@
 error[E0239]: `Blob` does not implement `Shape`
-  --> tests/check/generics_errors.wh:10:24
+  --> tests/check/generics_errors.hp:10:24
    |
 10 | struct Blob implements Shape {
    |                        ^^^^^
    = help: it has no method `area`
 
 error[E0239]: `Wrong` does not implement `Shape`
-  --> tests/check/generics_errors.wh:14:25
+  --> tests/check/generics_errors.hp:14:25
    |
 14 | struct Wrong implements Shape {
    |                         ^^^^^
    = help: `area` returns `int`, but the interface wants `float`
 
 error[E0237]: unknown constraint `Missing`
-  --> tests/check/generics_errors.wh:37:17
+  --> tests/check/generics_errors.hp:37:17
    |
 37 | fn bad_bound[T: Missing](x: T) {
    |                 ^^^^^^^
    = help: a constraint is an interface, or `Comparable`, `Numeric` or `Equatable`
 
 error[E0207]: the type parameter `T` is declared twice
-  --> tests/check/generics_errors.wh:40:13
+  --> tests/check/generics_errors.hp:40:13
    |
 40 | fn twice[T, T](x: T) {
    |             ^
 
 error[E0235]: `Pair` needs type arguments
-  --> tests/check/generics_errors.wh:45:12
+  --> tests/check/generics_errors.hp:45:12
    |
 45 |     let a: Pair = Pair(first: 1, second: 2)
    |            ^^^^
    = help: write `Pair[A, B]` with the types it should hold
 
 error[E0235]: `Pair` takes 2 type arguments, but 1 were given
-  --> tests/check/generics_errors.wh:46:12
+  --> tests/check/generics_errors.hp:46:12
    |
 46 |     let b: Pair[int] = Pair[int](1)
    |            ^^^^^^^^^
 
 error[E0235]: `Pair` takes 2 type arguments, but 1 were given
-  --> tests/check/generics_errors.wh:46:24
+  --> tests/check/generics_errors.hp:46:24
    |
 46 |     let b: Pair[int] = Pair[int](1)
    |                        ^^^^^^^^^^^^
 
 error[E0235]: `int` is not generic
-  --> tests/check/generics_errors.wh:47:12
+  --> tests/check/generics_errors.hp:47:12
    |
 47 |     let c: int[string] = 1
    |            ^^^^^^^^^^^
    = help: remove the type arguments
 
 error[E0202]: the value should be `Shape`, but this is `int`
-  --> tests/check/generics_errors.wh:48:20
+  --> tests/check/generics_errors.hp:48:20
    |
 48 |     let d: Shape = 1
    |                    ^
 
 error[E0238]: `Plain` cannot be used for `T`, which must be `Comparable`
-  --> tests/check/generics_errors.wh:49:11
+  --> tests/check/generics_errors.hp:49:11
    |
 49 |     print(max(Plain(x: 1), Plain(x: 2)))
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: `Comparable` is for numbers and strings, which can be ordered with `<` and `>`
 
 error[E0238]: `Plain` cannot be used for `S`, which must implement `Shape`
-  --> tests/check/generics_errors.wh:50:5
+  --> tests/check/generics_errors.hp:50:5
    |
 50 |     need(Plain(x: 1))
    |     ^^^^^^^^^^^^^^^^^
    = help: it has no method `area`
 
 error[E0238]: `Blob` cannot be used for `S`, which must implement `Shape`
-  --> tests/check/generics_errors.wh:51:5
+  --> tests/check/generics_errors.hp:51:5
    |
 51 |     need(Blob(size: 1.0))
    |     ^^^^^^^^^^^^^^^^^^^^^
    = help: it has no method `area`
 
 error[E0236]: cannot tell what `T` stands for in this use of `make`
-  --> tests/check/generics_errors.wh:52:5
+  --> tests/check/generics_errors.hp:52:5
    |
 52 |     make()
    |     ^^^^^^
    = help: write the types: `make[...]`
 
 error[E0235]: `max` takes 1 type argument, but 2 were given
-  --> tests/check/generics_errors.wh:53:13
+  --> tests/check/generics_errors.hp:53:13
    |
 53 |     let e = max[int, int](1, 2)
    |             ^^^^^^^^^^^^^^^^^^^
 
 error[E0209]: this cannot be called
-  --> tests/check/generics_errors.wh:54:13
+  --> tests/check/generics_errors.hp:54:13
    |
 54 |     let f = print[int](1)
    |             ^^^^^^^^^^
 
 error[E0209]: `Pair` is a generic struct, not a value
-  --> tests/check/generics_errors.wh:55:13
+  --> tests/check/generics_errors.hp:55:13
    |
 55 |     let g = Pair
    |             ^^^^
    = help: generics are used by calling them or writing their types
 
 error[E0204]: unknown type `Nope`
-  --> tests/check/generics_errors.wh:56:22
+  --> tests/check/generics_errors.hp:56:22
    |
 56 |     let h: Pair[int, Nope] = 1
    |                      ^^^^

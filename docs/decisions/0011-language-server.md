@@ -4,13 +4,13 @@ Date: 2026-12-07. Status: accepted.
 
 ## Context
 
-Phase 7d is `whope lsp`: errors as the file is typed, the type of a name on hover, and go to definition. The owner
+Phase 7d is `harpia lsp`: errors as the file is typed, the type of a name on hover, and go to definition. The owner
 chose to do the core first and to add formatting and completion after (7e). [Decision 0009](0009-split-phase-7.md)
 allows `serde_json` for the JSON-RPC; the protocol itself is written by hand.
 
 ## Decision
 
-- **One program per file.** For a file in a project the program is read from the project's `main.wh`; for a file
+- **One program per file.** For a file in a project the program is read from the project's `main.hp`; for a file
   that no import reaches, or outside a project, it is the file itself. The checker needs the whole program, so a
   module file cannot be checked alone (it uses the names of the files next to it).
 - **The editor's text wins.** The loader can read some files from memory (`modules::load_with`), so the text of every
@@ -43,7 +43,7 @@ allows `serde_json` for the JSON-RPC; the protocol itself is written by hand.
 
 - Hover and definition work for variables, parameters, functions, types, constants and `module.name`, and (7e) for
   fields, methods and variants. They do not work for the standard library's names or the built-in types' methods.
-- Every change analyses the whole program again. Fine for the programs whope has; an incremental analysis is for when
+- Every change analyses the whole program again. Fine for the programs Harpia has; an incremental analysis is for when
   it is not.
 - Completion offers no members for built-in types (strings, lists, maps), which have no table to read them from, and
   nothing inside a string or a comment.

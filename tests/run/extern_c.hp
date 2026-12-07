@@ -31,7 +31,7 @@ fn main() {
         print(int(atoi("123")), int(atoi("x")), int(strtol("77", none, c_int(10))))
         print(float(pow(c_double(2.0), c_double(10.0))), float(hypot(c_double(3.0), c_double(4.0))))
         print(float(sqrtf(c_float(2.25))))
-        print(is_null(getenv("WHOPE_SURELY_NOT_SET_9z")), is_null(getenv("PATH")))
+        print(is_null(getenv("HARPIA_SURELY_NOT_SET_9z")), is_null(getenv("PATH")))
         // The text C gives back is copied: the lent copy of the argument is gone by the next statement.
         print(c_string(strchr("key=value", 61)))
         print(is_null(strchr("key=value", 33)))

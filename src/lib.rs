@@ -1,4 +1,4 @@
-//! The whope compiler.
+//! The Harpia compiler.
 //!
 //! Roadmap phase 2: a minimal compiler, from source text to C to a binary.
 

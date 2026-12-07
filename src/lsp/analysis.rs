@@ -1,5 +1,5 @@
 //! What the language server knows about one program: its errors, and for a place in a file what is there, where it
-//! is declared and what could be written. The program is the entry file and the files it imports, as `whope check`
+//! is declared and what could be written. The program is the entry file and the files it imports, as `harpia check`
 //! reads them.
 
 use std::collections::{HashMap, HashSet};

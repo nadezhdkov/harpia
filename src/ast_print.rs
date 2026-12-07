@@ -1,4 +1,4 @@
-//! Prints the syntax tree for `whope inspect --ast`.
+//! Prints the syntax tree for `harpia inspect --ast`.
 //!
 //! Small expressions print on one line (`Binary(+, Name(x), Int(1))`); anything
 //! holding a block, or too long for one line, prints as an indented tree.

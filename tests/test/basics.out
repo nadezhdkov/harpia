@@ -13,17 +13,17 @@ this output is shown because the test fails
 assertion failed: add(2, 2) == 5
   left:  4
   right: 5
-  --> tests/test/basics.wh:18:5
+  --> tests/test/basics.hp:18:5
 
 ---- strings_are_quoted
 assertion failed: "a" + "b" == "ab "
   left:  "ab"
   right: "ab "
-  --> tests/test/basics.wh:23:5
+  --> tests/test/basics.hp:23:5
 
 ---- with_a_message
 assertion failed: expected four items, got 3
-  --> tests/test/basics.wh:29:5
+  --> tests/test/basics.hp:29:5
 
 ---- errors_fail_the_test
 error: division by zero

@@ -1,6 +1,6 @@
 --- stderr
 error[E0111]: expected an expression, found `}`
- --> broken.wh:3:1
+ --> broken.hp:3:1
   |
 3 | }
   | ^

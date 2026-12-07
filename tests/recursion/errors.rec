@@ -1,5 +1,5 @@
 error[E0255]: `recur` must be the last thing the function does
- --> tests/recursion/errors.wh:2:31
+ --> tests/recursion/errors.hp:2:31
   |
 2 | fn count(n: int) -> int = 1 + recur(n - 1)
   |                               ^^^^^^^^^^^^

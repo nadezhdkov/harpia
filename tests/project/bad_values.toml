@@ -1,4 +1,4 @@
 [package]
 name = "My App"
 version = "1"
-whope = "latest"
+harpia = "latest"

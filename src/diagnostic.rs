@@ -29,7 +29,7 @@ impl Diagnostic {
     ///
     /// ```text
     /// error[E0101]: unterminated string
-    ///  --> main.wh:3:9
+    ///  --> main.hp:3:9
     ///   |
     /// 3 | let s = "abc
     ///   |         ^^^^

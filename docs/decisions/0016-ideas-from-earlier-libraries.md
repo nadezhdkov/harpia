@@ -4,9 +4,9 @@ Date: 2026-12-07. Status: accepted as a list of candidates, nothing is built by 
 
 ## Context
 
-The owner wrote four libraries before whope: JToolBox and Obsidian (Java), Axiom (Java, born from an audit of the first
-two) and Arkhe (Python). Their READMEs and Axiom's architecture document were read to find ideas for whope. They are
-ideas, not code to port: whope compiles to C and has no JVM, no reflection and no garbage collector.
+The owner wrote four libraries before Harpia: JToolBox and Obsidian (Java), Axiom (Java, born from an audit of the first
+two) and Arkhe (Python). Their READMEs and Axiom's architecture document were read to find ideas for Harpia. They are
+ideas, not code to port: Harpia compiles to C and has no JVM, no reflection and no garbage collector.
 
 ## Decision
 
@@ -18,7 +18,7 @@ Candidates, each one its own pull request when its turn comes, and where it fits
 | Typed environment and `.env`: `env.get_int("PORT")`, `env.require("DB_URL")` returning `!T`, `${key:default}` inside values | Obsidian `@Env`, Axiom dotenv, Arkhe `env` | with `std.json` and HTTP; it is the loader that `@secret` (phase 10) will use |
 | Explicit overflow: `checked_`, `wrapping_` and `saturating_` arithmetic, and reading and writing bytes with endianness | Axiom numeric | with the C boundary and `std.json` |
 | `retry` with backoff and `timeout` over a function that returns `!T`; cooperative cancellation | Obsidian Promise (`RetryPolicy`, `CancellationToken`) | `std.http`; cancellation shapes `scope` in phase 9 |
-| Console input that returns `!T` instead of failing, with a source that a test can replace | Obsidian `Scan` | `std.io`, with `whope test` |
+| Console input that returns `!T` instead of failing, with a source that a test can replace | Obsidian `Scan` | `std.io`, with `harpia test` |
 | Time-ordered identifiers (UUIDv7, ULID) and CSV (RFC 4180) | Axiom id, csv | after `std.json` |
 | Derives and decorators: `@derive(Eq, Hash, Debug)`, `@builder`, a copy with changed fields | Arkhe Komodo | phase 10, generated at compile time |
 | `@memo` for pure functions | Axiom `Memoized` | phase 10 |
@@ -27,9 +27,9 @@ Details found when reading the code (Obsidian `obsidian-promise`, Arkhe `komodo`
 
 - **Retry** is three small parts: a maximum number of attempts, a delay that depends on the attempt number (none,
   fixed, exponential with a maximum, with jitter), and a predicate that says which errors are worth another try. In
-  whope the predicate is a plain `fn(Error) -> bool`, which lambdas (0014) make cheap. Two things to do differently:
+  Harpia the predicate is a plain `fn(Error) -> bool`, which lambdas (0014) make cheap. Two things to do differently:
   the jitter lived in two places (a wrapper and a flag of the exponential delay), so applying both halves the delay
-  twice; and it drew from a global random source, which makes a test depend on luck. In whope the delay is a pure
+  twice; and it drew from a global random source, which makes a test depend on luck. In Harpia the delay is a pure
   function of the attempt, and the jitter takes its random number as an argument.
 - **Cancellation** is a token with `is_cancelled`, a reason and a callback; a source creates it and a pre-cancelled
   and a never-cancelled token exist for the edges. That is the shape `scope` needs in phase 9.

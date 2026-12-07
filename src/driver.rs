@@ -1,4 +1,4 @@
-//! The compile pipeline and the C compiler call behind `whope build` and `whope run`.
+//! The compile pipeline and the C compiler call behind `harpia build` and `harpia run`.
 
 use std::env;
 use std::fs;
@@ -39,13 +39,13 @@ pub fn compile_to_c(file: &SourceFile) -> Result<String, Vec<Diagnostic>> {
 }
 
 pub enum BuildError {
-    /// Errors in the whope program.
+    /// Errors in the Harpia program.
     Program(Vec<Diagnostic>),
     /// No C compiler could be started, or it rejected the generated C.
     CCompiler(String),
 }
 
-/// What `whope build --lib` makes.
+/// What `harpia build --lib` makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibKind {
     /// `libname.a`
@@ -78,7 +78,7 @@ pub fn build_library(
     let name = header
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "whope".into());
+        .unwrap_or_else(|| "harpia".into());
     fs::write(header, cgen::header(&program, &name)).map_err(|err| {
         BuildError::CCompiler(format!("cannot write {}: {err}", header.display()))
     })?;
@@ -98,7 +98,7 @@ fn build_library_c(
 ) -> Result<(), BuildError> {
     let cc = c_compiler().ok_or_else(|| {
         BuildError::CCompiler(
-            "no C compiler found; install clang or gcc, or point WHOPE_CC at one".into(),
+            "no C compiler found; install clang or gcc, or point HARPIA_CC at one".into(),
         )
     })?;
     let work = WorkDir::new()?;
@@ -106,7 +106,7 @@ fn build_library_c(
     fs::write(&c_path, c_source).map_err(|err| {
         BuildError::CCompiler(format!("cannot write {}: {err}", c_path.display()))
     })?;
-    let cflags: Vec<String> = env::var("WHOPE_CFLAGS")
+    let cflags: Vec<String> = env::var("HARPIA_CFLAGS")
         .map(|flags| flags.split_whitespace().map(str::to_string).collect())
         .unwrap_or_default();
     let run = |command: &mut Command, what: &str| -> Result<(), BuildError> {
@@ -124,7 +124,7 @@ fn build_library_c(
 
     // Position independent code, so the static library can also be linked into a shared one.
     let mut objects = Vec::new();
-    for (object, define) in [("main.o", None), ("c_side.o", Some("-DWHOPE_EXTERN_UNIT"))] {
+    for (object, define) in [("main.o", None), ("c_side.o", Some("-DHARPIA_EXTERN_UNIT"))] {
         let object = work.path.join(object);
         let mut command = Command::new(&cc);
         command.args(["-std=c11", "-O2", "-w"]);
@@ -151,7 +151,7 @@ fn build_library_c(
     }
     match kind {
         LibKind::Static => {
-            let ar = env::var("WHOPE_AR").unwrap_or_else(|_| "ar".into());
+            let ar = env::var("HARPIA_AR").unwrap_or_else(|_| "ar".into());
             // `ar rcs` adds to an archive that is there: start from nothing.
             let _ = fs::remove_file(library);
             run(
@@ -173,7 +173,7 @@ fn build_library_c(
             for lib in &link.libs {
                 command.arg(format!("-l{lib}"));
             }
-            if let Ok(flags) = env::var("WHOPE_LDFLAGS") {
+            if let Ok(flags) = env::var("HARPIA_LDFLAGS") {
                 command.args(flags.split_whitespace());
             }
             if !cfg!(windows) {
@@ -184,9 +184,9 @@ fn build_library_c(
     }
 }
 
-/// The C compiler: `$WHOPE_CC`, else `$CC`, else the first of cc, clang, gcc found.
+/// The C compiler: `$HARPIA_CC`, else `$CC`, else the first of cc, clang, gcc found.
 pub fn c_compiler() -> Option<String> {
-    for var in ["WHOPE_CC", "CC"] {
+    for var in ["HARPIA_CC", "CC"] {
         if let Ok(cc) = env::var(var)
             && !cc.trim().is_empty()
         {
@@ -226,7 +226,7 @@ fn link_for(file: &SourceFile) -> Link {
 fn build_c(c_source: &str, output: &Path, link: &Link) -> Result<(), BuildError> {
     let cc = c_compiler().ok_or_else(|| {
         BuildError::CCompiler(
-            "no C compiler found; install clang or gcc, or point WHOPE_CC at one".into(),
+            "no C compiler found; install clang or gcc, or point HARPIA_CC at one".into(),
         )
     })?;
 
@@ -236,8 +236,8 @@ fn build_c(c_source: &str, output: &Path, link: &Link) -> Result<(), BuildError>
         BuildError::CCompiler(format!("cannot write {}: {err}", c_path.display()))
     })?;
 
-    // Extra flags for the C compiler, such as sanitizers: `WHOPE_CFLAGS="-fsanitize=address"`.
-    let cflags: Vec<String> = env::var("WHOPE_CFLAGS")
+    // Extra flags for the C compiler, such as sanitizers: `HARPIA_CFLAGS="-fsanitize=address"`.
+    let cflags: Vec<String> = env::var("HARPIA_CFLAGS")
         .map(|flags| flags.split_whitespace().map(str::to_string).collect())
         .unwrap_or_default();
     let run = |command: &mut Command, what: &str| -> Result<(), BuildError> {
@@ -254,13 +254,13 @@ fn build_c(c_source: &str, output: &Path, link: &Link) -> Result<(), BuildError>
     };
 
     // The C functions of `extern "c"` are in a unit of their own (see `cgen::with_extern_unit`): the same file,
-    // compiled with `WHOPE_EXTERN_UNIT`.
+    // compiled with `HARPIA_EXTERN_UNIT`.
     let extern_object = work.path.join("extern.o");
-    let has_extern = c_source.contains("WHOPE_EXTERN_UNIT");
+    let has_extern = c_source.contains("HARPIA_EXTERN_UNIT");
     if has_extern {
         run(
             Command::new(&cc)
-                .args(["-std=c11", "-O2", "-w", "-DWHOPE_EXTERN_UNIT", "-c", "-o"])
+                .args(["-std=c11", "-O2", "-w", "-DHARPIA_EXTERN_UNIT", "-c", "-o"])
                 .arg(&extern_object)
                 .arg(&c_path)
                 .args(&cflags),
@@ -283,8 +283,8 @@ fn build_c(c_source: &str, output: &Path, link: &Link) -> Result<(), BuildError>
     for lib in &link.libs {
         command.arg(format!("-l{lib}"));
     }
-    // More linker flags, for a file that is not in a project: `WHOPE_LDFLAGS="-L/opt/lib -lfoo"`.
-    if let Ok(flags) = env::var("WHOPE_LDFLAGS") {
+    // More linker flags, for a file that is not in a project: `HARPIA_LDFLAGS="-L/opt/lib -lfoo"`.
+    if let Ok(flags) = env::var("HARPIA_LDFLAGS") {
         command.args(flags.split_whitespace());
     }
     // The maths library is separate on Unix; on Windows it is part of the C runtime.
@@ -293,7 +293,7 @@ fn build_c(c_source: &str, output: &Path, link: &Link) -> Result<(), BuildError>
     }
     let message = format!(
         "the C compiler `{cc}` could not compile or link the generated code; if the program calls C functions, check \
-         the libraries it asks for (`[link]` in whope.toml, or $WHOPE_LDFLAGS); otherwise this is a bug in whope."
+         the libraries it asks for (`[link]` in harpia.toml, or $HARPIA_LDFLAGS); otherwise this is a bug in harpia."
     );
     run(&mut command, &message)
 }
@@ -306,7 +306,7 @@ pub struct TestOutcome {
     pub output: String,
 }
 
-/// The tests of a file that `whope test` ran, and how many the filter left out.
+/// The tests of a file that `harpia test` ran, and how many the filter left out.
 pub struct TestRun {
     pub outcomes: Vec<TestOutcome>,
     pub filtered_out: usize,
@@ -317,7 +317,7 @@ impl TestRun {
         self.outcomes.iter().all(|o| o.passed)
     }
 
-    /// The report `whope test` prints.
+    /// The report `harpia test` prints.
     pub fn report(&self) -> String {
         let count = self.outcomes.len();
         let mut out = format!(
@@ -349,7 +349,7 @@ impl TestRun {
     }
 }
 
-/// How long one test may run before `whope test` stops it, unless told otherwise.
+/// How long one test may run before `harpia test` stops it, unless told otherwise.
 pub const DEFAULT_TEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// What a process left behind: how it ended (`None` when it was killed for running too long) and what
@@ -484,7 +484,7 @@ impl WorkDir {
         // microseconds, and tests make folders from several threads at once.
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let unique = format!(
-            "whope-{}-{}-{}",
+            "harpia-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

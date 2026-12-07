@@ -1,6 +1,6 @@
 [package]
 name = "weather"
 version = "0.2.0"
-whope = "0.2"
+harpia = "0.2"
 
 [dependencies]

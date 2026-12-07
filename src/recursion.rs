@@ -1,4 +1,4 @@
-//! `whope inspect --recursion`: which functions recurse, how, and what is left
+//! `harpia inspect --recursion`: which functions recurse, how, and what is left
 //! to do after each recursive call.
 //!
 //! Reads the checked program (HIR). Builds the call graph, finds the groups of

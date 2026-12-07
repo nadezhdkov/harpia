@@ -1,79 +1,79 @@
 error[E0257]: a test takes no parameters and returns nothing or `!void`
- --> tests/check/test_errors.wh:3:4
+ --> tests/check/test_errors.hp:3:4
   |
 3 | fn takes_a_value(n: int) {
   |    ^^^^^^^^^^^^^
   = help: write the values the test needs inside it: `@test fn adds() { assert_eq(add(1, 2), 3) }`
 
 error[E0257]: a test takes no parameters and returns nothing or `!void`
- --> tests/check/test_errors.wh:8:4
+ --> tests/check/test_errors.hp:8:4
   |
 8 | fn returns_a_value() -> int = 1
   |    ^^^^^^^^^^^^^^^
   = help: write the values the test needs inside it: `@test fn adds() { assert_eq(add(1, 2), 3) }`
 
 error[E0257]: `@test` takes no arguments
-  --> tests/check/test_errors.wh:10:1
+  --> tests/check/test_errors.hp:10:1
    |
 10 | @test(slow)
    | ^^^^^^^^^^^
    = help: the test's name is the function's name
 
 error[E0257]: `@test` is written twice
-  --> tests/check/test_errors.wh:14:1
+  --> tests/check/test_errors.hp:14:1
    |
 14 | @test
    | ^^^^^
    = help: a test is a top-level `@test fn name() { ... }`
 
 error[E0257]: a test cannot be generic
-  --> tests/check/test_errors.wh:17:1
+  --> tests/check/test_errors.hp:17:1
    |
 17 | @test
    | ^^^^^
    = help: a test is a top-level `@test fn name() { ... }`
 
 error[E0257]: only a function can be a test
-  --> tests/check/test_errors.wh:20:1
+  --> tests/check/test_errors.hp:20:1
    |
 20 | @test
    | ^^^^^
    = help: a test is a top-level `@test fn name() { ... }`
 
 error[E0257]: a method cannot be a test
-  --> tests/check/test_errors.wh:28:5
+  --> tests/check/test_errors.hp:28:5
    |
 28 |     @test
    |     ^^^^^
    = help: a test is a top-level `@test fn name() { ... }`
 
 error[E0257]: `main` cannot be a test
-  --> tests/check/test_errors.wh:33:4
+  --> tests/check/test_errors.hp:33:4
    |
 33 | fn main() {
    |    ^^^^
    = help: write the test as a function of its own: `@test fn runs() { ... }`
 
 error[E0202]: the argument `condition` should be `bool`, but this is `int`
-  --> tests/check/test_errors.wh:34:12
+  --> tests/check/test_errors.hp:34:12
    |
 34 |     assert(1)
    |            ^
 
 error[E0201]: cannot compare `int` with `string`
-  --> tests/check/test_errors.wh:35:5
+  --> tests/check/test_errors.hp:35:5
    |
 35 |     assert_eq(1, "one")
    |     ^^^^^^^^^^^^^^^^^^^
 
 error[E0205]: missing the argument `right` in this call to `assert_eq`
-  --> tests/check/test_errors.wh:36:5
+  --> tests/check/test_errors.hp:36:5
    |
 36 |     assert_eq(1)
    |     ^^^^^^^^^^^^
 
 error[E0202]: the argument `message` should be `string`, but this is `int`
-  --> tests/check/test_errors.wh:37:27
+  --> tests/check/test_errors.hp:37:27
    |
 37 |     assert(true, message: 5)
    |                           ^

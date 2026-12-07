@@ -1,61 +1,61 @@
 error[E0333]: `never` is never used
- --> tests/check/unused_errors.wh:4:9
+ --> tests/check/unused_errors.hp:4:9
   |
 4 |     let never = 1
   |         ^^^^^
   = help: read it, remove it, or ignore the value on purpose: `let _ = ...`, `for _ in ...`, `_` in a pattern
 
 error[E0333]: `n` is never used
- --> tests/check/unused_errors.wh:9:9
+ --> tests/check/unused_errors.hp:9:9
   |
 9 |     var n = 0
   |         ^
   = help: read it, remove it, or ignore the value on purpose: `let _ = ...`, `for _ in ...`, `_` in a pattern
 
 error[E0333]: `i` is never used
-  --> tests/check/unused_errors.wh:15:9
+  --> tests/check/unused_errors.hp:15:9
    |
 15 |     for i in 0..3 { print("x") }
    |         ^
    = help: read it, remove it, or ignore the value on purpose: `let _ = ...`, `for _ in ...`, `_` in a pattern
 
 error[E0333]: `i` is never used
-  --> tests/check/unused_errors.wh:16:9
+  --> tests/check/unused_errors.hp:16:9
    |
 16 |     for i, x in [1, 2] { print(x) }
    |         ^
    = help: read it, remove it, or ignore the value on purpose: `let _ = ...`, `for _ in ...`, `_` in a pattern
 
 error[E0333]: `v` is never used
-  --> tests/check/unused_errors.wh:21:12
+  --> tests/check/unused_errors.hp:21:12
    |
 21 |         Ok(v) => print("ok")
    |            ^
    = help: read it, remove it, or ignore the value on purpose: `let _ = ...`, `for _ in ...`, `_` in a pattern
 
 error[E0333]: `e` is never used
-  --> tests/check/unused_errors.wh:22:13
+  --> tests/check/unused_errors.hp:22:13
    |
 22 |         Err(e) => print("failed")
    |             ^
    = help: read it, remove it, or ignore the value on purpose: `let _ = ...`, `for _ in ...`, `_` in a pattern
 
 error[E0333]: `v` is never used
-  --> tests/check/unused_errors.wh:24:12
+  --> tests/check/unused_errors.hp:24:12
    |
 24 |     if let v = o { print("x") }
    |            ^
    = help: read it, remove it, or ignore the value on purpose: `let _ = ...`, `for _ in ...`, `_` in a pattern
 
 error[E0333]: `local` is never used
-  --> tests/check/unused_errors.wh:29:13
+  --> tests/check/unused_errors.hp:29:13
    |
 29 |         let local = n
    |             ^^^^^
    = help: read it, remove it, or ignore the value on purpose: `let _ = ...`, `for _ in ...`, `_` in a pattern
 
 error[E0333]: `a` is never used
-  --> tests/check/unused_errors.wh:36:9
+  --> tests/check/unused_errors.hp:36:9
    |
 36 |     let a = 1
    |         ^

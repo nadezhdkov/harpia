@@ -1,4 +1,4 @@
-const NAME = "whope"
+const NAME = "harpia"
 
 fn shout(text: string) -> string = text + "!"
 

@@ -112,7 +112,7 @@ pub fn check_for(
 }
 
 /// Names the library defines itself, which an exported function cannot take.
-const RESERVED_EXPORTS: &[&str] = &["whope_free"];
+const RESERVED_EXPORTS: &[&str] = &["harpia_free"];
 
 /// `5`, `2.5`, `-3`: a number written in the program.
 fn is_number_literal(expr: &Expr) -> bool {
@@ -2017,11 +2017,11 @@ impl Checker {
                 return None;
             }
             let help = if !self.export_names.is_empty() {
-                "execution starts at `fn main() { ... }`; this file exports functions to C: build it with `whope build --lib`"
+                "execution starts at `fn main() { ... }`; this file exports functions to C: build it with `harpia build --lib`"
             } else if self.tests.is_empty() {
                 "execution starts at `fn main() { ... }`"
             } else {
-                "execution starts at `fn main() { ... }`; to run the `@test` functions, use `whope test`"
+                "execution starts at `fn main() { ... }`; to run the `@test` functions, use `harpia test`"
             };
             self.report(
                 Diagnostic::error(
@@ -2552,7 +2552,7 @@ impl Checker {
     fn crossing_error(&self, ty: Type, span: Span, export: bool) -> Diagnostic {
         let help = match ty {
             Type::Str if export => {
-                "write `*c_char`: read it with `c_string(p)` in `unsafe`, and return text with `c_new_string(s)`, which C frees with `whope_free`"
+                "write `*c_char`: read it with `c_string(p)` in `unsafe`, and return text with `c_new_string(s)`, which C frees with `harpia_free`"
             }
             Type::Str => {
                 "write `*c_char`: a `string` passed for it is lent to C for the call, and `c_string(p)` turns a `*c_char` back into a `string`"
@@ -7723,7 +7723,7 @@ impl Checker {
                         format!("the module `{path}` was not loaded"),
                         import.span,
                     )
-                    .with_help("run the file with `whope`, which reads the files it imports"),
+                    .with_help("run the file with `harpia`, which reads the files it imports"),
                 );
             } else {
                 self.unsupported("importing packages is", 6, import.span);
@@ -8493,7 +8493,7 @@ impl Checker {
         }
     }
 
-    /// `c_new_string(s)`: a `*c_char` with a copy of `s`, to give to C, which frees it (`whope_free`).
+    /// `c_new_string(s)`: a `*c_char` with a copy of `s`, to give to C, which frees it (`harpia_free`).
     fn c_new_string(&mut self, args: &[ast::Arg], span: Span) -> Expr {
         let params = [ParamSig {
             name: "text".into(),

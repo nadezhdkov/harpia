@@ -1,7 +1,7 @@
-# Common tasks for the whope compiler. `make help` lists them.
+# Common tasks for the harpia compiler. `make help` lists them.
 
-WHOPE := ./target/debug/whope
-FILE  ?= examples/fizzbuzz.wh
+HARPIA := ./target/debug/harpia
+FILE  ?= examples/fizzbuzz.hp
 
 .DEFAULT_GOAL := help
 .PHONY: help build release test fmt fmt-check clippy check sanitize run tokens ast hir emit-c bless examples clean
@@ -29,30 +29,30 @@ clippy: ## Lint; must be warning-free
 
 check: fmt-check clippy test ## Everything a pull request needs
 
-run: build ## Compile and run FILE (default: examples/fizzbuzz.wh)
-	$(WHOPE) run $(FILE)
+run: build ## Compile and run FILE (default: examples/fizzbuzz.hp)
+	$(HARPIA) run $(FILE)
 
 tokens: build ## Print the tokens of FILE
-	$(WHOPE) inspect $(FILE) --tokens
+	$(HARPIA) inspect $(FILE) --tokens
 
 ast: build ## Print the AST of FILE
-	$(WHOPE) inspect $(FILE) --ast
+	$(HARPIA) inspect $(FILE) --ast
 
 hir: build ## Print the HIR of FILE
-	$(WHOPE) inspect $(FILE) --hir
+	$(HARPIA) inspect $(FILE) --hir
 
 emit-c: build ## Print the C generated for FILE
-	$(WHOPE) inspect $(FILE) --emit-c
+	$(HARPIA) inspect $(FILE) --emit-c
 
 sanitize: ## Run the run tests with AddressSanitizer, UBSan and leak detection (needs clang)
-	WHOPE_CC=clang WHOPE_CFLAGS="-g -fsanitize=address,undefined -fno-sanitize-recover=undefined" \
+	HARPIA_CC=clang HARPIA_CFLAGS="-g -fsanitize=address,undefined -fno-sanitize-recover=undefined" \
 		ASAN_OPTIONS=detect_leaks=1 cargo test --test golden --test modules --test native
 
 bless: ## Regenerate golden files; review `git diff tests/` afterwards
-	WHOPE_BLESS=1 cargo test --test golden
+	HARPIA_BLESS=1 cargo test --test golden
 
 examples: build ## Run every program in examples/ (those reading input get none)
-	@for f in examples/*.wh; do echo "== $$f"; $(WHOPE) run $$f < /dev/null || exit 1; done
+	@for f in examples/*.hp; do echo "== $$f"; $(HARPIA) run $$f < /dev/null || exit 1; done
 
 clean: ## Remove build output
 	cargo clean

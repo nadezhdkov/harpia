@@ -1,6 +1,6 @@
 //! Programs of several files: loading what a file imports, and linking the files into one program.
 //!
-//! `import ./api` names a module, written in `api.wh` or in the folder `api/` (whose `.wh` files are one module).
+//! `import ./api` names a module, written in `api.hp` or in the folder `api/` (whose `.hp` files are one module).
 //! It is found next to the file that imports it; `import ../shared/util` goes up a folder. Inside the file, what
 //! the module declares `pub` is reached with the module's name: `api.fetch(x)`, `api.LIMIT`, `api.Client` as a type,
 //! `api.Shape.Circle(r)` as a value and as a pattern.
@@ -307,11 +307,11 @@ impl Loader {
         key
     }
 
-    /// The file `<path>.wh` or the folder `<path>` that `import <path>` names, next to `dir`.
+    /// The file `<path>.hp` or the folder `<path>` that `import <path>` names, next to `dir`.
     fn find(&mut self, dir: &Path, import: &str, span: Span) -> Option<Found> {
         let relative = import.trim_end_matches('/');
         let base = normalize(&dir.join(relative));
-        let file = PathBuf::from(format!("{}.wh", base.display()));
+        let file = PathBuf::from(format!("{}.hp", base.display()));
         let is_file = file.is_file();
         let is_folder = base.is_dir();
         match (is_file, is_folder) {
@@ -335,7 +335,7 @@ impl Loader {
                         entries
                             .flatten()
                             .map(|e| e.path())
-                            .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "wh"))
+                            .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "hp"))
                             .collect()
                     })
                     .unwrap_or_default();
@@ -343,7 +343,7 @@ impl Loader {
                 if files.is_empty() {
                     self.error(
                         "E0259",
-                        format!("the folder `{}` has no `.wh` files", shown(&base)),
+                        format!("the folder `{}` has no `.hp` files", shown(&base)),
                         span,
                         None,
                     );

@@ -7,7 +7,7 @@ que o parser lê mas o compilador ainda não suporta é reportado como `E0299`, 
 
 ## O que compila hoje
 
-```whope
+```harpia
 const LIMIT = 2 ** 10                    // computed at compile time
 
 fn area(r: float) -> float = 3.14159 * r ** 2.0
@@ -37,7 +37,7 @@ fn main() {
 
 ### Controle de fluxo
 
-```whope
+```harpia
 fn first_square_over(limit: int) -> int {
     var i = 0
     loop {
@@ -74,7 +74,7 @@ fn main() {
 
 ### Structs
 
-```whope
+```harpia
 struct Account {
     owner: string
     balance: float = 0.0                  // a default: the field can be left out
@@ -107,7 +107,7 @@ fn main() {
 
 ### Enums e `match`
 
-```whope
+```harpia
 enum Shape {
     Circle(radius: float)
     Rect(width: float, height: float)
@@ -150,7 +150,7 @@ fn main() {
 
 ### Optionals e erros
 
-```whope
+```harpia
 struct User {
     name: string
     nickname: ?string = none              // `?T` é um `T` ou `none`
@@ -211,7 +211,7 @@ Uma quebra de linha termina um comando, exceto quando:
 - a linha termina com `(`, `[`, `{`, `,`, `.`, `:`, `=`, `->`, `=>`, um operador binário, `and` ou `or`;
 - a próxima linha começa com `.` ou `?.` (encadeamento de métodos).
 
-```whope
+```harpia
 let total = price +
             tax                       // continues: the line ends with +
 

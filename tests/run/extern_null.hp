@@ -4,7 +4,7 @@ extern "c" fn getenv(name: *c_char) -> *c_char
 fn main() {
     unsafe {
         print("before")
-        print(c_string(getenv("WHOPE_SURELY_NOT_SET_9z")))
+        print(c_string(getenv("HARPIA_SURELY_NOT_SET_9z")))
         print("after")
     }
 }

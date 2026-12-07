@@ -1,61 +1,61 @@
 error[E0201]: cannot add `Duration` and `int`
- --> tests/check/duration_errors.wh:5:11
+ --> tests/check/duration_errors.hp:5:11
   |
 5 |     print(d + 1)
   |           ^^^^^
   = help: durations add and subtract with durations, and multiply or divide by an `int`: `n * 1s`, `d / 2`
 
 error[E0201]: cannot multiply `Duration` by `float`
- --> tests/check/duration_errors.wh:6:11
+ --> tests/check/duration_errors.hp:6:11
   |
 6 |     print(d * 1.5)
   |           ^^^^^^^
   = help: durations add and subtract with durations, and multiply or divide by an `int`: `n * 1s`, `d / 2`
 
 error[E0201]: cannot multiply `Duration` by `Duration`
- --> tests/check/duration_errors.wh:7:11
+ --> tests/check/duration_errors.hp:7:11
   |
 7 |     print(d * d)
   |           ^^^^^
   = help: durations add and subtract with durations, and multiply or divide by an `int`: `n * 1s`, `d / 2`
 
 error[E0201]: cannot compare `Duration` with `int`
- --> tests/check/duration_errors.wh:8:11
+ --> tests/check/duration_errors.hp:8:11
   |
 8 |     print(d < 3)
   |           ^^^^^
   = help: durations add and subtract with durations, and multiply or divide by an `int`: `n * 1s`, `d / 2`
 
 error[E0222]: `Duration` has no method named `hours`
- --> tests/check/duration_errors.wh:9:13
+ --> tests/check/duration_errors.hp:9:13
   |
 9 |     print(d.hours())
   |             ^^^^^
   = help: durations have `seconds()`, `millis()` and `nanos()`
 
 error[E0210]: the duration `9999999999h` is too long
-  --> tests/check/duration_errors.wh:10:11
+  --> tests/check/duration_errors.hp:10:11
    |
 10 |     print(9999999999h)
    |           ^^^^^^^^^^^
    = help: a `Duration` holds up to about 292 years
 
 error[E0202]: `time.sleep` does not take (int), it takes (Duration)
-  --> tests/check/duration_errors.wh:11:5
+  --> tests/check/duration_errors.hp:11:5
    |
 11 |     time.sleep(5)
    |     ^^^^^^^^^^^^^
    = help: write a duration with its unit: `5s`, `100ms`, or `n * 1s`
 
 error[E0244]: `Duration` cannot be a key
-  --> tests/check/duration_errors.wh:12:16
+  --> tests/check/duration_errors.hp:12:16
    |
 12 |     let m: map[Duration, int] = {}
    |                ^^^^^^^^
    = help: keys can be `int`, `string` or `bool` for now
 
 error[E0202]: the value should be `int`, but this is `Duration`
-  --> tests/check/duration_errors.wh:13:18
+  --> tests/check/duration_errors.hp:13:18
    |
 13 |     let n: int = d
    |                  ^

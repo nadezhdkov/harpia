@@ -2,7 +2,7 @@
 
 Date: 2026-12-06. Status: accepted.
 
-Source: the RFC "whope — Structured Recursion v0.3" (a design note kept outside the repository). This record keeps
+Source: the RFC "Harpia — Structured Recursion v0.3" (a design note kept outside the repository). This record keeps
 the parts we will build and says why the rest waits.
 
 ## Context
@@ -18,7 +18,7 @@ Build, in this order, after phase 6:
 | Part | Content |
 | ---- | ------- |
 | R1 | `recur(...)`: restarts the current function with new arguments; the compiler checks it and emits a loop |
-| R2 | `whope inspect <file> --recursion`: recursion kind, tail position, pending operations |
+| R2 | `harpia inspect <file> --recursion`: recursion kind, tail position, pending operations |
 | R3 | `@tailrec`: every recursive call of the function must be a tail call; arrives with attributes (phase 10) |
 
 Rules for `recur`:

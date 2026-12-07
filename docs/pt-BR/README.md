@@ -1,4 +1,4 @@
-# whope: documentação em português
+# Harpia: documentação em português
 
 A documentação principal é a [em inglês](../../README.md). Esta pasta a espelha em português; se houver diferença, vale a
 versão em inglês, e a daqui deve ser corrigida.

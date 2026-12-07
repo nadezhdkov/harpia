@@ -1,6 +1,6 @@
 # Error codes
 
-Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` from the checker and the linking of modules, `E03xx` from the project manifest `whope.toml`.
+Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` from the checker and the linking of modules, `E03xx` from the project manifest `harpia.toml`.
 
 | Code  | Meaning |
 | ----- | ------- |
@@ -79,7 +79,7 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0256 | `recur` past a pending `defer`, or while a variable holds an object |
 | E0257 | `@test` on something other than a top-level function, with arguments or twice, or on a function with parameters or a return value |
 | E0258 | `var _` or `const _`: only `let _ = value` ignores a value |
-| E0259 | `import ./path` that finds no module, finds a file and a folder, a folder with no `.wh` file, or a file that cannot be read |
+| E0259 | `import ./path` that finds no module, finds a file and a folder, a folder with no `.hp` file, or a file that cannot be read |
 | E0260 | Modules that import each other in a circle |
 | E0261 | Name of an import that is not a name, is used twice, or is also something the file declares or imports |
 | E0262 | `module.name` where the module has no such name |
@@ -87,8 +87,8 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0310 | Calling a C function (`extern "c" fn`) or reading a C string (`c_string`) outside `unsafe { }` |
 | E0311 | `extern` function with an ABI other than `"c"` or with generics |
 | E0312 | A type that cannot cross to C (`string`, `int`, a struct...), `c_void` with no pointer, or a pointer to something that is not a C type; also in a function exported to C |
-| E0313 | An exported function (`extern "c" fn` with a body) whose C name is already taken: `whope_free`, or another export of a module |
-| E0314 | `whope build --lib` of a program that exports nothing |
+| E0313 | An exported function (`extern "c" fn` with a body) whose C name is already taken: `harpia_free`, or another export of a module |
+| E0314 | `harpia build --lib` of a program that exports nothing |
 | E0320 | Showing a `Secret[string]`, or a value that holds one, with `print`, interpolation or `string(x)` |
 | E0321 | Comparing a `Secret[string]`, or a value that holds one, with `==`, `!=` or an ordering |
 | E0322 | `Secret[T]` with a `T` that is not `string` |
@@ -98,5 +98,5 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0333 | A `let`, `var`, `for` variable or pattern binding that nothing reads: use it, remove it, or write `_` |
 | E0334 | An `import` that nothing uses: no `alias.name` for a file or folder, no `module.name` for `std.module` |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it, or says it is not scheduled) |
-| E0301 | `whope.toml` that is not TOML, has a key or table the manifest does not have, misses `[package]`, `name` or `version`, or has a value of the wrong type |
-| E0302 | `name`, `version`, `whope` or a `[link]` library or folder of the manifest not written the way it asks |
+| E0301 | `harpia.toml` that is not TOML, has a key or table the manifest does not have, misses `[package]`, `name` or `version`, or has a value of the wrong type |
+| E0302 | `name`, `version`, `harpia` or a `[link]` library or folder of the manifest not written the way it asks |

@@ -2,7 +2,7 @@
 
 Date: 2026-12-07. Status: accepted.
 
-Source: the proposal "Whope Secrets v0.1" (a design note kept outside the repository). This record keeps the parts
+Source: the proposal "Harpia Secrets v0.1" (a design note kept outside the repository). This record keeps the parts
 we will build, decides how they fit the language, and says what is left to other tools.
 
 ## Context
@@ -19,7 +19,7 @@ be written as a secret.
 
 ### The protection is a type; the annotation says where the value comes from
 
-A protected value has the built-in type `Secret[T]` (whope writes type arguments in `[...]`, not `<...>`). The
+A protected value has the built-in type `Secret[T]` (Harpia writes type arguments in `[...]`, not `<...>`). The
 protection must follow the value through `let copy = key`, function calls, fields, lists and generics; a type does
 that, and the checker already checks every one of those places. An attribute stays on the declaration it is
 written on; making it follow the value would be an information-flow analysis, which is a hidden type with worse
@@ -28,7 +28,7 @@ error messages.
 The annotation is kept for what it does well: loading. `@secret("NAME")` on a field of a struct generates the code
 that reads the value, so no variable calls `secrets.get` by hand:
 
-```whope
+```harpia
 struct Config {
     @secret("DATABASE_URL") db_url: Secret[string]
     @secret api_key: Secret[string]           // name from the field: API_KEY
@@ -48,9 +48,9 @@ Built in this order; S1 does not depend on any phase, the others wait for theirs
 | Part | Content | Needs |
 | ---- | ------- | ----- |
 | S1 | `Secret[T]` and `std.secrets` reading environment variables | nothing |
-| S2 | `whope secrets` CLI, an encrypted vault, `whope run --env <name>` | the manifest (phase 7); the `age` crate |
+| S2 | `harpia secrets` CLI, an encrypted vault, `harpia run --env <name>` | the manifest (phase 7); the `age` crate |
 | S3 | `@secret` and `@env` on struct fields, generating `load()` | attributes (phase 10) |
-| S4 | `whope secrets scan` and a lint for literals that look like keys | the tools of phase 7 |
+| S4 | `harpia secrets scan` and a lint for literals that look like keys | the tools of phase 7 |
 
 Rules for S1:
 
@@ -83,17 +83,17 @@ S1 as built (2026-12-07):
 
 Rules for S2:
 
-- Decryption happens in `whope`, the Rust tool, never in the C runtime. `whope run --env dev` opens the vault and
+- Decryption happens in `harpia`, the Rust tool, never in the C runtime. `harpia run --env dev` opens the vault and
   passes the values to the program through its environment. A compiled program only reads its environment, so the
   same binary runs with a vault in development and with Vault, Kubernetes or the CI's secrets in production.
-- The vault (`.whope/secrets.lock`) uses `age`; no cryptography of our own. The private key is never stored in the
-  repository. `whope secrets set` reads values from a hidden prompt, never from arguments.
+- The vault (`.harpia/secrets.lock`) uses `age`; no cryptography of our own. The private key is never stored in the
+  repository. `harpia secrets set` reads values from a hidden prompt, never from arguments.
 - There is no silent fallback to plain text. Production is never selected implicitly.
 
 ## Not built
 
 Teams and identities, rotation, audit, OS keyrings and cloud providers (AWS, Azure, Google). They are platform
-products; SOPS, Vault and the clouds' own managers already do this, and a whope program reads what they put in its
+products; SOPS, Vault and the clouds' own managers already do this, and a Harpia program reads what they put in its
 environment. The proposal's examples of `log`, `json`, `http` and `database` modules wait for those modules; when
 they exist, their credential parameters take `Secret[string]`.
 
@@ -103,4 +103,4 @@ they exist, their credential parameters take `Secret[string]`.
 - `Secret[T]` is a new built-in type, like `?T` and `Duration`: the checker, the HIR printer and the C emitter learn
   it. It is a wrapper with no new runtime representation beyond the wiping on release.
 - The protection is against accidents. A program that calls `.expose()` and sends the value away does so on
-  purpose, and code outside whope (C functions through FFI, a debugger) is not covered.
+  purpose, and code outside Harpia (C functions through FFI, a debugger) is not covered.

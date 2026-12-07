@@ -1,11 +1,11 @@
 error[E0107]: unclosed `(`
- --> tests/fmt/syntax_error.wh:1:8
+ --> tests/fmt/syntax_error.hp:1:8
   |
 1 | fn main( {
   |        ^
   = help: add the matching `)`
 error[E0110]: expected a parameter name, found `{`
- --> tests/fmt/syntax_error.wh:1:10
+ --> tests/fmt/syntax_error.hp:1:10
   |
 1 | fn main( {
   |          ^

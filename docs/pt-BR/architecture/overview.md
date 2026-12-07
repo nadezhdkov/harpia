@@ -1,7 +1,7 @@
 # Visão geral da arquitetura
 
-O whope é um compilador escrito em Rust. Ele transforma código `.wh` em C e pede ao compilador C do sistema
-(`$WHOPE_CC`, `$CC`, `cc`, `clang` ou `gcc`) que gere um executável nativo.
+O Harpia é um compilador escrito em Rust. Ele transforma código `.hp` em C e pede ao compilador C do sistema
+(`$HARPIA_CC`, `$CC`, `cc`, `clang` ou `gcc`) que gere um executável nativo.
 
 ```text
 código ──lexer──▶ tokens ──parser──▶ AST ──sema──▶ HIR ──cgen──▶ C ──cc──▶ executável
@@ -14,10 +14,10 @@ código ──lexer──▶ tokens ──parser──▶ AST ──sema──�
 | Verificador | `src/sema.rs` | Resolve nomes, confere tipos, calcula `const`, confere que o `match` é exaustivo. Monta a HIR. |
 | HIR | `src/hir.rs` | O programa verificado: nomes resolvidos, expressões tipadas, açúcar sintático removido. |
 | Gerador de C | `src/cgen.rs`, `src/runtime/` | HIR em um arquivo C11, com o runtime colado no topo. |
-| Driver | `src/driver.rs`, `src/main.rs` | O pipeline, a chamada ao compilador C e o comando `whope`. |
+| Driver | `src/driver.rs`, `src/main.rs` | O pipeline, a chamada ao compilador C e o comando `harpia`. |
 
 Apoio: `diagnostic.rs` (códigos e exibição de erros), `span.rs` (trechos, linhas e colunas), `ast_print.rs`,
-`hir_print.rs`, `tree.rs` e `inspect.rs` (a saída de `whope inspect`).
+`hir_print.rs`, `tree.rs` e `inspect.rs` (a saída de `harpia inspect`).
 
 ## Invariantes
 
@@ -35,7 +35,7 @@ Apoio: `diagnostic.rs` (códigos e exibição de erros), `span.rs` (trechos, lin
 
 ## Como adicionar um recurso à linguagem
 
-1. Veja o que o parser já produz (`whope inspect --ast`). Mude o `parser.rs` só se ele não consegue ler a sintaxe ou a
+1. Veja o que o parser já produz (`harpia inspect --ast`). Mude o `parser.rs` só se ele não consegue ler a sintaxe ou a
    lê errado.
 2. Dê um lugar ao recurso na HIR (`hir.rs`) e em `hir_print.rs`.
 3. Ensine o `sema.rs` a verificá-lo. Cada engano tem seu código de erro, um trecho preciso e um `help`.
@@ -49,7 +49,7 @@ Apoio: `diagnostic.rs` (códigos e exibição de erros), `span.rs` (trechos, lin
 src/            o compilador (veja a tabela acima)
 src/runtime/    o runtime em C colado em todo programa
 tests/          testes golden: lexer/, parser/, check/, run/
-examples/       pequenos programas em whope
+examples/       pequenos programas em Harpia
 docs/           documentação (inglês), docs/pt-BR/ (português)
 changelog/      um arquivo por versão
 ```

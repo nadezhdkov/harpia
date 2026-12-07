@@ -1,6 +1,6 @@
-# whope
+# Harpia
 
-whope is a statically typed, compiled language, written as a Rust compiler: `.wh` source to C to a native
+Harpia is a statically typed, compiled language, written as a Rust compiler: `.hp` source to C to a native
 executable. Architecture: `docs/architecture/overview.md`. What the language accepts today:
 `docs/language/reference.md`. Roadmap: `docs/roadmap.md`.
 
@@ -11,12 +11,12 @@ cargo build                          # build the compiler
 cargo test                           # unit and golden tests
 cargo clippy --all-targets           # must be warning-free
 cargo fmt --check
-./target/debug/whope run <file.wh>   # compile and run
-./target/debug/whope test <file.wh>  # run the `@test` functions
-./target/debug/whope fmt [--check] [file.wh | folder]...  # format files; --check changes nothing
-./target/debug/whope new <name>      # create a project (`whope.toml` + `main.wh`); `init` does it in place
-./target/debug/whope inspect <file.wh> --tokens | --ast | --hir | --emit-c | --recursion
-WHOPE_BLESS=1 cargo test --test golden   # regenerate golden files; review `git diff tests/`
+./target/debug/harpia run <file.hp>   # compile and run
+./target/debug/harpia test <file.hp>  # run the `@test` functions
+./target/debug/harpia fmt [--check] [file.hp | folder]...  # format files; --check changes nothing
+./target/debug/harpia new <name>      # create a project (`harpia.toml` + `main.hp`); `init` does it in place
+./target/debug/harpia inspect <file.hp> --tokens | --ast | --hir | --emit-c | --recursion
+HARPIA_BLESS=1 cargo test --test golden   # regenerate golden files; review `git diff tests/`
 make sanitize                        # run tests under ASAN, UBSan and leak detection (needs clang)
 ```
 

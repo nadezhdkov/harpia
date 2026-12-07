@@ -1,95 +1,95 @@
 error[E0246]: `init` does not set `owner`
- --> tests/check/class_errors.wh:6:5
+ --> tests/check/class_errors.hp:6:5
   |
 6 |     init(id: int) {
   |     ^^^^^^^^^^^^^^^
   = help: set it at the top level of `init` (`self.field = value`) or give the field a default
 
 error[E0206]: cannot change `self.balance`, because this method is not `mut fn`
-  --> tests/check/class_errors.wh:11:9
+  --> tests/check/class_errors.hp:11:9
    |
 11 |         self.balance += n
    |         ^^^^^^^^^^^^
    = help: declare the method with `mut fn` to let it change `self`
 
 error[E0250]: a class has one `init`
-  --> tests/check/class_errors.wh:22:5
+  --> tests/check/class_errors.hp:22:5
    |
 22 |     init(a: int) { }
    |     ^^^^^^^^^^^^^^^^
    = help: give its parameters defaults instead of writing a second `init`
 
 error[E0248]: a `weak` field must be an optional class: `weak parent: ?Node`
-  --> tests/check/class_errors.wh:26:13
+  --> tests/check/class_errors.hp:26:13
    |
 26 |     weak a: int
    |             ^^^
    = help: it becomes `none` when the object goes away, so it has to be optional
 
 error[E0248]: a `weak` field must be an optional class: `weak parent: ?Node`
-  --> tests/check/class_errors.wh:27:13
+  --> tests/check/class_errors.hp:27:13
    |
 27 |     weak b: ?int
    |             ^^^^
    = help: it becomes `none` when the object goes away, so it has to be optional
 
 error[E0248]: a `weak` field must be an optional class: `weak parent: ?Node`
-  --> tests/check/class_errors.wh:28:13
+  --> tests/check/class_errors.hp:28:13
    |
 28 |     weak c: Account
    |             ^^^^^^^
    = help: it becomes `none` when the object goes away, so it has to be optional
 
 error[E0248]: only a class can have `weak` fields
-  --> tests/check/class_errors.wh:33:5
+  --> tests/check/class_errors.hp:33:5
    |
 33 |     weak p: ?Account
    |     ^^^^^^^^^^^^^^^^
    = help: a struct holds its fields by value; `weak` is for references
 
 error[E0251]: a struct has no `deinit`
-  --> tests/check/class_errors.wh:34:5
+  --> tests/check/class_errors.hp:34:5
    |
 34 |     deinit { }
    |     ^^^^^^^^^^
    = help: structs are values and need no cleanup; `deinit` belongs to classes
 
 error[E0299]: `init` in a struct is not supported
-  --> tests/check/class_errors.wh:35:5
+  --> tests/check/class_errors.hp:35:5
    |
 35 |     init() { }
    |     ^^^^^^^^^^
    = help: create the value with `S(field: value, ...)`; `init` belongs to classes
 
 error[E0299]: generic classes are not supported yet
-  --> tests/check/class_errors.wh:38:15
+  --> tests/check/class_errors.hp:38:15
    |
 38 | class Generic[T] {
    |               ^
    = help: this is not scheduled yet; the roadmap lists it under "Not scheduled"
 
 error[E0202]: the value should be `Account`, but this is `none`
-  --> tests/check/class_errors.wh:51:22
+  --> tests/check/class_errors.hp:51:22
    |
 51 |     let n: Account = none
    |                      ^^^^
 
 error[E0215]: `Account` has no parameter named `owner`
-  --> tests/check/class_errors.wh:52:28
+  --> tests/check/class_errors.hp:52:28
    |
 52 |     let m = Account(id: 1, owner: "x")
    |                            ^^^^^
    = help: its parameters are `id`
 
 error[E0201]: cannot compare `Account` with `Account`
-  --> tests/check/class_errors.wh:53:11
+  --> tests/check/class_errors.hp:53:11
    |
 53 |     print(acc < acc)
    |           ^^^^^^^^^
    = help: structs, classes and enums can be compared only with `==` and `!=`
 
 error[E0202]: the new value of `d.x` should be `int`, but this is `string`
-  --> tests/check/class_errors.wh:55:11
+  --> tests/check/class_errors.hp:55:11
    |
 55 |     d.x = "text"
    |           ^^^^^^

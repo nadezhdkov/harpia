@@ -1,4 +1,4 @@
-// A file of tests needs no `main`; `whope run` would ask for one.
+// A file of tests needs no `main`; `harpia run` would ask for one.
 fn square(x: int) -> int = x * x
 
 @test

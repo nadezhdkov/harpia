@@ -30,5 +30,5 @@ it adds no variadic function. A `std.fmt` module is not scheduled.
 ## Consequences
 
 - Each part leaves the compiler working and tested; `E0299` keeps naming phase 6 for what is still missing.
-- Methods that belong to a built-in type are implemented in the checker and the runtime, not in whope code,
-  until the standard library can be written in whope itself.
+- Methods that belong to a built-in type are implemented in the checker and the runtime, not in Harpia code,
+  until the standard library can be written in Harpia itself.

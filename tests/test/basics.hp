@@ -1,4 +1,4 @@
-// `whope test` runs every `@test` function in a process of its own.
+// `harpia test` runs every `@test` function in a process of its own.
 fn add(a: int, b: int) -> int = a + b
 
 fn divide(a: int, b: int) -> !int {
