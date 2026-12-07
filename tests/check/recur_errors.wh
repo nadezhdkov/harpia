@@ -1,0 +1,60 @@
+class Node {
+    value: int
+}
+
+// E0255: the value of `recur` is used.
+fn add_after(n: int) -> int {
+    if n == 0 { return 0 }
+    return 1 + recur(n - 1)
+}
+
+// E0255: stored in a variable.
+fn stored(n: int) -> int {
+    if n == 0 { return 0 }
+    let x = recur(n - 1)
+    return x
+}
+
+// E0255: inside a loop.
+fn in_loop(n: int) {
+    while n > 0 {
+        recur(n - 1)
+    }
+}
+
+// E0255: not the last statement.
+fn not_last(n: int) {
+    if n > 0 { recur(n - 1) }
+    print(n)
+}
+
+// E0256: a `defer` is pending.
+fn with_defer(n: int) {
+    defer print("done")
+    if n > 0 { recur(n - 1) }
+}
+
+// E0256: a parameter holds an object.
+fn with_object(node: Node, n: int) {
+    if n > 0 { recur(node, n - 1) }
+}
+
+// E0256: a local holds an object.
+fn with_local(n: int) {
+    let node = Node(value: n)
+    if n > 0 { recur(n - 1) }
+}
+
+// E0205: the arguments are checked as in a call.
+fn wrong_count(n: int) -> int {
+    if n == 0 { return 0 }
+    return recur(n - 1, 2)
+}
+
+// E0202
+fn wrong_type(n: int) -> int {
+    if n == 0 { return 0 }
+    return recur("one")
+}
+
+fn main() {}

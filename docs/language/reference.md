@@ -70,6 +70,37 @@ fn main() {
 - A function with a return type must `return` on every path: the checker follows `if`/`else`
   and `loop`, and knows that a `while` or `for` may run zero times.
 
+### Recursion with `recur`
+
+```whope
+fn fib(n: int, a: int = 0, b: int = 1) -> int {
+    if n == 0 { return a }
+    return recur(n - 1, b, a + b)        // starts `fib` again with these arguments
+}
+
+fn gcd(a: int, b: int) -> int = match b {
+    0 => a
+    _ => recur(b, a % b)
+}
+
+fn main() {
+    print(fib(90), gcd(1071, 462))
+}
+```
+
+- `recur(args)` starts the current function over with new arguments. It is compiled to a jump, so the stack does
+  not grow: a depth of millions works, with or without the C compiler's optimisation. Plain recursive calls still
+  work and still use the stack.
+- The arguments are checked as in a call to the function: count, types, named arguments and defaults. They are
+  computed first, left to right, and only then given to the parameters, so `recur(b: a, a: b)` swaps.
+- `recur` must be in tail position: it is the last thing the function does, as `return recur(...)`, as the last
+  statement, or as the value of the last `if`, `match` or block. Its value cannot be used, stored or held in a
+  loop (E0255); carry results in an extra parameter, an accumulator.
+- `recur` cannot jump past a pending `defer`, nor while a parameter or a local holds an object (E0256). Objects
+  made while computing the arguments are released before the jump.
+- In a method, `self` stays the same. Only the current function can be restarted; mutual recursion is not covered.
+  `recur` promises a constant stack, not that the function ends.
+
 ### Structs
 
 ```whope

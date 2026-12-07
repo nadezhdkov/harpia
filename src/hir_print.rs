@@ -353,6 +353,10 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
         ExprKind::ToInterface(value) => {
             Node::new(typed(program, "as-interface", expr.ty), children(&[value]))
         }
+        ExprKind::Recur { args, .. } => {
+            let all: Vec<&Expr> = args.iter().collect();
+            Node::new("recur", children(&all))
+        }
         ExprKind::None => Node::leaf(typed(program, "none", expr.ty)),
         ExprKind::Some(value) => Node::new(typed(program, "some", expr.ty), children(&[value])),
         ExprKind::Ok(None) => Node::leaf(typed(program, "ok", expr.ty)),

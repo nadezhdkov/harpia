@@ -1,0 +1,82 @@
+// `recur` runs as a loop: depths no call stack survives work.
+fn count(n: int, acc: int = 0) -> int {
+    if n == 0 { return acc }
+    return recur(n - 1, acc + 1)
+}
+
+fn fib(n: int, a: int = 0, b: int = 1) -> int {
+    if n == 0 { return a }
+    return recur(n - 1, b, a + b)
+}
+
+fn gcd(a: int, b: int) -> int = match b {
+    0 => a
+    _ => recur(b, a % b)
+}
+
+fn countdown(n: int) {
+    if n % 2500000 == 0 { print("at", n) }
+    if n > 0 { recur(n - 1) }
+}
+
+// The new arguments are computed before any parameter changes.
+fn swap(a: string, b: string, n: int) -> string {
+    if n == 0 { return "{a}{b}" }
+    return recur(b: a, a: b, n: n - 1)
+}
+
+fn sum(xs: []int, i: int = 0, acc: int = 0) -> int {
+    if i == xs.len { return acc }
+    return recur(xs, i + 1, acc + xs[i])
+}
+
+fn first_square_over(limit: int, n: int = 1) -> !int {
+    if n > 100 { return error("no square over {limit} below 100^2") }
+    if n * n > limit { return n }
+    return recur(limit, n + 1)
+}
+
+class Box {
+    value: int
+    deinit { print("free", self.value) }
+}
+
+fn make(v: int) -> ?Box {
+    if v % 2 == 0 { return Box(value: v) }
+    return none
+}
+
+// Objects made while computing the arguments are released before the jump.
+fn evens(n: int, acc: int = 0) -> int {
+    if n == 0 { return acc }
+    if let b = make(n) {
+        return recur(n - 1, acc + b.value)
+    }
+    return recur(n - 1, acc)
+}
+
+struct Stepper {
+    step: int
+
+    fn total(n: int, acc: int = 0) -> int {
+        if n == 0 { return acc }
+        return recur(n - 1, acc + self.step)
+    }
+}
+
+fn main() {
+    print(count(50000000))
+    print(fib(90), gcd(1071, 462))
+    countdown(10000000)
+    print(swap("x", "y", 3), sum([1, 2, 3, 4]))
+    print(Stepper(step: 3).total(4))
+    match first_square_over(50) {
+        Ok(v) => print("found", v)
+        Err(e) => print("failed:", e.message)
+    }
+    match first_square_over(100000) {
+        Ok(v) => print("found", v)
+        Err(e) => print("failed:", e.message)
+    }
+    print(evens(6))
+}

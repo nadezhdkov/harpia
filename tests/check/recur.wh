@@ -1,0 +1,36 @@
+// `recur` restarts the current function; the checker sees a jump, not a call.
+fn factorial(n: int, acc: int = 1) -> int = if n <= 1 { acc } else { recur(n - 1, acc * n) }
+
+fn gcd(a: int, b: int) -> int = match b {
+    0 => a
+    _ => recur(b, a % b)
+}
+
+fn countdown(n: int) {
+    if n > 0 { recur(n - 1) }
+}
+
+fn swap(a: string, b: string, n: int) -> string {
+    if n == 0 { return a + b }
+    return recur(b: a, a: b, n: n - 1)
+}
+
+fn first_square_over(limit: int, n: int = 1) -> !int {
+    if n > 1000 { return error("none found") }
+    if n * n > limit { return n }
+    return recur(limit, n + 1)
+}
+
+struct Stepper {
+    step: int
+
+    fn total(n: int, acc: int = 0) -> int {
+        if n == 0 { return acc }
+        return recur(n - 1, acc + self.step)
+    }
+}
+
+fn main() {
+    print(factorial(10), gcd(12, 18), swap("a", "b", 3), Stepper(step: 2).total(5))
+    countdown(3)
+}

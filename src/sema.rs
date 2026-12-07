@@ -39,7 +39,7 @@ pub fn check(program: &ast::Program) -> CheckResult {
     }
 }
 
-const BUILTINS: &[&str] = &["print", "input", "string", "int", "float", "error"];
+const BUILTINS: &[&str] = &["print", "input", "string", "int", "float", "error", "recur"];
 
 /// Type names the language defines, which a struct cannot take.
 const BUILTIN_TYPES: &[&str] = &[
@@ -61,6 +61,17 @@ fn duration_nanos(text: &str) -> Option<i64> {
         _ => return None,
     };
     digits.parse::<i64>().ok()?.checked_mul(per)
+}
+
+/// What `check_recurs` learns on its way: `recur`s in tail position, and why
+/// some of them cannot jump.
+struct RecurWalk {
+    ok: Vec<Span>,
+    problems: Vec<(Span, String, &'static str)>,
+    /// `defer`s pending in the enclosing blocks.
+    defers: usize,
+    /// Variables in scope that hold counted references.
+    counted: Vec<String>,
 }
 
 /// A format in `{value:spec}`.
@@ -406,6 +417,9 @@ struct Checker {
     loops: Vec<LoopCtx>,
     /// How many `defer` bodies the code being checked is inside.
     defer_depth: usize,
+    /// The function being checked, and the spans of its `recur` calls.
+    current_fn: usize,
+    recurs: Vec<Span>,
     /// Locals that are the variable of a `for` loop.
     for_vars: std::collections::HashSet<LocalId>,
     /// The `self` of the method being checked.
@@ -818,6 +832,8 @@ impl Checker {
                 );
                 return false;
             }
+            // Reported as E0255 by `check_recurs`.
+            (Type::Never, ExprKind::Recur { .. }) => return false,
             (Type::Never, ExprKind::Loop(_)) => {
                 "this loop has no `break`, so it never ends; give it one with `break <value>`"
             }
@@ -2011,6 +2027,8 @@ impl Checker {
         self.loops = Vec::new();
         self.defer_depth = 0;
         self.for_vars.clear();
+        self.current_fn = id;
+        self.recurs.clear();
         // `self` is local 0 of a method. It is a keyword, so it is not in any scope.
         self.self_local = sig.receiver.map(|r| {
             self.locals.push(Local {
@@ -2021,7 +2039,7 @@ impl Checker {
             0
         });
 
-        let params = sig
+        let params: Vec<LocalId> = sig
             .params
             .iter()
             .map(|p| self.new_local(&p.name, p.ty, false))
@@ -2069,7 +2087,9 @@ impl Checker {
             }
             Some(ast::FnBody::Expr(expr)) => {
                 let value = self.expr_as(expr, sig.ret != Type::Void);
-                let stmt = if sig.ret == Type::Void {
+                let stmt = if matches!(value.kind, ExprKind::Recur { .. }) {
+                    Stmt::Return(Some(value))
+                } else if sig.ret == Type::Void {
                     Stmt::Expr(value)
                 } else {
                     let value = self.coerce(value, sig.ret, "the return value");
@@ -2083,6 +2103,7 @@ impl Checker {
             None => Block::default(),
         };
 
+        self.check_recurs(&body, &params);
         Function {
             name: sig.name,
             receiver: sig.receiver,
@@ -2828,6 +2849,10 @@ impl Checker {
             return Stmt::Return(None);
         };
         let value = self.expr(value);
+        // `return recur(...)` never returns; the jump is all it does.
+        if matches!(value.kind, ExprKind::Recur { .. }) {
+            return Stmt::Return(Some(value));
+        }
         if self.ret == Type::Void {
             if !matches!(value.ty, Type::Void | Type::Error | Type::Never) {
                 self.report(
@@ -6063,6 +6088,129 @@ impl Checker {
         }
     }
 
+    /// `recur(args)`: the arguments of a call to the current function.
+    fn recur_call(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        let sig = self.functions[self.current_fn].clone();
+        match self.match_args(&sig.name, &sig.params, args, span, ArgsOf::Function) {
+            Some((args, order)) => {
+                self.recurs.push(span);
+                Expr {
+                    kind: ExprKind::Recur { args, order },
+                    ty: Type::Never,
+                    span,
+                }
+            }
+            None => error_expr(span),
+        }
+    }
+
+    /// Every `recur` must be in tail position (E0255), with nothing left to clean
+    /// up when it jumps (E0256). Walks the places that are tail positions; a
+    /// `recur` found anywhere else is reported.
+    fn check_recurs(&mut self, body: &Block, params: &[LocalId]) {
+        if self.recurs.is_empty() {
+            return;
+        }
+        let mut walk = RecurWalk {
+            ok: Vec::new(),
+            problems: Vec::new(),
+            defers: 0,
+            counted: Vec::new(),
+        };
+        for &p in params {
+            if self.counted(self.locals[p].ty) {
+                walk.counted.push(self.locals[p].name.clone());
+            }
+        }
+        self.recur_block(&mut walk, body, true);
+        for (span, problem, help) in walk.problems {
+            self.report(Diagnostic::error("E0256", problem, span).with_help(help));
+        }
+        for span in std::mem::take(&mut self.recurs) {
+            if !walk.ok.contains(&span) {
+                self.report(
+                    Diagnostic::error("E0255", "`recur` must be the last thing the function does", span)
+                        .with_help("nothing may use its value and no loop may hold it; carry the result in an extra parameter (an accumulator): `recur(n - 1, acc * n)`"),
+                );
+            }
+        }
+    }
+
+    /// Types whose values hold counted references, which `recur` would have to release.
+    fn counted(&self, ty: Type) -> bool {
+        match ty {
+            Type::Class(_) | Type::Interface(_) => true,
+            Type::Optional(id) => self.optionals[id].is_reference(),
+            Type::Result(id) => self.results[id].is_reference(),
+            _ => false,
+        }
+    }
+
+    fn recur_block(&mut self, walk: &mut RecurWalk, block: &Block, tail: bool) {
+        let (defers, counted) = (walk.defers, walk.counted.len());
+        let last = block.stmts.len();
+        for (i, stmt) in block.stmts.iter().enumerate() {
+            let is_last = tail && block.value.is_none() && i + 1 == last;
+            match stmt {
+                Stmt::Let { local, value } => {
+                    self.recur_expr(walk, value, false);
+                    if self.counted(self.locals[*local].ty) {
+                        walk.counted.push(self.locals[*local].name.clone());
+                    }
+                }
+                Stmt::Assign { value, .. } => self.recur_expr(walk, value, false),
+                Stmt::Expr(value) => self.recur_expr(walk, value, is_last),
+                Stmt::Return(Some(value)) => self.recur_expr(walk, value, true),
+                Stmt::Defer(_) => walk.defers += 1,
+                // A `recur` in a loop, a `break` value or a `defer` is never in tail position.
+                _ => {}
+            }
+        }
+        if let Some(value) = &block.value {
+            self.recur_expr(walk, value, tail);
+        }
+        walk.defers = defers;
+        walk.counted.truncate(counted);
+    }
+
+    fn recur_expr(&mut self, walk: &mut RecurWalk, expr: &Expr, tail: bool) {
+        match &expr.kind {
+            ExprKind::Recur { .. } if tail => {
+                walk.ok.push(expr.span);
+                if walk.defers > 0 {
+                    walk.problems.push((
+                        expr.span,
+                        "`recur` cannot jump past a pending `defer`".into(),
+                        "the deferred code would run once per call; move the `defer` to the caller, or use an ordinary call",
+                    ));
+                } else if let Some(name) = walk.counted.first() {
+                    walk.problems.push((
+                        expr.span,
+                        format!("`recur` cannot be used while `{name}` holds an object"),
+                        "objects are not counted across a `recur` yet; use an ordinary call",
+                    ));
+                }
+            }
+            ExprKind::If {
+                then_block,
+                else_branch,
+                ..
+            } => {
+                self.recur_block(walk, then_block, tail);
+                if let Some(other) = else_branch {
+                    self.recur_expr(walk, other, tail);
+                }
+            }
+            ExprKind::Block(block) => self.recur_block(walk, block, tail),
+            ExprKind::Match { arms, .. } => {
+                for arm in arms {
+                    self.recur_expr(walk, &arm.body, tail);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// `{value:spec}`: the value as text, as the format says. A bad format is E0254.
     fn formatted(&mut self, value: Expr, spec: &str, span: Span) -> Expr {
         if value.ty == Type::Error {
@@ -6670,6 +6818,7 @@ impl Checker {
 
         match name.as_str() {
             "print" => return self.print(args, span),
+            "recur" => return self.recur_call(args, span),
             "input" => {
                 let params = [ParamSig {
                     name: "prompt".into(),
@@ -7075,6 +7224,7 @@ fn fold(expr: &Expr) -> Result<Expr, Option<Diagnostic>> {
         | ExprKind::Str(_)
         | ExprKind::None => Ok(expr.clone()),
         ExprKind::ToInterface(_) => fail("a value of an interface type is not a constant"),
+        ExprKind::Recur { .. } => Err(None),
         ExprKind::Some(inner) => Ok(Expr {
             kind: ExprKind::Some(Box::new(fold(inner)?)),
             ty: expr.ty,
