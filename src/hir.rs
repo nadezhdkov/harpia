@@ -302,6 +302,8 @@ pub struct Function {
     /// For a method of an interface: it has no body, it calls the method of
     /// whichever class the object is. Each entry is a class and its method.
     pub dispatch: Option<Vec<(StructId, FuncId)>>,
+    /// Whether the body uses `recur`: the emitter then owns the parameters.
+    pub uses_recur: bool,
 }
 
 /// Statements in their own scope, and the value of the block when it is used

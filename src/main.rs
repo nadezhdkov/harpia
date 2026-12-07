@@ -24,7 +24,7 @@ usage:
         --emit-c    the generated C
     whope --version                       print the version
 
-The C compiler is $WHOPE_CC, else $CC, else cc, clang or gcc.
+The C compiler is $WHOPE_CC, else $CC, else cc, clang or gcc; $WHOPE_CFLAGS adds flags to it.
 ";
 
 const STAGES: &[&str] = &["--tokens", "--ast", "--hir", "--emit-c", "--ir", "--asm"];

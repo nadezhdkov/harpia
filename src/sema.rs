@@ -1141,6 +1141,7 @@ impl Checker {
                         locals,
                         body: Block::default(),
                         dispatch: Some(dispatch),
+                        uses_recur: false,
                     },
                 );
             }
@@ -2104,6 +2105,7 @@ impl Checker {
             None => Block::default(),
         };
 
+        let uses_recur = !self.recurs.is_empty();
         self.check_recurs(&body, &params);
         Function {
             name: sig.name,
@@ -2113,6 +2115,7 @@ impl Checker {
             locals: std::mem::take(&mut self.locals),
             body,
             dispatch: None,
+            uses_recur,
         }
     }
 

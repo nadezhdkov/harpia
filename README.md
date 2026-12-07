@@ -117,7 +117,8 @@ whope inspect <file.wh> --emit-c      print the generated C
 whope --version
 ```
 
-The C compiler is `$WHOPE_CC`, else `$CC`, else the first of `cc`, `clang` and `gcc` found. The pipeline is
+The C compiler is `$WHOPE_CC`, else `$CC`, else the first of `cc`, `clang` and `gcc` found; `$WHOPE_CFLAGS` adds
+flags to it (`WHOPE_CFLAGS="-fsanitize=address" whope run x.wh`). The pipeline is
 lexer, parser, checker, HIR, C emitter; see [how the compiler is built](docs/architecture/overview.md).
 
 <details>

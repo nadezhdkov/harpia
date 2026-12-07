@@ -1,0 +1,97 @@
+// Strings, lists and maps are freed when the last value using them goes away; CI runs this
+// under AddressSanitizer and leak detection. The output checks that values stay independent.
+class Node {
+    name: string
+    kids: []Node = []
+    tags: map[string, []string] = {}
+    deinit { print("free", self.name) }
+}
+
+struct Grid {
+    rows: [][]string
+}
+
+fn countdown(words: []string, n: int, acc: string = "") -> string {
+    if n == 0 { return acc }
+    return recur(words, n - 1, acc + words[n % words.len])
+}
+
+fn swap(a: string, b: string, n: int) -> string {
+    if n == 0 { return "{a}{b}" }
+    return recur(b: a, a: b, n: n - 1)
+}
+
+fn find(xs: []string, target: string, i: int = 0) -> ?int {
+    if i == xs.len { return none }
+    if xs[i] == target { return i }
+    return recur(xs, target, i + 1)
+}
+
+fn early(s: string) -> !string {
+    defer print("defer in early")
+    if s == "" { return error("empty: '{s}'") }
+    let t = s + s
+    return t
+}
+
+fn chain(s: string) -> !string {
+    let a = early(s)?
+    let b = early(a)?
+    return b
+}
+
+fn loops() -> string {
+    var out = ""
+    var i = 0
+    while out.len < 20 {
+        i += 1
+        let piece = "<{i}>"
+        if i % 3 == 0 { continue }
+        if i > 50 { break }
+        out = out + piece
+    }
+    let found = loop {
+        let s = "x{i}"
+        i += 1
+        if i > 60 { break s }
+    }
+    for w in ["a", "b", "c"] {
+        defer { out = out + "." }
+        if w == "b" { continue }
+        out = out + w
+    }
+    return out + found
+}
+
+fn main() {
+    print(countdown(["a", "b", "c"], 100000).len, swap("x", "y", 5))
+    print(find(["p", "q", "r"], "r"), find(["p"], "z"))
+    print(chain("ab"))
+    print(chain(""))
+    print(loops())
+    var g = Grid(rows: [["a", "b"], ["c"]])
+    g.rows[0].push("z")
+    g.rows[1][0] = "C"
+    let h = g
+    g.rows.push(["new"])
+    print(g.rows, h.rows)
+    let root = Node(name: "root")
+    root.kids.push(Node(name: "kid1"))
+    root.kids.push(Node(name: "kid2"))
+    root.tags["t"] = ["x"]
+    root.tags["t"] = ["y", "z"]
+    let copy = root.tags
+    print(copy, root.kids.len)
+    var words = "the quick brown fox".split(" ")
+    words[1] = words[1].upper()
+    var joined = ""
+    for i, w in words {
+        joined = joined + (if i > 0 { "_" } else { "" }) + w
+    }
+    print(joined, words.pop(), words)
+    let m: map[string, int] = {"one": 1, "two": 2}
+    var m2 = m
+    m2["three"] = 3
+    m2.remove("one")
+    print(m, m2, m.get("two"), m2.get("one"))
+}

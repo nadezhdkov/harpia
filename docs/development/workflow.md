@@ -27,7 +27,8 @@ Work only inside the worktree.
 cargo fmt --check && cargo clippy --all-targets && cargo test
 ```
 
-`make check` runs the same three; `make help` lists the other tasks (`make run FILE=x.wh`, `make bless`, ...).
+`make check` runs the same three; `make sanitize` runs the run tests under AddressSanitizer and leak detection
+(needs clang); `make help` lists the other tasks (`make run FILE=x.wh`, `make bless`, ...).
 
 **Open the pull request** against `main` using the template. List what changed in the language, how it was
 verified and what was left out on purpose.

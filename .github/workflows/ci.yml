@@ -34,3 +34,16 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Tests
         run: cargo test
+
+  sanitizers:
+    name: sanitizers (ASAN, UBSan, leaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run tests under AddressSanitizer, UBSan and LeakSanitizer
+        env:
+          WHOPE_CC: clang
+          WHOPE_CFLAGS: -g -fsanitize=address,undefined -fno-sanitize-recover=undefined
+          ASAN_OPTIONS: detect_leaks=1
+        run: cargo test --test golden

@@ -1,0 +1,15 @@
+100000 yx
+Some(2) none
+defer in early
+defer in early
+Ok("abababab")
+defer in early
+Err(empty: '')
+<1><2><4><5><7><8><10>a..c.x60
+[["a", "b", "z"], ["C"], ["new"]] [["a", "b", "z"], ["C"]]
+{"t": ["y", "z"]} 2
+the_QUICK_brown_fox Some("fox") ["the", "QUICK", "brown"]
+{"one": 1, "two": 2} {"two": 2, "three": 3} Some(2) none
+free root
+free kid1
+free kid2

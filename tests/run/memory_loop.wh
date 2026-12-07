@@ -1,0 +1,94 @@
+// Builds strings, lists, maps, structs, enums and objects in a loop: under the sanitizer
+// job in CI any leak or memory error fails it.
+class Box {
+    value: int
+    name: string = "box"
+    deinit { }
+}
+
+struct Person {
+    name: string
+    tags: []string
+    scores: map[string, int]
+}
+
+enum Token {
+    Word(text: string)
+    Num(value: int)
+    End
+}
+
+fn shout(s: string) -> string = s.upper() + "!"
+
+fn join_all(parts: []string, sep: string = ", ") -> string = parts.join(sep)
+
+fn build(n: int, acc: string = "") -> string {
+    if n == 0 { return acc }
+    return recur(n - 1, acc + string(n % 10))
+}
+
+fn first_word(s: string) -> ?string {
+    let words = s.split(" ")
+    if words.len == 0 { return none }
+    return words[0]
+}
+
+fn parse(n: int) -> !int {
+    if n < 0 { return error("negative: {n}") }
+    return n * 2
+}
+
+fn twice(n: int) -> !int {
+    let v = parse(n)?
+    return v + 1
+}
+
+fn main() {
+    var total = 0
+    for i in 0..2000 {
+        let s = "item {i:>6} {i:x} {float(i) * 1.5:.2}"
+        let t = s.trim().replace("item", "it").upper()
+        let parts = t.split(" ")
+        let back = join_all(parts, "-")
+        total += back.len + shout(parts[0]).len
+        var p = Person(name: "p{i}", tags: ["a", "b{i}"], scores: {"x": i})
+        p.tags.push("c")
+        p.scores["y"] = i + 1
+        p.name = p.name + "!"
+        let q = p
+        total += q.tags.len + q.scores.len
+        let tok = if i % 2 == 0 { Token.Word(text: "w{i}") } else { Token.Num(value: i) }
+        match tok {
+            Token.Word(text) => { total += text.len }
+            Token.Num(value) => { total += value % 3 }
+            Token.End => { total += 0 }
+        }
+        let fw = first_word(s) ?? "none"
+        total += fw.len
+        match twice(i - 10000) {
+            Ok(v) => { total += v % 7 }
+            Err(e) => { total += e.message.len }
+        }
+        let b = Box(value: i, name: "box{i}")
+        total += b.name.len
+        var m: map[string, []string] = {}
+        m["k{i % 3}"] = ["x", "y"]
+        m.remove("k0")
+        var set_s: set[string] = {}
+        set_s.add("a")
+        set_s.add("b{i % 5}")
+        total += set_s.len
+        let c = s[0:4] + s[-2:]
+        for ch in c { total += ch.len }
+        var xs: []string = []
+        xs.push("one")
+        xs.push(s)
+        xs[0] = "zero"
+        let last = xs.pop() ?? ""
+        total += last.len
+        xs.clear()
+    }
+    print(total, build(30))
+    print(string(Person(name: "z", tags: ["t"], scores: {"s": 1})))
+    print([Token.Word(text: "hi"), Token.Num(value: 2), Token.End], sep: "|")
+}
