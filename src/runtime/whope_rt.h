@@ -174,6 +174,20 @@ static wh_str wh_str_repeat(wh_str s, int64_t n) {
     return r;
 }
 
+/* Reverses by character, so UTF-8 sequences stay whole. */
+static wh_str wh_str_reverse(wh_str s) {
+    wh_str r = wh_str_new((size_t)s.len);
+    int64_t out = s.len;
+    for (int64_t i = 0; i < s.len;) {
+        int64_t n = 1;
+        while (i + n < s.len && ((unsigned char)s.ptr[i + n] & 0xC0) == 0x80) n++;
+        out -= n;
+        memcpy((char *)r.ptr + out, s.ptr + i, (size_t)n);
+        i += n;
+    }
+    return r;
+}
+
 static void wh_str_push(wh_list *l, wh_str part) {
     wh_list_reserve(l, sizeof(wh_str));
     ((wh_str *)l->data)[l->len++] = part;

@@ -3,7 +3,7 @@ error[E0222]: `string` has no method named `shout`
   |
 3 |     print(s.shout())
   |             ^^^^^
-  = help: strings have `contains`, `starts_with`, `ends_with`, `index_of`, `trim`, `upper`, `lower`, `replace`, `repeat`, `split`, and `.len`
+  = help: strings have `contains`, `starts_with`, `ends_with`, `index_of`, `trim`, `upper`, `lower`, `replace`, `repeat`, `reverse`, `split`, and `.len`
 
 error[E0215]: `contains` takes 1 argument, but 0 were given
  --> tests/check/string_method_errors.wh:4:11

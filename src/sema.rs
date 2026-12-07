@@ -4044,6 +4044,7 @@ impl Checker {
             "lower" => (vec![], Type::Str, "lower"),
             "replace" => (vec![Type::Str, Type::Str], Type::Str, "replace"),
             "repeat" => (vec![Type::Int], Type::Str, "repeat"),
+            "reverse" => (vec![], Type::Str, "reverse"),
             "split" => (vec![Type::Str], list, "split"),
             _ => return None,
         })
@@ -4099,6 +4100,7 @@ impl Checker {
                 "lower",
                 "replace",
                 "repeat",
+                "reverse",
                 "split",
             ];
             let mut diagnostic = Diagnostic::error(

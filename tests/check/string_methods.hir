@@ -14,6 +14,7 @@ Fn main()
   print(parts, len:int(parts), join:string(parts, "-"), sep(" "), end("\n"))
   print(split:[]string("héy", ""), sep(" "), end("\n"))
   print(join:string(list:[]string("x", "y"), ", "), sep(" "), end("\n"))
+  print(reverse:string("héllo"), reverse:string("abc"), reverse:string(""), sep(" "), end("\n"))
   Match:void
     On(index_of:?int("abc", "c"))
     Arm Some(i)

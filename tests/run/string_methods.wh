@@ -9,5 +9,6 @@ fn main() {
     print(parts, parts.len, parts.join("-"))
     print("héy".split(""))
     print(["x", "y"].join(", "))
+    print("héllo".reverse(), "abc".reverse(), "".reverse())
     if let i = "abc".index_of("c") { print(i) }
 }

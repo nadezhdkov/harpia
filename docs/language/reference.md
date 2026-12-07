@@ -408,13 +408,14 @@ fn main() {
     print(t.contains("World"), t.starts_with("He"), t.ends_with("!"))   // true true true
     print(t.index_of("World"), t.index_of("zzz"))    // Some(7) none
     print(t.replace("l", "L"), "ab".repeat(3))       // HeLLo, WorLd! ababab
+    print("héllo".reverse())                         // olléh
     let parts = "a,b,c".split(",")                   // []string
     print(parts.join("-"))                           // a-b-c
 }
 ```
 
 - Strings are UTF-8. `.len` and `index_of` count bytes; `upper` and `lower` change ASCII letters only; `trim`
-  removes ASCII whitespace at both ends.
+  removes ASCII whitespace at both ends; `reverse` flips the characters, not the bytes.
 - `split("")` splits into characters (one UTF-8 sequence each). `replace` with an empty pattern returns the
   string as is; `repeat` with a negative count stops the program.
 - `join(sep)` is a method of `[]string`. Methods give new strings; a `string` never changes.
