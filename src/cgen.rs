@@ -1802,7 +1802,7 @@ impl<'p> FnEmitter<'p> {
 
     /// The text `print` and interpolation show for a value.
     fn string_of(&mut self, expr: &Expr) -> String {
-        let value = self.raw(expr);
+        let value = self.view(expr);
         show(self.program, value, expr.ty)
     }
 
@@ -1924,7 +1924,7 @@ impl<'p> FnEmitter<'p> {
         let mut out = Vec::with_capacity(exprs.len());
         for (i, expr) in exprs.iter().enumerate() {
             let value = if view {
-                self.raw(expr)
+                self.view(expr)
             } else {
                 self.expr(expr)
             };
@@ -1950,6 +1950,16 @@ impl<'p> FnEmitter<'p> {
                 clone_text(self.program, expr.ty, &text)
             }
             _ => text,
+        }
+    }
+
+    /// Like `raw`, for a value that is only looked at. A new object made here
+    /// is held as a temporary, so it is released when the statement ends.
+    fn view(&mut self, expr: &Expr) -> String {
+        if matches!(expr.kind, ExprKind::Construct { .. }) && is_ref(self.program, expr.ty) {
+            self.expr(expr)
+        } else {
+            self.raw(expr)
         }
     }
 
@@ -2095,7 +2105,7 @@ impl<'p> FnEmitter<'p> {
                 self.temp(expr.ty, slice)
             }
             ExprKind::Field { expr: base, field } => {
-                let value = self.raw(base);
+                let value = self.view(base);
                 let (Type::Struct(id) | Type::Class(id)) = base.ty else {
                     unreachable!()
                 };
