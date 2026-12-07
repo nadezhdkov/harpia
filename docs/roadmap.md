@@ -78,6 +78,20 @@ A separate track, planned for after phase 6 ([decision 0006](decisions/0006-stru
 
 `@pure`, `@memoize`, `@stackless`, `@bottom_up`, `@parallel` and `rec` are not planned; the decision says why.
 
+## Secrets
+
+A separate track ([decision 0008](decisions/0008-secrets.md)): credentials as a protected type that cannot be
+printed or written by accident.
+
+| Part | Content | Status |
+| ---- | ------- | ------ |
+| S1 | `Secret[T]` and `std.secrets` (environment variables): no printing, interpolation or `==`, `.expose()`, wiped on release | planned |
+| S2 | `whope secrets` CLI, an encrypted vault (`age`), `whope run --env <name>`; after the manifest (phase 7) | planned |
+| S3 | `@secret` and `@env` on struct fields, generating `load()`; with attributes (phase 10) | planned |
+| S4 | `whope secrets scan` and a lint for literals that look like keys; with the tools (phase 7) | planned |
+
+Teams, rotation, audit, OS keyrings and cloud providers are not planned; the decision says why.
+
 ## Not scheduled
 
 - Lambdas, tuples and generic methods (reported as `E0299` today).
