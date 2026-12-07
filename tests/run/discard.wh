@@ -1,0 +1,27 @@
+class Counter {
+    n: int
+}
+
+fn noisy(label: string) -> string {
+    print("computed {label}")
+    return label
+}
+
+fn fail() -> !int {
+    print("failing")
+    return error("no")
+}
+
+fn main() {
+    let _ = noisy("a")
+    let _ = noisy("b")
+    let _ = fail()
+    let _ = [noisy("x"), noisy("y")]
+    let _ = {"k": noisy("m")}
+    let _ = Counter(n: 3)
+    let c = Counter(n: 4)
+    let _ = c
+    let _: int = 7
+    let _ = "joined {noisy("z")}"
+    print("c is still {c.n}")
+}

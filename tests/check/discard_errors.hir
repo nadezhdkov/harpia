@@ -1,0 +1,41 @@
+error[E0258]: `var _` declares nothing
+ --> tests/check/discard_errors.wh:4:9
+  |
+4 |     var _ = 1
+  |         ^
+  = help: to ignore a value, write `let _ = value`
+
+error[E0258]: `const _` declares nothing
+ --> tests/check/discard_errors.wh:5:11
+  |
+5 |     const _ = 2
+  |           ^
+  = help: to ignore a value, write `let _ = value`
+
+error[E0214]: this has no value
+ --> tests/check/discard_errors.wh:6:13
+  |
+6 |     let _ = nothing()
+  |             ^^^^^^^^^
+  = help: the function returns nothing; give it a return type with `-> Type` to use its result
+
+error[E0231]: cannot tell which type this `none` is
+ --> tests/check/discard_errors.wh:7:13
+  |
+7 |     let _ = none
+  |             ^^^^
+  = help: give it a type: `let x: ?int = none`
+
+error[E0241]: cannot tell the element type of this empty list
+ --> tests/check/discard_errors.wh:8:13
+  |
+8 |     let _ = []
+  |             ^^
+  = help: give it a type: `let xs: []int = []`
+
+error[E0202]: the value should be `string`, but this is `int`
+ --> tests/check/discard_errors.wh:9:21
+  |
+9 |     let _: string = 3
+  |                     ^
+  = help: convert it with `string(x)`, or use interpolation: "{x}"

@@ -1,0 +1,16 @@
+Struct Box
+  v: int
+
+Fn make() -> []int
+  Return(list:[]int(1, 2, 3))
+
+Fn fail() -> !int
+  Return(fail:!int(error:Error("no")))
+
+Fn main()
+  call make:[]int
+  call fail:!int
+  5
+  Box(v: 1)
+  interpolate("text ", 1)
+  none:?int

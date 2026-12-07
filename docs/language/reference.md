@@ -26,6 +26,9 @@ fn main() {
 - Types `int` (64-bit), `float` (64-bit), `bool`, `string`; no implicit conversions:
   `float(x)`, `int(x)` (drops the fraction) and `string(x)` convert.
 - `let`, `var` and `const`; `+=` and friends; parameters with defaults; named arguments.
+- `let _ = value` computes the value and throws it away: for a result ignored on purpose, such as an error
+  (`let _ = fs.remove(path)`). `let _: T = value` also checks the type. The value must exist (E0214), and `var _`
+  and `const _` are an error (E0258).
 - Arithmetic on `int` stops the program with a `panic:` message on overflow and on division
   by zero (exit code 101). `float` follows IEEE 754.
 - `+` joins strings; `==` and `<` compare them byte by byte; `"{expr}"` interpolates.
