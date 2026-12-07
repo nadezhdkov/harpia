@@ -1,0 +1,23 @@
+// A new object that is only looked at is released when the statement ends.
+class Box {
+    value: int
+    next: ?Box = none
+    deinit { print("free", self.value) }
+
+    fn get() -> int = self.value
+    fn same(other: Box) -> bool = self == other
+}
+
+fn main() {
+    print(Box(value: 1).get())              // method receiver
+    let x = Box(value: 2).get()
+    print(x, Box(value: 3).value)           // field
+    print(Box(value: 4))                    // print
+    print("in text: {Box(value: 5).value}") // interpolation
+    let b = Box(value: 6)
+    print(b.same(Box(value: 7)), Box(value: 8) == b)
+    if let n = Box(value: 9, next: Box(value: 10)).next {
+        print("next", n.value)
+    }
+    print("end")
+}
