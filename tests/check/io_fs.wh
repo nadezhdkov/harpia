@@ -1,0 +1,35 @@
+import std.fs
+import std.io
+
+fn save(path: string) -> !void {
+    fs.write(path, "line one\n")?
+    fs.append(path, "line two\n")?
+}
+
+fn count_lines(path: string) -> !int {
+    let text = fs.read(path)?
+    return text.trim().split("\n").len
+}
+
+fn main() -> !void {
+    let dir = "io_fs_demo"
+    if not fs.exists(dir) { fs.mkdir(dir)? }
+    let path = "{dir}/notes.txt"
+    save(path)?
+    io.stdout.write(fs.read(path)?)
+    print(count_lines(path), fs.exists(path))
+    print(fs.list(dir))
+    print(fs.read("{dir}/missing.txt"))
+    print(fs.mkdir(dir))
+    fs.remove(path)?
+    fs.remove(dir)?
+    print(fs.exists(path), fs.exists(dir))
+    io.stdout.write("no newline, ")
+    io.stdout.flush()
+    print("then print")
+    if let line = io.stdin.read_line() { print("got", line) }
+    print("rest:", io.stdin.read_all().trim().split("\n"))
+    print(io.stdin.read_line())
+    fs.read("{dir}/gone.txt")?
+    print("not reached")
+}

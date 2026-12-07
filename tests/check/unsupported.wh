@@ -1,4 +1,4 @@
-import std.fs
+import std.json
 
 class Box[T] {
     value: T

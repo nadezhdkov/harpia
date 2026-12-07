@@ -1,0 +1,38 @@
+Fn save(path: string) -> !void
+  try:void(fs_write:!void(path, "line one\n"))
+  try:void(fs_append:!void(path, "line two\n"))
+
+Fn count_lines(path: string) -> !int
+  Let text: string(try:string(fs_read:!string(path)))
+  Return(ok:!int(len:int(split:[]string(trim:string(text), "\n"))))
+
+Fn main() -> !void
+  Let dir: string("io_fs_demo")
+  If:void
+    Cond(not:bool(fs_exists:bool(dir)))
+    Then
+      try:void(fs_mkdir:!void(dir))
+  Let path: string(interpolate(dir, "/notes.txt"))
+  try:void(call save:!void(path))
+  io_stdout_write:void(try:string(fs_read:!string(path)))
+  print(call count_lines:!int(path), fs_exists:bool(path), sep(" "), end("\n"))
+  print(fs_list:![]string(dir), sep(" "), end("\n"))
+  print(fs_read:!string(interpolate(dir, "/missing.txt")), sep(" "), end("\n"))
+  print(fs_mkdir:!void(dir), sep(" "), end("\n"))
+  try:void(fs_remove:!void(path))
+  try:void(fs_remove:!void(dir))
+  print(fs_exists:bool(path), fs_exists:bool(dir), sep(" "), end("\n"))
+  io_stdout_write:void("no newline, ")
+  io_stdout_flush:void
+  print("then print", sep(" "), end("\n"))
+  Match:void
+    On(io_stdin_read_line:?string)
+    Arm Some(line)
+      Block:void
+        print("got", line, sep(" "), end("\n"))
+    Arm _
+      Block:void
+  print("rest:", split:[]string(trim:string(io_stdin_read_all:string), "\n"), sep(" "), end("\n"))
+  print(io_stdin_read_line:?string, sep(" "), end("\n"))
+  try:string(fs_read:!string(interpolate(dir, "/gone.txt")))
+  print("not reached", sep(" "), end("\n"))
