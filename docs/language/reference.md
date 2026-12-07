@@ -775,6 +775,21 @@ pub enum Forecast {
   can); a file that no import reaches is not part of the program; packages from elsewhere (`import github.com/...`)
   are not scheduled (E0299).
 
+## Editors
+
+`whope lsp` is a language server (the Language Server Protocol, on stdin and stdout), so an editor that can run one
+gets, as the file is typed:
+
+- the **errors** of the program, with their codes and `help`, in the file they are in (a module's errors show in the
+  module's file); a file with no `main` is not an error while it is typed;
+- **hover**: the type of a variable or parameter (`let total: int`) and the signature of a function
+  (`fn add(a: int, b: int) -> int`), also for `module.name`;
+- **go to definition** for the same names, in other files too.
+
+The program a file belongs to is the project's `main.wh` and what it imports; the text of the files the editor has
+open is used, saved or not. Point the editor at the command `whope lsp` for files ending in `.wh`. Not yet:
+formatting and completion, and hover and definition for fields, methods, variants and the standard library.
+
 ## Statements and line breaks
 
 A line break ends a statement, except when:

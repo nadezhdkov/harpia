@@ -24,7 +24,10 @@ each call. `modules.rs` is what `import ./api` needs: `load` reads the files an 
 texts one after the other, so every span is a place in one text, with a table of which file is where), and `link`
 parses them and renames what each module declares to `module.name`, in declarations and uses, following scopes and
 `pub`, so the checker sees one program with no modules. `project.rs` reads `whope.toml`, finds the project a command runs in and creates one (`whope new`, `init`).
-`formatter.rs` is `whope fmt`: it works on tokens, not on the tree (which forgets comments and how
+`lsp/` is `whope lsp`, the language server: `mod.rs` speaks JSON-RPC on stdin and stdout and keeps the text of the open
+files, and `analysis.rs` loads, links and checks the program a file belongs to (reading the open files instead of the
+disk) and answers "what is at this place". The checker keeps where each variable and parameter is declared and used
+(`CheckResult::symbols`); the top-level names come from the syntax tree. `formatter.rs` is `whope fmt`: it works on tokens, not on the tree (which forgets comments and how
 things were written), and checks that its output has the same tokens as its input.
 
 ## Tests

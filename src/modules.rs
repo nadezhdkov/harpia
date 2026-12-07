@@ -96,7 +96,14 @@ pub fn load(path: &str) -> io::Result<Loaded> {
 
 /// Like [`load`], for a file whose text is already read.
 pub fn load_text(path: &str, text: String) -> Loaded {
+    load_with(path, text, HashMap::new())
+}
+
+/// Like [`load_text`], where some other files are read from `open` (by real path) instead of the disk: the texts
+/// an editor has open and has not saved.
+pub fn load_with(path: &str, text: String, open: HashMap<PathBuf, String>) -> Loaded {
     let mut loader = Loader {
+        open,
         text: String::new(),
         parts: Vec::new(),
         diagnostics: Vec::new(),
@@ -131,6 +138,8 @@ pub fn load_text(path: &str, text: String) -> Loaded {
 }
 
 struct Loader {
+    /// Files read from here, not from the disk.
+    open: HashMap<PathBuf, String>,
     text: String,
     parts: Vec<FilePart>,
     diagnostics: Vec<Diagnostic>,
@@ -265,7 +274,14 @@ impl Loader {
     }
 
     fn load_file(&mut self, path: &Path, key: &str, at: Span) {
-        match fs::read_to_string(path) {
+        let read = match self
+            .open
+            .get(&fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()))
+        {
+            Some(text) => Ok(text.clone()),
+            None => fs::read_to_string(path),
+        };
+        match read {
             Ok(text) => {
                 let index = self.add_file(shown(path), &text, key);
                 self.process(index);

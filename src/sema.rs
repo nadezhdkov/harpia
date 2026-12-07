@@ -22,6 +22,20 @@ pub struct CheckResult {
     /// `None` when there were errors.
     pub program: Option<hir::Program>,
     pub diagnostics: Vec<Diagnostic>,
+    /// The variables and parameters of the program, where each is declared and used, for the language server.
+    /// It is filled even when there are errors.
+    pub symbols: Vec<Symbol>,
+}
+
+/// A place where a local variable or parameter is declared or used.
+#[derive(Debug, Clone)]
+pub struct Symbol {
+    /// The name as written here.
+    pub span: Span,
+    /// Where the variable is declared.
+    pub def: Span,
+    /// What to show on hover: `let x: int`.
+    pub detail: String,
 }
 
 /// What the program is checked for.
@@ -62,6 +76,7 @@ pub fn check_for(
     CheckResult {
         program,
         diagnostics,
+        symbols: checker.symbols,
     }
 }
 
@@ -416,6 +431,10 @@ struct LoopCtx {
 #[derive(Default)]
 struct Checker {
     purpose: Purpose,
+    /// Declarations and uses of locals, for the language server.
+    symbols: Vec<Symbol>,
+    /// Where each local of the function being checked is declared, with what to show on hover.
+    local_defs: HashMap<LocalId, (Span, String)>,
     /// The source, when known: `assert` quotes it and says where it failed.
     source: Option<SourceFile>,
     /// The `@test` functions, in source order.
@@ -2220,6 +2239,26 @@ impl Checker {
         id
     }
 
+    /// Declares a variable the user wrote at `span`, and remembers it for the language server.
+    fn declare_at(
+        &mut self,
+        name: &str,
+        ty: Type,
+        mutable: bool,
+        kind: &str,
+        span: Span,
+    ) -> LocalId {
+        let local = self.new_local(name, ty, mutable);
+        let detail = format!("{kind} {name}: {}", self.tn(ty));
+        self.symbols.push(Symbol {
+            span,
+            def: span,
+            detail: detail.clone(),
+        });
+        self.local_defs.insert(local, (span, detail));
+        local
+    }
+
     fn lookup(&self, name: &str) -> Option<Binding> {
         for scope in self.scopes.iter().rev() {
             if let Some(binding) = scope.get(name) {
@@ -2241,6 +2280,7 @@ impl Checker {
         self.type_env = env;
         let sig = self.functions[id].clone();
         self.locals = Vec::new();
+        self.local_defs.clear();
         self.scopes = vec![HashMap::new()];
         self.ret = sig.ret;
         self.param_count = sig.params.len() + usize::from(sig.receiver.is_some());
@@ -2262,7 +2302,11 @@ impl Checker {
         let params: Vec<LocalId> = sig
             .params
             .iter()
-            .map(|p| self.new_local(&p.name, p.ty, false))
+            .enumerate()
+            .map(|(i, p)| match decl.params.get(i) {
+                Some(written) => self.declare_at(&p.name, p.ty, false, "param", written.name.span),
+                None => self.new_local(&p.name, p.ty, false),
+            })
             .collect();
 
         let body = match &decl.body {
@@ -2681,7 +2725,7 @@ impl Checker {
     fn for_var(&mut self, pattern: &ast::Pattern) -> Option<LocalId> {
         match &pattern.kind {
             ast::PatternKind::Name(name) => {
-                let local = self.new_local(name, Type::Int, false);
+                let local = self.declare_at(name, Type::Int, false, "let", pattern.span);
                 self.for_vars.insert(local);
                 Some(local)
             }
@@ -2716,7 +2760,7 @@ impl Checker {
     ) -> (Option<LocalId>, Option<LocalId>) {
         let declare = |c: &mut Self, p: &ast::Pattern, ty: Type| match &p.kind {
             ast::PatternKind::Name(name) => {
-                let local = c.new_local(name, ty, false);
+                let local = c.declare_at(name, ty, false, "let", p.span);
                 c.for_vars.insert(local);
                 Some(local)
             }
@@ -2802,7 +2846,12 @@ impl Checker {
                 .insert(name.clone(), Binding::Const(literal));
             return None;
         }
-        let local = self.new_local(name, ty, decl.kind == LetKind::Var);
+        let kind = if decl.kind == LetKind::Var {
+            "var"
+        } else {
+            "let"
+        };
+        let local = self.declare_at(name, ty, decl.kind == LetKind::Var, kind, decl.pattern.span);
         Some(Stmt::Let { local, value })
     }
 
@@ -4324,7 +4373,7 @@ impl Checker {
                     ));
                 }
                 bound.push(name.clone());
-                Pat::Bind(self.new_local(name, ty, false))
+                Pat::Bind(self.declare_at(name, ty, false, "let", span))
             }
             ast::PatternKind::Path(path) => match self.pattern_variant(path, ty, span) {
                 Some((id, variant)) => self.variant_pattern(id, variant, &[], span, bound),
@@ -6839,11 +6888,20 @@ impl Checker {
 
     fn name(&mut self, name: &str, span: Span) -> Expr {
         match self.lookup(name) {
-            Some(Binding::Local(local)) => Expr {
-                kind: ExprKind::Local(local),
-                ty: self.locals[local].ty,
-                span,
-            },
+            Some(Binding::Local(local)) => {
+                if let Some((def, detail)) = self.local_defs.get(&local) {
+                    self.symbols.push(Symbol {
+                        span,
+                        def: *def,
+                        detail: detail.clone(),
+                    });
+                }
+                Expr {
+                    kind: ExprKind::Local(local),
+                    ty: self.locals[local].ty,
+                    span,
+                }
+            }
             Some(Binding::Const(literal)) => Expr { span, ..literal },
             None if self.struct_ids.contains_key(name) => {
                 self.report(

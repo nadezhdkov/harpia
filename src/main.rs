@@ -32,6 +32,7 @@ usage:
         --hir       the checked program, with types
         --emit-c    the generated C
         --recursion which functions recurse, and what is left to do after each call
+    whope lsp                             run the language server (for editors, on stdin and stdout)
     whope --version                       print the version
 
 Without a file, run, build, check, test and fmt work on the project: the folder with a `whope.toml`, here or above.
@@ -59,6 +60,13 @@ fn main() -> ExitCode {
         Some("new") => new_command(&args[1..]),
         Some("init") => init_command(&args[1..]),
         Some("inspect") => inspect_command(&args[1..]),
+        Some("lsp") => match args.len() {
+            1 => ExitCode::from(whope::lsp::run() as u8),
+            _ => {
+                eprintln!("usage: whope lsp");
+                ExitCode::from(2)
+            }
+        },
         Some("--version" | "-V") => {
             println!("whope {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
