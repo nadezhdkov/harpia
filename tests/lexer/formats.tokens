@@ -1,0 +1,6 @@
+1:1     LET
+1:5     IDENT(a)
+1:7     ASSIGN
+1:9     STRING({IDENT(x)} :.2 " " {IDENT(f) LPAREN IDENT(a) COLON INT(1) RPAREN} :>5 " " {IDENT(m) LBRACKET STRING("k") RBRACKET} :08b " " {IDENT(c) EQ_EQ CHAR(':')} " {lit}")
+1:62    NEWLINE
+2:1     EOF

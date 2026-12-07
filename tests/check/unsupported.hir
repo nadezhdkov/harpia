@@ -39,10 +39,3 @@ error[E0299]: ranges outside a `for` loop are not supported yet
 16 |     let r = 0..3
    |             ^^^^
    = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
-
-error[E0299]: looping over the characters of a string is not supported yet
-  --> tests/check/unsupported.wh:17:14
-   |
-17 |     for c in "abc" {
-   |              ^^^^^
-   = help: this arrives in roadmap phase 6 (standard library)

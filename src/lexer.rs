@@ -411,8 +411,36 @@ impl<'a> Lexer<'a> {
         self.bump();
         let inner_start = self.pos;
         let mut depth = 0usize;
+        // `(` and `[` open too: a `:` inside them is a named argument, not a format.
+        let mut nested = 0usize;
+        let mut colon = None;
         loop {
             match self.peek() {
+                Some('(' | '[') => {
+                    nested += 1;
+                    self.bump();
+                }
+                Some(')' | ']') => {
+                    nested = nested.saturating_sub(1);
+                    self.bump();
+                }
+                Some(':') if depth == 0 && nested == 0 && colon.is_none() => {
+                    colon = Some(self.pos);
+                    self.bump();
+                }
+                Some('\'') if colon.is_none() => {
+                    // A character literal, which may be `':'`.
+                    self.bump();
+                    if self.peek() == Some('\\') {
+                        self.bump();
+                    }
+                    if !matches!(self.peek(), None | Some('\n')) {
+                        self.bump();
+                    }
+                    if self.peek() == Some('\'') {
+                        self.bump();
+                    }
+                }
                 None | Some('\n') => {
                     self.error(
                         Diagnostic::error(
@@ -439,7 +467,8 @@ impl<'a> Lexer<'a> {
                 }
             }
         }
-        let inner_end = self.pos;
+        let close = self.pos;
+        let inner_end = colon.unwrap_or(close);
         self.bump();
 
         let mut inner = Lexer::new(self.src, inner_start, inner_end, true);
@@ -452,6 +481,10 @@ impl<'a> Lexer<'a> {
             );
         }
         parts.push(StrPart::Interp(inner.tokens));
+        if let Some(colon) = colon {
+            let spec = self.src[colon + 1..close].to_string();
+            parts.push(StrPart::Spec(spec, Span::new(colon, close)));
+        }
         true
     }
 

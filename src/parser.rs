@@ -1570,6 +1570,12 @@ impl<'a> Parser<'a> {
         for part in parts {
             match part {
                 StrPart::Lit(text) => segments.push(StrSegment::Lit(text)),
+                StrPart::Spec(spec, span) => {
+                    // Only after an expression that parsed.
+                    if matches!(segments.last(), Some(StrSegment::Interp(_))) {
+                        segments.push(StrSegment::Spec(spec, span));
+                    }
+                }
                 StrPart::Interp(mut tokens) => {
                     // An empty interpolation was reported by the lexer.
                     let Some(last) = tokens.last() else { continue };

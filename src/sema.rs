@@ -47,6 +47,84 @@ const BUILTIN_TYPES: &[&str] = &[
     "u16", "u32", "u64", "usize", "uint", "byte", "f32", "char", "map", "set",
 ];
 
+/// A format in `{value:spec}`.
+struct Format {
+    fill: char,
+    align: Option<char>,
+    zero: bool,
+    width: Option<usize>,
+    precision: Option<usize>,
+    kind: Option<char>,
+}
+
+/// `[[fill]align][0][width][.precision][x|X|o|b]`
+fn parse_format(spec: &str) -> Result<Format, String> {
+    let chars: Vec<char> = spec.chars().collect();
+    let mut format = Format {
+        fill: ' ',
+        align: None,
+        zero: false,
+        width: None,
+        precision: None,
+        kind: None,
+    };
+    if chars.is_empty() {
+        return Err("it is empty".into());
+    }
+    let mut i = 0;
+    let is_align = |c: char| matches!(c, '<' | '>' | '^');
+    if chars.len() >= 2 && is_align(chars[1]) {
+        format.fill = chars[0];
+        format.align = Some(chars[1]);
+        i = 2;
+    } else if is_align(chars[0]) {
+        format.align = Some(chars[0]);
+        i = 1;
+    }
+    if chars.get(i) == Some(&'0') && chars.get(i + 1).is_some_and(char::is_ascii_digit) {
+        if format.align.is_some() {
+            return Err("`0` pads numbers with zeros and takes no alignment".into());
+        }
+        format.zero = true;
+        i += 1;
+    }
+    let number = |i: &mut usize| -> Result<Option<usize>, String> {
+        let start = *i;
+        while chars.get(*i).is_some_and(char::is_ascii_digit) {
+            *i += 1;
+        }
+        if *i == start {
+            return Ok(None);
+        }
+        let digits: String = chars[start..*i].iter().collect();
+        match digits.parse::<usize>() {
+            Ok(n) if n <= 1000 => Ok(Some(n)),
+            _ => Err(format!("`{digits}` is too large (the most is 1000)")),
+        }
+    };
+    format.width = number(&mut i)?;
+    if chars.get(i) == Some(&'.') {
+        i += 1;
+        format.precision = number(&mut i)?;
+        if format.precision.is_none() {
+            return Err("`.` must be followed by the number of digits".into());
+        }
+    }
+    if let Some(&c) = chars.get(i)
+        && matches!(c, 'x' | 'X' | 'o' | 'b')
+    {
+        format.kind = Some(c);
+        i += 1;
+    }
+    if let Some(c) = chars.get(i) {
+        return Err(format!("`{c}` is not expected here"));
+    }
+    if format.precision.is_some() && format.kind.is_some() {
+        return Err("a precision is for `float`s and a base for `int`s, not both".into());
+    }
+    Ok(format)
+}
+
 /// Standard library modules that exist, and those that are planned.
 const STD_MODULES: &[&str] = &["math", "io", "fs"];
 const STD_LATER: &[&str] = &[
@@ -2224,7 +2302,25 @@ impl Checker {
                 (start, end, *op == BinaryOp::RangeInclusive)
             }
             _ => {
-                let value = self.expr(iter);
+                let mut value = self.expr(iter);
+                if value.ty == Type::Str {
+                    // `for c in text` walks the characters: `text.split("")`.
+                    let vspan = value.span;
+                    let ty = self.list_of(Type::Str);
+                    value = Expr {
+                        kind: ExprKind::Builtin(Builtin::StrOp {
+                            op: "split",
+                            recv: Box::new(value),
+                            args: vec![Expr {
+                                kind: ExprKind::Str(String::new()),
+                                ty: Type::Str,
+                                span: vspan,
+                            }],
+                        }),
+                        ty,
+                        span: vspan,
+                    };
+                }
                 if let Type::List(id) = value.ty {
                     let elem = self.lists[id];
                     self.scopes.push(HashMap::new());
@@ -2488,6 +2584,23 @@ impl Checker {
             ast::ExprKind::Field { .. } | ast::ExprKind::Index { .. } => {
                 let lhs = self.expr(target);
                 if lhs.ty == Type::Error {
+                    self.expr(value);
+                    return None;
+                }
+                if let ExprKind::Builtin(Builtin::StrOp {
+                    op: "at" | "slice", ..
+                }) = lhs.kind
+                {
+                    self.report(
+                        Diagnostic::error(
+                            "E0206",
+                            "the characters of a string cannot be changed",
+                            target.span,
+                        )
+                        .with_help(
+                            "strings never change; build a new one, e.g. with `replace` or `+`",
+                        ),
+                    );
                     self.expr(value);
                     return None;
                 }
@@ -3757,7 +3870,7 @@ impl Checker {
                     .iter()
                     .map(|s| match s {
                         ast::StrSegment::Lit(text) => text.as_str(),
-                        ast::StrSegment::Interp(_) => "",
+                        ast::StrSegment::Interp(_) | ast::StrSegment::Spec(..) => "",
                     })
                     .collect::<String>();
                 (Type::Str, Pat::Str(text))
@@ -4054,7 +4167,18 @@ impl Checker {
                 }
             }
             Type::Error => error_expr(span),
-            Type::Str => self.unsupported_expr("indexing a string is", 6, span),
+            Type::Str => {
+                let index = self.coerce(index, Type::Int, "the index");
+                Expr {
+                    kind: ExprKind::Builtin(Builtin::StrOp {
+                        op: "at",
+                        recv: Box::new(list),
+                        args: vec![index],
+                    }),
+                    ty: Type::Str,
+                    span,
+                }
+            }
             ty => {
                 self.report(
                     Diagnostic::error(
@@ -4101,7 +4225,35 @@ impl Checker {
                 span,
             },
             Type::Error => error_expr(span),
-            Type::Str => self.unsupported_expr("slicing a string is", 6, span),
+            Type::Str => {
+                let bound = |b: Option<Box<Expr>>| match b {
+                    Some(value) => (true, *value),
+                    None => (
+                        false,
+                        Expr {
+                            kind: ExprKind::Int(0),
+                            ty: Type::Int,
+                            span,
+                        },
+                    ),
+                };
+                let flag = |on: bool| Expr {
+                    kind: ExprKind::Bool(on),
+                    ty: Type::Bool,
+                    span,
+                };
+                let (has_start, start) = bound(start);
+                let (has_end, end) = bound(end);
+                Expr {
+                    kind: ExprKind::Builtin(Builtin::StrOp {
+                        op: "slice",
+                        recv: Box::new(list),
+                        args: vec![flag(has_start), start, flag(has_end), end],
+                    }),
+                    ty: Type::Str,
+                    span,
+                }
+            }
             ty => {
                 self.report(
                     Diagnostic::error(
@@ -5819,6 +5971,10 @@ impl Checker {
                     }
                     parts.push(value);
                 }
+                ast::StrSegment::Spec(spec, spec_span) => {
+                    let value = parts.pop().expect("a format follows a value");
+                    parts.push(self.formatted(value, spec, *spec_span));
+                }
             }
         }
         Expr {
@@ -5826,6 +5982,98 @@ impl Checker {
             ty: Type::Str,
             span,
         }
+    }
+
+    /// `{value:spec}`: the value as text, as the format says. A bad format is E0254.
+    fn formatted(&mut self, value: Expr, spec: &str, span: Span) -> Expr {
+        if value.ty == Type::Error {
+            return value;
+        }
+        let format = match parse_format(spec) {
+            Ok(format) => format,
+            Err(problem) => {
+                self.report(
+                    Diagnostic::error("E0254", format!("invalid format `{spec}`: {problem}"), span)
+                        .with_help("a format is [[fill]align][0][width][.precision][x|X|o|b], like `{x:.2}`, `{n:>5}` or `{n:08b}`"),
+                );
+                return error_expr(value.span);
+            }
+        };
+        let vspan = value.span;
+        let int = |n: usize| Expr {
+            kind: ExprKind::Int(n as i64),
+            ty: Type::Int,
+            span,
+        };
+        let std = |name: &'static str, args: Vec<Expr>| Expr {
+            kind: ExprKind::Builtin(Builtin::Std { name, args }),
+            ty: Type::Str,
+            span: vspan,
+        };
+        let numeric = matches!(value.ty, Type::Int | Type::Float);
+        let wrong = |c: &mut Self, what: &str, wants: &str| {
+            c.report(Diagnostic::error(
+                "E0254",
+                format!("{what} needs {wants}, but this is {}", c.a_type(value.ty)),
+                span,
+            ));
+        };
+        let text = if let Some(precision) = format.precision {
+            if value.ty != Type::Float {
+                wrong(self, &format!("the precision `.{precision}`"), "a `float`");
+                return error_expr(vspan);
+            }
+            std("fmt_fixed", vec![value, int(precision)])
+        } else if let Some(kind) = format.kind {
+            if value.ty != Type::Int {
+                wrong(self, &format!("the format `{kind}`"), "an `int`");
+                return error_expr(vspan);
+            }
+            let base = match kind {
+                'x' | 'X' => 16,
+                'o' => 8,
+                _ => 2,
+            };
+            let upper = Expr {
+                kind: ExprKind::Bool(kind == 'X'),
+                ty: Type::Bool,
+                span,
+            };
+            std("fmt_radix", vec![value, int(base), upper])
+        } else {
+            Expr {
+                kind: ExprKind::Builtin(Builtin::Interpolate(vec![value])),
+                ty: Type::Str,
+                span: vspan,
+            }
+        };
+        let Some(width) = format.width else {
+            return text;
+        };
+        if format.zero {
+            if !numeric {
+                self.report(Diagnostic::error(
+                    "E0254",
+                    "padding with zeros needs a number",
+                    span,
+                ));
+                return error_expr(vspan);
+            }
+            return std("fmt_zero", vec![text, int(width)]);
+        }
+        let align = match format.align {
+            Some('<') => 0,
+            Some('^') => 2,
+            Some(_) => 1,
+            None if numeric => 1,
+            None => 0,
+        };
+        let fill = Expr {
+            kind: ExprKind::Str(format.fill.to_string()),
+            ty: Type::Str,
+            span,
+        };
+        std("fmt_pad", vec![text, int(width), int(align), fill])
     }
 
     /// `import std.math`: the module becomes a name (`math`) for `math.sqrt(x)`.

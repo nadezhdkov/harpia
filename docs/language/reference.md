@@ -290,7 +290,7 @@ fn main() {
 - `==` and `!=` compare lists element by element; `print` shows `[1, 2, 3]` (strings in quotes).
 - Generics work over lists: `fn first[T](xs: []T) -> T`.
 - Lists are not freed yet (nothing is, until ARC in phase 5c).
-- Not yet: fixed-size arrays `[N]T`, a step in slices (`xs[::-1]`), `+` on lists, indexing and slicing strings,
+- Not yet: fixed-size arrays `[N]T`, a step in slices (`xs[::-1]`), `+` on lists,
   ranges as lists, and list comprehensions.
 
 ### Maps and sets
@@ -420,7 +420,48 @@ fn main() {
   string as is; `repeat` with a negative count stops the program.
 - `join(sep)` is a method of `[]string`. Methods give new strings; a `string` never changes.
 - An unknown method is E0222, a wrong number of arguments E0215 and a wrong argument type E0202.
-- Not yet: indexing and slicing strings, `for` over the characters of a string, `+`-free formatting (`std.fmt`).
+- Not yet: Unicode-aware `upper` and `lower`.
+
+### Indexing strings
+
+```whope
+fn main() {
+    let s = "héllo, world"
+    print(s[0], s[1], s[-1])          // h é d   (`é` takes bytes 1 and 2)
+    print(s[:6], s[8:])               // héllo world
+    for c in "añb" { print(c) }       // a, ñ, b: one character each
+}
+```
+
+- Indexes count bytes, like `.len` and `index_of`, so they work together: an `i` from `s.index_of(",")` can
+  be used as `s[i:]`.
+- `s[i]` is the character (a `string`) that starts at byte `i`; a negative `i` counts from the end. `s[a:b]` is
+  the bytes from `a` up to `b`, either may be left out.
+- An index out of range, or one that falls in the middle of a character, stops the program with a `panic:`
+  message. For ASCII text every byte is a character.
+- `for c in s` walks the characters. Strings never change: `s[0] = "x"` is an error (E0206).
+
+### Formats
+
+```whope
+fn main() {
+    let pi = 3.14159
+    print("{pi:.2}")                  // 3.14
+    print("[{42:>6}] [{42:<6}] [{"ab":*^7}]")   // [    42] [42    ] [**ab***]
+    print("{7:03} {-7:04}")           // 007 -007
+    print("{255:x} {255:X} {5:08b} {8:o}")    // ff FF 00000101 10
+}
+```
+
+- `{value:format}` in a string shows the value as the format says:
+  `[[fill]align][0][width][.precision][x|X|o|b]`.
+- `width` pads to that many characters; `<`, `>` and `^` align left, right and centre (numbers go right by
+  default, everything else left), with spaces or the `fill` character. `0` pads a number with zeros after its sign.
+- `.precision` is the number of digits after the point of a `float`; `x`, `X`, `o` and `b` show an `int` in hex,
+  octal or binary.
+- A `:` inside parentheses, brackets or braces belongs to the expression (`{f(a: 1):>5}`); the first `:` outside
+  them starts the format.
+- A format that does not parse, or that does not fit the type of the value, is E0254.
 
 ### Modules and `std.math`
 

@@ -722,3 +722,85 @@ static wh_try_list wh_fs_list(wh_str path) {
     return (wh_try_list){true, l, {"", 0}};
 }
 
+/* ---- Indexing strings and formats ------------------------------------------ */
+
+static bool wh_str_boundary(wh_str s, int64_t i) {
+    return i <= 0 || i >= s.len || ((unsigned char)s.ptr[i] & 0xC0) != 0x80;
+}
+
+/* The character that starts at byte `i`; a negative `i` counts from the end. */
+static wh_str wh_str_at(wh_str s, int64_t i) {
+    int64_t at = i < 0 ? i + s.len : i;
+    if (at < 0 || at >= s.len) wh_panic("string index out of range");
+    if (!wh_str_boundary(s, at)) wh_panic("string index in the middle of a character");
+    int64_t n = 1;
+    while (at + n < s.len && ((unsigned char)s.ptr[at + n] & 0xC0) == 0x80) n++;
+    return (wh_str){s.ptr + at, n};
+}
+
+static wh_str wh_str_slice(wh_str s, bool has_start, int64_t start, bool has_end, int64_t end) {
+    if (!has_start) start = 0;
+    else if (start < 0) start += s.len;
+    if (!has_end) end = s.len;
+    else if (end < 0) end += s.len;
+    if (start < 0 || end > s.len || start > end) wh_panic("slice out of range");
+    if (!wh_str_boundary(s, start) || !wh_str_boundary(s, end)) {
+        wh_panic("slice in the middle of a character");
+    }
+    return (wh_str){s.ptr + start, end - start};
+}
+
+static wh_str wh_fmt_fixed(double x, int64_t digits) {
+    int n = snprintf(NULL, 0, "%.*f", (int)digits, x);
+    char *p = wh_alloc((size_t)n + 1);
+    snprintf(p, (size_t)n + 1, "%.*f", (int)digits, x);
+    return (wh_str){p, n};
+}
+
+static wh_str wh_fmt_radix(int64_t x, int64_t base, bool upper) {
+    const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    char buf[72];
+    int pos = 72;
+    uint64_t m = x < 0 ? (uint64_t)0 - (uint64_t)x : (uint64_t)x;
+    do {
+        buf[--pos] = digits[m % (uint64_t)base];
+        m /= (uint64_t)base;
+    } while (m);
+    if (x < 0) buf[--pos] = '-';
+    return wh_copy(buf + pos, (size_t)(72 - pos));
+}
+
+static int64_t wh_str_chars(wh_str s) {
+    int64_t n = 0;
+    for (int64_t i = 0; i < s.len; i++) n += ((unsigned char)s.ptr[i] & 0xC0) != 0x80;
+    return n;
+}
+
+/* Pads to `width` characters with `fill`: align 0 left, 1 right, 2 centre. */
+static wh_str wh_fmt_pad(wh_str s, int64_t width, int64_t align, wh_str fill) {
+    int64_t missing = width - wh_str_chars(s);
+    if (missing <= 0) return s;
+    int64_t before = align == 1 ? missing : align == 2 ? missing / 2 : 0;
+    int64_t after = missing - before;
+    wh_str r = wh_str_new((size_t)(s.len + missing * fill.len));
+    char *out = (char *)r.ptr;
+    for (int64_t i = 0; i < before; i++, out += fill.len) memcpy(out, fill.ptr, (size_t)fill.len);
+    memcpy(out, s.ptr, (size_t)s.len);
+    out += s.len;
+    for (int64_t i = 0; i < after; i++, out += fill.len) memcpy(out, fill.ptr, (size_t)fill.len);
+    return r;
+}
+
+/* Zeros after the sign: -0042. */
+static wh_str wh_fmt_zero(wh_str s, int64_t width) {
+    int64_t missing = width - s.len;
+    if (missing <= 0) return s;
+    int64_t sign = s.len > 0 && s.ptr[0] == '-';
+    wh_str r = wh_str_new((size_t)width);
+    char *out = (char *)r.ptr;
+    memcpy(out, s.ptr, (size_t)sign);
+    memset(out + sign, '0', (size_t)missing);
+    memcpy(out + sign + missing, s.ptr + sign, (size_t)(s.len - sign));
+    return r;
+}
+

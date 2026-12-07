@@ -10,8 +10,8 @@ split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](de
 
 ## Where we are
 
-**Phase 6, the standard library**: string methods, modules with `std.math`, and `std.io` with `std.fs` are done.
-Next is 6d: `std.time`, `std.fmt`, and indexing and iterating strings.
+**Phase 6, the standard library**: string methods, modules with `std.math`, `std.io` with `std.fs`,
+and string indexing with formats are done. Next is 6e: `std.time`.
 
 ## Phases
 
@@ -59,7 +59,8 @@ references are not collected, and generic classes report `E0299`.
 | 6a | string methods: `contains`, `split`, `join`, `trim`, `replace`, `reverse`, ... | done |
 | 6b | `import std.x` and `std.math` | done |
 | 6c | `std.io` and `std.fs`: streams, files, errors as `!T` | done |
-| 6d | `std.time` durations, string indexing and iteration, `std.fmt` | planned |
+| 6d | string indexing, slicing and iteration; formats in interpolation (`{x:.2}`) | done |
+| 6e | `std.time`: a `Duration` type for literals like `5s`, clocks, `sleep` | planned |
 
 After these, the design also lists `std.collections`, `std.json`, `std.net`, `std.http` and `std.sync`; they are
 not scheduled yet.
@@ -79,5 +80,6 @@ A separate track, planned for after phase 6 ([decision 0006](decisions/0006-stru
 ## Not scheduled
 
 - Lambdas, tuples and generic methods (reported as `E0299` today).
-- Unicode-aware `upper` and `lower`, and string indexing and slicing (the second is part of 6d).
+- Unicode-aware `upper` and `lower`.
+- A `std.fmt` module (formats live in interpolation since 6d).
 - A step in slices (`xs[::-1]`), `+` on lists, fixed-size arrays `[N]T`.

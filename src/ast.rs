@@ -381,6 +381,8 @@ pub struct Arg {
 pub enum StrSegment {
     Lit(String),
     Interp(Expr),
+    /// `:.2` in `{x:.2}`: how to show the value of the segment before it.
+    Spec(String, Span),
 }
 
 #[derive(Debug, Clone, PartialEq)]

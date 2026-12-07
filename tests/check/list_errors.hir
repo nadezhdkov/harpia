@@ -151,17 +151,3 @@ error[E0201]: cannot compare `[]int` with `[]string`
    |
 40 |     print([1] == ["a"])
    |           ^^^^^^^^^^^^
-
-error[E0299]: indexing a string is not supported yet
-  --> tests/check/list_errors.wh:42:11
-   |
-42 |     print(s[0])
-   |           ^^^^
-   = help: this arrives in roadmap phase 6 (standard library)
-
-error[E0299]: slicing a string is not supported yet
-  --> tests/check/list_errors.wh:43:11
-   |
-43 |     print(s[1:2])
-   |           ^^^^^^
-   = help: this arrives in roadmap phase 6 (standard library)
