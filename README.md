@@ -16,6 +16,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/nadezhdkov/whope/actions/workflows/ci.yml"><img src="https://github.com/nadezhdkov/whope/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/status-phase%206%20done-38bdf8" alt="Status: phase 6 done">
   <img src="https://img.shields.io/badge/rust-%E2%89%A5%201.85-dea584?logo=rust&logoColor=white" alt="Rust 1.85 or later">
   <img src="https://img.shields.io/badge/backend-C11-64748b" alt="Backend: C11">
@@ -49,7 +50,8 @@ fn main() {
 }
 ```
 
-Needs Rust 1.85 or newer (edition 2024) and a C compiler (clang or gcc). `make help` lists the common tasks;
+Needs Rust 1.85 or newer (edition 2024) and a C compiler: clang or gcc on Linux and macOS, MinGW-w64 gcc or clang
+on Windows (MSVC's `cl` is not supported). CI runs the tests on all three systems. `make help` lists the common tasks;
 `make check` runs formatting, lints and tests.
 
 ## The language

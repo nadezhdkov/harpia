@@ -73,11 +73,16 @@ pub fn build(file: &SourceFile, output: &Path) -> Result<(), BuildError> {
         BuildError::CCompiler(format!("cannot write {}: {err}", c_path.display()))
     })?;
 
-    let result = Command::new(&cc)
+    let mut command = Command::new(&cc);
+    command
         .args(["-std=c11", "-O2", "-w", "-o"])
         .arg(output)
-        .arg(&c_path)
-        .arg("-lm")
+        .arg(&c_path);
+    // The maths library is separate on Unix; on Windows it is part of the C runtime.
+    if !cfg!(windows) {
+        command.arg("-lm");
+    }
+    let result = command
         .output()
         .map_err(|err| BuildError::CCompiler(format!("cannot run `{cc}`: {err}")))?;
     if !result.status.success() {

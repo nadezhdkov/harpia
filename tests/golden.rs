@@ -39,7 +39,13 @@ fn wh_files(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn load(path: &Path) -> SourceFile {
-    let name = path.strip_prefix(root()).unwrap().display().to_string();
+    // `/` on every system, so expected outputs are the same on Windows.
+    let name = path
+        .strip_prefix(root())
+        .unwrap()
+        .display()
+        .to_string()
+        .replace('\\', "/");
     SourceFile::new(name, fs::read_to_string(path).unwrap())
 }
 
@@ -100,7 +106,10 @@ fn run_golden_files() {
         .expect("cannot create a temporary directory");
     compare_golden("tests/run", "out", |path| {
         let file = load(path);
-        let exe = work.path.join(path.file_stem().unwrap());
+        let exe = work
+            .path
+            .join(path.file_stem().unwrap())
+            .with_extension(env::consts::EXE_EXTENSION);
         if driver::build(&file, &exe).is_err() {
             return format!("{}: does not compile\n", file.name);
         }

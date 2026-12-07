@@ -93,14 +93,14 @@ pub fn emit(program: &Program) -> String {
         // `main` can fail: the error goes to standard error and the exit code is 1.
         let _ = write!(
             out,
-            "\nint main(void) {{\n    {} result = {}();\n    if (!result.ok) {{\n        fflush(stdout);\n        fprintf(stderr, \"error: %.*s\\n\", (int)result.error.len, result.error.ptr);\n        return 1;\n    }}\n    return 0;\n}}\n",
+            "\nint main(void) {{\n    wh_init();\n    {} result = {}();\n    if (!result.ok) {{\n        fflush(stdout);\n        fprintf(stderr, \"error: %.*s\\n\", (int)result.error.len, result.error.ptr);\n        return 1;\n    }}\n    return 0;\n}}\n",
             c_type(program, main.ret),
             fn_name(main)
         );
     } else {
         let _ = write!(
             out,
-            "\nint main(void) {{\n    {}();\n    return 0;\n}}\n",
+            "\nint main(void) {{\n    wh_init();\n    {}();\n    return 0;\n}}\n",
             fn_name(main)
         );
     }
