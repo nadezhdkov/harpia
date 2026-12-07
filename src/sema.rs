@@ -47,6 +47,76 @@ const BUILTIN_TYPES: &[&str] = &[
     "u16", "u32", "u64", "usize", "uint", "byte", "f32", "char", "map", "set",
 ];
 
+/// Standard library modules that exist, and those that are planned.
+const STD_MODULES: &[&str] = &["math"];
+const STD_LATER: &[&str] = &[
+    "io",
+    "fmt",
+    "fs",
+    "collections",
+    "strings",
+    "time",
+    "json",
+    "net",
+    "http",
+    "sync",
+];
+
+type StdSignature = (Vec<Type>, Type, &'static str);
+
+fn std_names(module: &str) -> Vec<&'static str> {
+    if module != "math" {
+        return Vec::new();
+    }
+    vec![
+        "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "ln", "log10", "log2",
+        "pow", "hypot", "floor", "ceil", "round", "trunc", "abs", "min", "max", "clamp",
+    ]
+}
+
+/// The functions of a standard library module: parameter types, result and runtime name.
+fn std_signatures(module: &str, name: &str) -> Option<Vec<StdSignature>> {
+    use Type::{Float as F, Int as I};
+    if module != "math" {
+        return None;
+    }
+    let unary = |c| Some(vec![(vec![F], F, c)]);
+    match name {
+        "sqrt" => unary("math_sqrt"),
+        "sin" => unary("math_sin"),
+        "cos" => unary("math_cos"),
+        "tan" => unary("math_tan"),
+        "asin" => unary("math_asin"),
+        "acos" => unary("math_acos"),
+        "atan" => unary("math_atan"),
+        "exp" => unary("math_exp"),
+        "ln" => unary("math_ln"),
+        "log10" => unary("math_log10"),
+        "log2" => unary("math_log2"),
+        "floor" => unary("math_floor"),
+        "ceil" => unary("math_ceil"),
+        "round" => unary("math_round"),
+        "trunc" => unary("math_trunc"),
+        "atan2" => Some(vec![(vec![F, F], F, "math_atan2")]),
+        "pow" => Some(vec![(vec![F, F], F, "math_pow")]),
+        "hypot" => Some(vec![(vec![F, F], F, "math_hypot")]),
+        "abs" => Some(vec![(vec![I], I, "math_abs_int"), (vec![F], F, "math_abs")]),
+        "min" => Some(vec![
+            (vec![I, I], I, "math_min_int"),
+            (vec![F, F], F, "math_min"),
+        ]),
+        "max" => Some(vec![
+            (vec![I, I], I, "math_max_int"),
+            (vec![F, F], F, "math_max"),
+        ]),
+        "clamp" => Some(vec![
+            (vec![I, I, I], I, "math_clamp_int"),
+            (vec![F, F, F], F, "math_clamp"),
+        ]),
+        _ => None,
+    }
+}
+
 fn phase_name(phase: u8) -> &'static str {
     match phase {
         4 => "interfaces, generics and the rest of the type system",
@@ -212,6 +282,8 @@ struct Checker {
     interfaces: Vec<InterfaceInfo>,
     interface_ids: HashMap<String, usize>,
     interface_names: Vec<String>,
+    /// The standard library modules the program imported (`math` for `import std.math`).
+    modules: std::collections::HashSet<String>,
     /// The method of an interface, as a function that dispatches on the class.
     interface_stubs: HashMap<(usize, String), usize>,
     /// Set once every method is declared; constraints on interfaces wait for it.
@@ -878,7 +950,7 @@ impl Checker {
                     }
                 }
                 ast::ItemKind::Interface(_) => {}
-                ast::ItemKind::Import(import) => self.unsupported("imports are", 6, import.span),
+                ast::ItemKind::Import(import) => self.import(import),
                 ast::ItemKind::ExternFn { decl, .. } => {
                     self.unsupported("extern functions are", 8, decl.name.span);
                     self.unsupported_names.insert(decl.name.name.clone());
@@ -2691,7 +2763,12 @@ impl Checker {
                 expr: base,
                 name,
                 optional,
-            } => self.field(base, name, *optional, span),
+            } => {
+                if !*optional && let Some(module) = self.module_of(base) {
+                    return self.module_constant(&module, name, span);
+                }
+                self.field(base, name, *optional, span)
+            }
             ast::ExprKind::Index { expr: base, items } => self.index_expr(base, items, span),
             ast::ExprKind::Slice {
                 expr: base,
@@ -5741,8 +5818,155 @@ impl Checker {
         }
     }
 
+    /// `import std.math`: the module becomes a name (`math`) for `math.sqrt(x)`.
+    fn import(&mut self, import: &ast::Import) {
+        let path = import.path.as_str();
+        let Some(module) = path.strip_prefix("std.") else {
+            self.unsupported("importing packages and files is", 8, import.span);
+            return;
+        };
+        if STD_MODULES.contains(&module) {
+            self.modules.insert(module.to_string());
+        } else if STD_LATER.contains(&module) {
+            self.unsupported(&format!("`std.{module}` is"), 6, import.span);
+        } else {
+            let mut diagnostic = Diagnostic::error(
+                "E0252",
+                format!("there is no standard library module `{path}`"),
+                import.span,
+            );
+            let all = STD_MODULES.iter().chain(STD_LATER.iter()).copied();
+            if let Some(similar) = closest(module, all) {
+                diagnostic = diagnostic.with_help(format!("did you mean `std.{similar}`?"));
+            }
+            self.report(diagnostic);
+        }
+    }
+
+    /// `math` in `math.sqrt`, when it is an imported module and not a variable.
+    fn module_of(&self, base: &ast::Expr) -> Option<String> {
+        match &base.kind {
+            ast::ExprKind::Name(n) if self.lookup(n).is_none() && self.modules.contains(n) => {
+                Some(n.clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// `math.PI`
+    fn module_constant(&mut self, module: &str, name: &ast::Ident, span: Span) -> Expr {
+        let value = match (module, name.name.as_str()) {
+            ("math", "PI") => std::f64::consts::PI,
+            ("math", "E") => std::f64::consts::E,
+            ("math", "TAU") => std::f64::consts::TAU,
+            ("math", "INF") => f64::INFINITY,
+            _ => {
+                let what = if std_signatures(module, &name.name).is_some() {
+                    format!(
+                        "`{module}.{}` is a function; call it with `(...)`",
+                        name.name
+                    )
+                } else {
+                    format!("`{module}` has no `{}`", name.name)
+                };
+                self.report(Diagnostic::error("E0253", what, name.span));
+                return error_expr(span);
+            }
+        };
+        Expr {
+            kind: ExprKind::Float(value),
+            ty: Type::Float,
+            span,
+        }
+    }
+
+    /// `math.sqrt(x)`: pick the signature that fits the arguments.
+    fn module_call(
+        &mut self,
+        module: &str,
+        name: &ast::Ident,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        let Some(signatures) = std_signatures(module, &name.name) else {
+            let mut diagnostic = Diagnostic::error(
+                "E0253",
+                format!("`{module}` has no function named `{}`", name.name),
+                name.span,
+            );
+            if let Some(similar) = closest(&name.name, std_names(module).into_iter()) {
+                diagnostic = diagnostic.with_help(format!("did you mean `{similar}`?"));
+            }
+            self.report(diagnostic);
+            for arg in args {
+                self.expr(&arg.value);
+            }
+            return error_expr(span);
+        };
+        let values: Vec<Expr> = args.iter().map(|a| self.expr(&a.value)).collect();
+        let arity = signatures[0].0.len();
+        if values.len() != arity || args.iter().any(|a| a.name.is_some()) {
+            let plural = if arity == 1 { "" } else { "s" };
+            self.report(Diagnostic::error(
+                "E0215",
+                format!(
+                    "`{module}.{}` takes {arity} argument{plural}, but {} were given",
+                    name.name,
+                    values.len()
+                ),
+                span,
+            ));
+            return error_expr(span);
+        }
+        if values.iter().any(|v| v.ty == Type::Error) {
+            return error_expr(span);
+        }
+        let types: Vec<Type> = values.iter().map(|v| v.ty).collect();
+        let Some((params, ret, cname)) = signatures.iter().find(|(p, _, _)| *p == types) else {
+            let wants: Vec<String> = signatures
+                .iter()
+                .map(|(p, _, _)| p.iter().map(|&t| self.tn(t)).collect::<Vec<_>>().join(", "))
+                .collect();
+            let given: Vec<String> = types.iter().map(|&t| self.tn(t)).collect();
+            let mut diagnostic = Diagnostic::error(
+                "E0202",
+                format!(
+                    "`{module}.{}` does not take ({}), it takes ({})",
+                    name.name,
+                    given.join(", "),
+                    wants.join(") or (")
+                ),
+                span,
+            );
+            if types.contains(&Type::Int)
+                && signatures.iter().all(|(p, _, _)| !p.contains(&Type::Int))
+            {
+                diagnostic = diagnostic.with_help("convert an `int` with `float(x)`");
+            }
+            self.report(diagnostic);
+            return error_expr(span);
+        };
+        let _ = params;
+        Expr {
+            kind: ExprKind::Builtin(Builtin::Std {
+                name: cname,
+                args: values,
+            }),
+            ty: *ret,
+            span,
+        }
+    }
+
     fn unknown_name(&mut self, name: &str, span: Span) {
         if self.unsupported_names.contains(name) {
+            return;
+        }
+        if STD_MODULES.contains(&name) || STD_LATER.contains(&name) {
+            self.report(
+                Diagnostic::error("E0203", format!("unknown name `{name}`"), span).with_help(
+                    format!("to use the standard library module, write `import std.{name}`"),
+                ),
+            );
             return;
         }
         let mut candidates = self.visible_names();
@@ -5968,6 +6192,9 @@ impl Checker {
                 name,
                 optional,
             } => {
+                if !*optional && let Some(module) = self.module_of(base) {
+                    return self.module_call(&module, name, args, span);
+                }
                 if !*optional && let Some(id) = self.enum_path(base) {
                     return self.variant_expr(id, name, Some(args), span);
                 }

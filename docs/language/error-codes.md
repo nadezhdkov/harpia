@@ -72,4 +72,6 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0248 | `weak` field outside a class, or not of type `?Class` |
 | E0250 | Second `init` or `deinit` in a class |
 | E0251 | `deinit` in a struct |
+| E0252 | `import std.x` of a module that does not exist |
+| E0253 | Function or constant that a standard library module does not have |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it) |

@@ -29,9 +29,9 @@ enums with `match`, optionals and errors as types (`?T`, `!T`), generics, interf
 working with C, Rust, Go, Python, Java and Kotlin.
 
 > [!NOTE]
-> **Status: roadmap phase 6, part 1 of 4.** The compiler handles real programs today: variables, functions,
+> **Status: roadmap phase 6, part 2 of 4.** The compiler handles real programs today: variables, functions,
 > control flow, structs, enums and `match`, optionals and errors, generics and interfaces, lists, maps and sets,
-> classes with reference counting, interfaces as value types and string methods. The parser already reads the
+> classes with reference counting, interfaces as value types, string methods and `import std.math`. The parser already reads the
 > whole language; what the compiler does not support yet is reported as `E0299`, naming the roadmap phase that
 > brings it. Details: [language reference](docs/language/reference.md).
 
@@ -195,5 +195,5 @@ the two differ, the English one is right, and the Portuguese one should be fixed
 3. **Control flow: `if`, `while`, `for`, `loop`, `break`, `continue`, `defer`** ← done
 4. Structs, enums and `match`, optionals and errors, interfaces and generics ← done
 5. Runtime: lists (**5a, done**), maps and sets (**5b, done**), classes and ARC (**5c, done**), interfaces as values (**5d, done**)
-6. Standard library: string methods (**6a, done**), modules and math (6b), io and files (6c), time and formatting (6d); then tooling, interop, concurrency, attributes
+6. Standard library: string methods (**6a, done**), modules and math (**6b, done**), io and files (6c), time and formatting (6d); then tooling, interop, concurrency, attributes
 7. Structured recursion: `recur` and `inspect --recursion` (see [ADR 0006](docs/decisions/0006-structured-recursion.md)), `@tailrec` with attributes
