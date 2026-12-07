@@ -1,0 +1,52 @@
+Fn half(n: int) -> ?int
+  Return
+    If:?int
+      Cond(==:bool(%:int(n, 2), 0))
+      Then
+        Value(some:?int(/:int(n, 2)))
+      Else
+        Value(none:?int)
+
+Fn parse(s: string) -> !int
+  Return
+    Match:!int
+      On(s)
+      Arm "one" => ok:!int(1)
+      Arm "two" => ok:!int(2)
+      Arm _ => fail:!int(error:Error(interpolate("unknown: ", s)))
+
+Fn pick(n: int, fallback: ?int) -> ?int
+  Let value: ?int
+    If:?int
+      Cond(>:bool(n, 0))
+      Then
+        Value(some:?int(n))
+      Else
+        Value(fallback)
+  Return(value)
+
+Fn main()
+  Let a: ?int
+    If:?int
+      Cond(true)
+      Then
+        Value(none:?int)
+      Else
+        Value(some:?int(3))
+  Let b: !float
+    If:!float
+      Cond(false)
+      Then
+        Value(fail:!float(error:Error("no")))
+      Else
+        Value(ok:!float(1.5))
+  print
+    a
+    b
+    call half:?int(4)
+    call half:?int(3)
+    call parse:!int("two")
+    call parse:!int("x")
+    call pick:?int(0, none:?int)
+    sep(" ")
+    end("\n")
