@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use whope::diagnostic::Diagnostic;
 use whope::driver::{self, BuildError, WorkDir};
@@ -18,7 +19,8 @@ usage:
     whope run <file.wh> [args...]         compile and run a program
     whope build <file.wh> [-o <output>]   compile a program to an executable
     whope check <file.wh>                 report errors without compiling
-    whope test <file.wh> [filter]         run the `@test` functions (those whose name contains filter)
+    whope test <file.wh> [filter]         run the `@test` functions (those whose name contains filter);
+        --timeout <seconds>  stop a test that runs longer (default 60, 0 = no limit)
     whope fmt [--check] <file.wh>...      format files in place (--check: list the unformatted ones, change nothing)
     whope inspect <file.wh> <stage>       print one compiler stage:
         --tokens    the tokens
@@ -160,14 +162,38 @@ fn build_command(args: &[String]) -> ExitCode {
 }
 
 fn test_command(args: &[String]) -> ExitCode {
-    const USAGE: &str = "usage: whope test <file.wh> [filter]";
-    if let Some(flag) = args.iter().find(|a| a.starts_with('-')) {
-        eprintln!("error: unknown option `{flag}`\n\n{USAGE}");
-        return ExitCode::from(2);
+    const USAGE: &str = "usage: whope test <file.wh> [filter] [--timeout <seconds>]";
+    let mut timeout = Some(driver::DEFAULT_TEST_TIMEOUT);
+    let mut positional = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--timeout" => {
+                // `0` means no limit.
+                let seconds = rest.next().and_then(|v| v.parse::<f64>().ok());
+                match seconds {
+                    Some(0.0) => timeout = None,
+                    Some(s) if s.is_finite() && s > 0.0 => {
+                        timeout = Some(Duration::from_secs_f64(s))
+                    }
+                    _ => {
+                        eprintln!(
+                            "error: `--timeout` needs a number of seconds (0 for no limit)\n\n{USAGE}"
+                        );
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            flag if flag.starts_with('-') => {
+                eprintln!("error: unknown option `{flag}`\n\n{USAGE}");
+                return ExitCode::from(2);
+            }
+            other => positional.push(other),
+        }
     }
-    let (path, filter) = match args {
-        [path] => (path, None),
-        [path, filter] => (path, Some(filter.as_str())),
+    let (path, filter) = match positional.as_slice() {
+        [path] => (*path, None),
+        [path, filter] => (*path, Some(*filter)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -176,7 +202,7 @@ fn test_command(args: &[String]) -> ExitCode {
     let Some(file) = read_source(path) else {
         return ExitCode::FAILURE;
     };
-    match driver::run_tests(&file, filter, None) {
+    match driver::run_tests(&file, filter, None, timeout) {
         Ok(run) => {
             print!("{}", run.report());
             if run.passed() {
