@@ -1,0 +1,15 @@
+Fn api_add(a: c_int, b: c_int) -> c_int
+  Return(c_int(+:int(int(a), int(b))))
+
+Fn api_scale(x: c_double, factor: c_double) -> c_double
+  Return(c_double(*:float(float(x), float(factor))))
+
+Fn api_greet(name: *c_char) -> *c_char
+  Block:never
+    Return(c_new_string(interpolate("hello, ", c_string(name), "!")))
+
+Fn api_reset()
+
+Fn main()
+  print(int(call api_add:c_int(c_int(2), c_int(3))), sep(" "), end("\n"))
+  print(float(call api_scale:c_double(c_double(1.5), c_double(2.0))), sep(" "), end("\n"))

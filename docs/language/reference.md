@@ -707,7 +707,8 @@ version = "0.1.0"
   `[dependencies]` must be empty: packages from elsewhere are not scheduled (E0299).
 - Inside a project (the folder with the manifest, or any folder below it), the commands that take a file work
   without one, on the entry file `main.wh`: `whope run` (`whope run -- a b` gives the program arguments),
-  `whope build` (writes `target/<name>`, `.exe` on Windows), `whope check` and `whope test` (`whope test add` runs
+  `whope build` (writes `target/<name>`, `.exe` on Windows; `whope build --lib` a library, see
+  [Exporting to C](#exporting-to-c)), `whope check` and `whope test` (`whope test add` runs
   the tests whose name contains `add`). `whope fmt` formats every `.wh` file of the project except those in `target/`.
 - A name that ends in `.wh` is a file, and the commands then work as before. `whope fmt` also takes folders.
 - A project of several files: see [Modules](#modules).
@@ -813,8 +814,10 @@ fn main() {
 - **`unsafe`**: C checks nothing, so calling an `extern` function or `c_string` outside `unsafe { }` is E0310. An
   `unsafe` block is an expression like any block, and the check is lexical: a function that wraps the unsafe
   call is safe to call.
-- An `extern` function has no body and no generics, and the ABI is `"c"`. In a module it is a name of the module like
-  any function (`pub extern "c" fn`, used as `native.abs(...)`). C varargs functions (`printf`) cannot be declared.
+- An `extern` function without a body declares a C function; it has no generics, and the ABI is `"c"` (E0311). In a
+  module it is a name of the module like any function (`pub extern "c" fn`, used as `native.abs(...)`). C varargs
+  functions (`printf`) cannot be declared. With a body it is the other direction: see
+  [Exporting to C](#exporting-to-c).
 - **Libraries**: the C library and the maths library are always linked. Others are in the manifest, and the
   folders are relative to the project:
 
@@ -825,7 +828,53 @@ fn main() {
   ```
 
   For a file that is not in a project, `$WHOPE_LDFLAGS` has the linker flags (`WHOPE_LDFLAGS="-L/opt/lib -lfoo"`).
-  Exporting whope functions to C, a header and libraries of whope are the next part of phase 8.
+
+## Exporting to C
+
+An `extern "c" fn` **with a body** is a function that C can call, under the name it is written with. `whope build --lib`
+turns a file or project into a library and writes the C header that declares it:
+
+```whope
+extern "c" fn greet_add(a: c_int, b: c_int) -> c_int {
+    return c_int(int(a) + int(b))
+}
+
+extern "c" fn greet_hello(name: *c_char) -> *c_char {
+    unsafe {
+        return c_new_string("hello, {c_string(name)}!")
+    }
+}
+```
+
+```sh
+whope build --lib greet.wh                 # libgreet.a and greet.h, next to the current directory
+whope build --lib --shared greet.wh        # libgreet.so (libgreet.dylib, greet.dll) instead of the .a
+whope build --lib                          # in a project: target/lib<name>.a and target/<name>.h
+whope build --lib greet.wh -o out/libg.a --header out/greet.h
+```
+
+```c
+#include "greet.h"
+char *s = greet_hello("C");     /* cc use.c libgreet.a -lm */
+whope_free(s);
+```
+
+- **What crosses** is what crosses to C when calling it: the C types and their pointers, and nothing else (E0312).
+  The help says what to write instead of a `string`.
+- **Strings**: a `*c_char` parameter belongs to the caller; read it with `c_string(p)` (a copy, in `unsafe`). A function
+  returns text with `c_new_string(s)`: a `*c_char` with a copy of the text, made with `malloc`, that **C frees with
+  `whope_free`** (the header declares it). `c_free(p)` (in `unsafe`) frees such a pointer inside the program, or one C
+  made. Whope owns what whope makes; the library's callers own what the library gives them.
+- **Names**: the name is the name in C, so two exports cannot share one and `whope_free` is taken (E0313). In a module
+  the C name is the last part of the name. Inside the program an exported function is called as any other, with no
+  `unsafe`.
+- A library has no `main`; `whope check` accepts a file that exports, `whope run` says to build it with `--lib`
+  (E0212), and a library that exports nothing is E0314. A file with a `main` and exports can be both run and built
+  as a library.
+- The library holds the whope runtime, which starts itself on the first call: link the C library and the maths library
+  (`-lm`). The header is C and C++ ready (`extern "C"`). The libraries of `[link]` are linked into a shared library.
+- Not yet: lists, structs and callbacks across the boundary, a `.h` for other languages' bindings (`whope bind`), and
+  a version number in the library.
 
 ## Editors
 

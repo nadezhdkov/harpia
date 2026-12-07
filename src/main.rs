@@ -22,6 +22,9 @@ usage:
     whope init [--name <name>]            make the current folder a project
     whope run [file.wh] [args...]         compile and run a program (`whope run -- args` runs the project)
     whope build [file.wh] [-o <output>]   compile a program to an executable
+    whope build --lib [--shared] [file.wh] [-o <library>] [--header <file.h>]
+                                          build the functions the program exports to C (`extern 'c' fn` with a
+                                          body) as a static (or shared) library, and their C header
     whope check [file.wh]                 report errors without compiling
     whope test [file.wh] [filter]         run the `@test` functions (those whose name contains filter);
         --timeout <seconds>  stop a test that runs longer (default 60, 0 = no limit)
@@ -274,19 +277,86 @@ fn check_command(args: &[String]) -> ExitCode {
     let Some(file) = file else {
         return ExitCode::FAILURE;
     };
-    match driver::check(&file) {
+    match driver::check_for(&file, whope::sema::Purpose::Check) {
         Ok(_) => ExitCode::SUCCESS,
         Err(diagnostics) => report(&file, &diagnostics),
     }
 }
 
+/// `whope build --lib`: the exported functions of a file or project as a library and a C header.
+fn build_library_command(
+    path: Option<String>,
+    output: Option<PathBuf>,
+    header: Option<PathBuf>,
+    shared: bool,
+) -> ExitCode {
+    let kind = if shared {
+        driver::LibKind::Shared
+    } else {
+        driver::LibKind::Static
+    };
+    let (file, name, folder) = match path {
+        Some(path) => {
+            let stem = Path::new(&path)
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            (load_source(&path), stem, PathBuf::from("."))
+        }
+        None => {
+            let Some(project) = current_project() else {
+                return ExitCode::FAILURE;
+            };
+            let folder = project.root.join(project::OUTPUT_DIR);
+            if let Err(err) = fs::create_dir_all(&folder) {
+                eprintln!(
+                    "error: cannot create the `{}` folder: {err}",
+                    project::OUTPUT_DIR
+                );
+                return ExitCode::FAILURE;
+            }
+            (
+                project_entry(&project),
+                project.manifest.name.clone(),
+                folder,
+            )
+        }
+    };
+    let Some(file) = file else {
+        return ExitCode::FAILURE;
+    };
+    let library = output.unwrap_or_else(|| folder.join(kind.file_name(&name)));
+    let header = header.unwrap_or_else(|| library.with_file_name(format!("{name}.h")));
+    match driver::build_library(&file, kind, &library, &header) {
+        Ok(()) => {
+            println!("{}", display_path(&library));
+            println!("{}", display_path(&header));
+            ExitCode::SUCCESS
+        }
+        Err(error) => report_build_error(&file, error),
+    }
+}
+
 fn build_command(args: &[String]) -> ExitCode {
-    const USAGE: &str = "usage: whope build [file.wh] [-o <output>]";
+    const USAGE: &str = "usage: whope build [file.wh] [-o <output>]\n       whope build --lib [--shared] [file.wh] [-o <library>] [--header <file.h>]";
     let mut path = None;
     let mut output = None;
+    let mut library = false;
+    let mut shared = false;
+    let mut header = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
+            "--lib" => library = true,
+            "--shared" => shared = true,
+            "--header" => match rest.next() {
+                Some(out) => header = Some(PathBuf::from(out)),
+                None => {
+                    eprintln!("error: `--header` needs a file name");
+                    return ExitCode::from(2);
+                }
+            },
             "-o" => match rest.next() {
                 Some(out) => output = Some(PathBuf::from(out)),
                 None => {
@@ -304,6 +374,13 @@ fn build_command(args: &[String]) -> ExitCode {
                 return ExitCode::from(2);
             }
         }
+    }
+    if (shared || header.is_some()) && !library {
+        eprintln!("error: `--shared` and `--header` go with `--lib`\n\n{USAGE}");
+        return ExitCode::from(2);
+    }
+    if library {
+        return build_library_command(path, output, header, shared);
     }
     let (file, default_output) = match path {
         // `hello.wh` builds `hello` (or `hello.exe` on Windows) next to the current directory.

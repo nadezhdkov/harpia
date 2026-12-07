@@ -79,6 +79,13 @@ pub enum CType {
     Double,
 }
 
+impl Function {
+    /// A C function the program calls: declared here, defined elsewhere.
+    pub fn is_import(&self) -> bool {
+        self.c_name.is_some() && !self.export
+    }
+}
+
 impl CType {
     pub const ALL: [CType; 9] = [
         CType::Void,
@@ -391,8 +398,11 @@ pub struct Function {
     pub dispatch: Option<Vec<(StructId, FuncId)>>,
     /// Whether the body uses `recur`: the emitter then owns the parameters.
     pub uses_recur: bool,
-    /// For `extern "c" fn name(...)`: the name C knows it by. It has no body; calls go through a wrapper.
+    /// For `extern "c" fn`: the name C knows it by. Without `export` it declares a C function the program calls,
+    /// has no body, and calls go through a wrapper; with `export` it is a function of the program that C calls.
     pub c_name: Option<String>,
+    /// An `extern "c" fn` with a body: C can call it, by `c_name`.
+    pub export: bool,
 }
 
 /// Statements in their own scope, and the value of the block when it is used
@@ -655,6 +665,10 @@ pub enum Builtin {
     FromC(Box<Expr>),
     /// `is_null(p)`.
     IsNull(Box<Expr>),
+    /// `c_new_string(s)`: a `*c_char` with a copy of the text, made with `malloc`: C frees it.
+    NewCString(Box<Expr>),
+    /// `c_free(p)`: gives a pointer back to the C allocator.
+    CFree(Box<Expr>),
     /// `"a {b} c"`: the parts joined, each converted to a string.
     Interpolate(Vec<Expr>),
     /// `error("message")`

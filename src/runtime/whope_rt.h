@@ -116,6 +116,15 @@ static wh_str wh_lend_cstr(wh_str s) {
     return r;
 }
 
+/* A C string with a copy of the text, made with malloc: C frees it (the library's `whope_free`). */
+static char *wh_new_cstring(wh_str s) {
+    char *p = malloc((size_t)s.len + 1);
+    if (!p) wh_panic("out of memory");
+    if (s.len) memcpy(p, s.ptr, (size_t)s.len);
+    p[s.len] = '\0';
+    return p;
+}
+
 /* The text a C string holds, copied into a string. */
 static wh_str wh_from_c(const char *text) {
     if (!text) wh_panic("c_string: the pointer is null");

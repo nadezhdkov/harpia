@@ -1,0 +1,35 @@
+// What a library gives to C also runs inside the program, and its strings are the library's to free.
+extern "c" fn api_add(a: c_int, b: c_int) -> c_int {
+    return c_int(int(a) + int(b))
+}
+
+extern "c" fn api_greet(name: *c_char) -> *c_char {
+    unsafe {
+        return c_new_string("hello, {c_string(name)}!")
+    }
+}
+
+extern "c" fn api_count(text: *c_char) -> c_size {
+    unsafe {
+        return c_size(c_string(text).len)
+    }
+}
+
+fn main() {
+    print(int(api_add(2, 3)))
+    unsafe {
+        let name = c_new_string("run")
+        let greeting = api_greet(name)
+        print(c_string(greeting))
+        print(int(api_count(greeting)))
+        c_free(greeting)
+        c_free(name)
+        for i in 0..1000 {
+            let word = c_new_string("loop {i}")
+            let again = api_greet(word)
+            c_free(again)
+            c_free(word)
+        }
+    }
+    print("done")
+}

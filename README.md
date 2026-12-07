@@ -166,6 +166,7 @@ Everything the compiler accepts today is in the [language reference](docs/langua
 ```text
 whope run <file.wh> [args...]         compile and run a program
 whope build <file.wh> [-o <output>]   compile a program to an executable
+whope build --lib [--shared] <file.wh>  build the functions it exports to C as a library, with a C header
 whope check <file.wh>                 report errors without compiling
 whope test <file.wh> [filter]         run the `@test` functions
 whope inspect <file.wh> --tokens      print the tokens

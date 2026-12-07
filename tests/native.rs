@@ -21,6 +21,14 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+/// The flags the library was built with (`$WHOPE_CFLAGS`, the sanitizers in CI): the C program that uses it needs
+/// them to link.
+fn cflags() -> Vec<String> {
+    std::env::var("WHOPE_CFLAGS")
+        .map(|flags| flags.split_whitespace().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
 fn command_exists(name: &str) -> bool {
     Command::new(name).arg("--version").output().is_ok()
 }
@@ -214,4 +222,178 @@ fn the_tools_know_extern_functions() {
     assert!(whope(&work.path, &["check", "a.wh"]).status.success());
     let hir = whope(&work.path, &["inspect", "a.wh", "--hir"]);
     assert!(hir.status.success(), "{}", text(&hir.stderr));
+}
+
+// ---- Exporting (phase 8b): whope functions that C calls ----
+
+const API_WH: &str = "// A library for C.\n\
+extern \"c\" fn api_add(a: c_int, b: c_int) -> c_int {\n\
+    return c_int(int(a) + int(b))\n\
+}\n\
+\n\
+extern \"c\" fn api_greet(name: *c_char) -> *c_char {\n\
+    unsafe {\n\
+        return c_new_string(\"hello, {c_string(name)}!\")\n\
+    }\n\
+}\n\
+\n\
+extern \"c\" fn api_words(text: *c_char) -> c_size {\n\
+    unsafe {\n\
+        return c_size(c_string(text).split(\" \").len)\n\
+    }\n\
+}\n";
+
+const USE_C: &str = "#include <stdio.h>\n\
+#include \"api.h\"\n\
+int main(void) {\n\
+    printf(\"%d\\n\", api_add(2, 3));\n\
+    char *s = api_greet(\"C\");\n\
+    printf(\"%s\\n\", s);\n\
+    whope_free(s);\n\
+    printf(\"%zu\\n\", api_words(\"a b c d\"));\n\
+    return 0;\n\
+}\n";
+
+/// A folder with `api.wh` and the C program that uses it.
+fn export_folder() -> (WorkDir, PathBuf) {
+    let work = WorkDir::new().ok().unwrap();
+    let dir = work.path.join("lib");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("api.wh"), API_WH).unwrap();
+    fs::write(dir.join("use.c"), USE_C).unwrap();
+    (work, dir)
+}
+
+#[test]
+fn a_library_is_built_with_its_header_and_called_from_c() {
+    if cfg!(windows) || driver::c_compiler().is_none() || !command_exists("ar") {
+        return;
+    }
+    let cc = driver::c_compiler().unwrap();
+    let (_work, dir) = export_folder();
+
+    // Static: the library, the header, and nothing else is needed but the C and maths libraries.
+    let built = whope(&dir, &["build", "--lib", "api.wh"]);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    assert!(dir.join("libapi.a").exists());
+    let header = fs::read_to_string(dir.join("api.h")).unwrap();
+    for line in [
+        "int api_add(int a, int b);",
+        "char * api_greet(char * name);",
+        "size_t api_words(char * text);",
+        "void whope_free(void *pointer);",
+        "#ifndef WHOPE_API_H",
+        "extern \"C\" {",
+    ] {
+        assert!(header.contains(line), "missing `{line}` in\n{header}");
+    }
+    let linked = Command::new(&cc)
+        .args(["use.c", "-o", "use_static", "libapi.a", "-lm"])
+        .args(cflags())
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(linked.status.success(), "{}", text(&linked.stderr));
+    let ran = Command::new(dir.join("use_static"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(text(&ran.stdout), "5\nhello, C!\n4\n");
+
+    // Shared.
+    let shared = whope(&dir, &["build", "--lib", "--shared", "api.wh"]);
+    assert!(shared.status.success(), "{}", text(&shared.stderr));
+    let name = driver::LibKind::Shared.file_name("api");
+    assert!(dir.join(&name).exists(), "no {name}");
+    let linked = Command::new(&cc)
+        .args(["use.c", "-o", "use_shared", "-L.", "-lapi", "-Wl,-rpath,."])
+        .args(cflags())
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(linked.status.success(), "{}", text(&linked.stderr));
+    let ran = Command::new(dir.join("use_shared"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(text(&ran.stdout), "5\nhello, C!\n4\n");
+}
+
+#[test]
+fn a_project_builds_its_library_into_target() {
+    if cfg!(windows) || driver::c_compiler().is_none() || !command_exists("ar") {
+        return;
+    }
+    let work = WorkDir::new().ok().unwrap();
+    let root = work.path.join("mylib");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(
+        root.join("whope.toml"),
+        "[package]\nname = \"mylib\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    fs::write(root.join("main.wh"), API_WH).unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    let built = whope(&root.join("src"), &["build", "--lib"]);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    assert!(root.join("target").join("libmylib.a").exists());
+    let header = fs::read_to_string(root.join("target").join("mylib.h")).unwrap();
+    assert!(header.contains("#ifndef WHOPE_MYLIB_H"), "{header}");
+}
+
+#[test]
+fn a_library_must_export_something() {
+    let work = WorkDir::new().ok().unwrap();
+    fs::write(work.path.join("empty.wh"), "fn main() { print(1) }\n").unwrap();
+    let built = whope(&work.path, &["build", "--lib", "empty.wh"]);
+    assert!(!built.status.success());
+    let stderr = text(&built.stderr);
+    assert!(stderr.contains("E0314"), "{stderr}");
+    assert!(stderr.contains("exports nothing"), "{stderr}");
+}
+
+#[test]
+fn a_library_has_no_main_to_run() {
+    let work = WorkDir::new().ok().unwrap();
+    fs::write(work.path.join("api.wh"), API_WH).unwrap();
+    // It checks: the file is a library.
+    let checked = whope(&work.path, &["check", "api.wh"]);
+    assert!(checked.status.success(), "{}", text(&checked.stderr));
+    // It does not run, and the error says what to do.
+    let run = whope(&work.path, &["run", "api.wh"]);
+    assert!(!run.status.success());
+    let stderr = text(&run.stderr);
+    assert!(stderr.contains("E0212"), "{stderr}");
+    assert!(stderr.contains("whope build --lib"), "{stderr}");
+}
+
+#[test]
+fn the_library_flags_need_a_library() {
+    let work = WorkDir::new().ok().unwrap();
+    fs::write(work.path.join("api.wh"), API_WH).unwrap();
+    let built = whope(&work.path, &["build", "--shared", "api.wh"]);
+    assert_eq!(built.status.code(), Some(2));
+    assert!(text(&built.stderr).contains("go with `--lib`"));
+}
+
+#[test]
+fn the_exports_are_in_the_unit_without_system_headers() {
+    let work = WorkDir::new().ok().unwrap();
+    fs::write(
+        work.path.join("api.wh"),
+        format!("{API_WH}\nfn main() {{}}\n"),
+    )
+    .unwrap();
+    let out = whope(&work.path, &["inspect", "api.wh", "--emit-c"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let c = text(&out.stdout);
+    let unit = c.split("#else").next().unwrap();
+    assert!(unit.starts_with("#ifdef WHOPE_EXTERN_UNIT"), "{unit}");
+    assert!(
+        unit.contains(
+            "int api_add(int p0, int p1) { wh_lib_ready(); return wh_fn_api_add(p0, p1); }"
+        )
+    );
+    assert!(unit.contains("void whope_free(void *p) { free(p); }"));
+    assert!(!unit.contains("#include <stdio.h>"), "{unit}");
 }

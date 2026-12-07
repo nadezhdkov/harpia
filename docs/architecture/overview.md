@@ -32,7 +32,10 @@ disk) and answers "what is at this place". The checker keeps where each variable
 file, so they are there when the program does not link. Calls to C (`extern "c" fn`) are ordinary functions of the HIR with no body and a `c_name`; the emitter declares them
 in a second unit of the same file (`#ifdef WHOPE_EXTERN_UNIT`), which holds only the declarations the program wrote
 and a wrapper for each, so they cannot clash with the system headers the runtime includes; the driver compiles that unit
-to an object and links it, with the libraries of `[link]`. `formatter.rs` is `whope fmt`: it works on tokens, not on the tree (which forgets comments and how
+to an object and links it, with the libraries of `[link]`. The same unit holds the other direction: a function exported to C
+(`extern "c" fn` with a body, `Function::export`) is a `static`-free function of the program's unit, and the C unit defines
+its C name as a wrapper that starts the runtime on the first call; `whope build --lib` (`driver::build_library`,
+`cgen::header`) compiles both with `-fPIC` and archives or links them. `formatter.rs` is `whope fmt`: it works on tokens, not on the tree (which forgets comments and how
 things were written), and checks that its output has the same tokens as its input.
 
 ## Tests
