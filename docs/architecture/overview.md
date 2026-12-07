@@ -43,7 +43,10 @@ run tests included, on Linux, macOS and Windows.
   `wh_clone_*` call where a variable holding a list (directly or inside a struct) is read as a value, so no two
   variables share elements; looking at a list (indexing, `.len`, `for`, `==`) does not copy.
 - **Values and references.** Structs, enums, lists and maps are C values, copied on assignment. Classes are
-  references to heap objects counted by `wh_retain` / `wh_release` (see the reference, "Classes").
+  references to heap objects counted by `wh_retain` / `wh_release` (see the reference, "Classes"). A value that
+  holds objects (a struct, enum, optional, result, list or map with one inside) is counted too: `emit_counting`
+  gives its type `wh_retain_X` / `wh_release_X`, which go through what it holds; `is_ref` and `ref_op` treat it
+  like a reference. The memory of strings, lists and maps themselves is not freed yet.
 - **Integer overflow and division by zero stop the program** (`panic:`, exit code 101).
 
 ## How to add a language feature

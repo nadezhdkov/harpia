@@ -76,6 +76,7 @@ pub fn emit(program: &Program) -> String {
     for id in 0..program.sets.len() {
         emit_map(program, Type::Set(id), &mut out);
     }
+    emit_counting(program, &mut out);
     for func in &program.functions {
         let _ = writeln!(out, "{};", signature(program, func, &param_names(func)));
     }
@@ -188,24 +189,161 @@ fn type_order(program: &Program) -> Vec<TypeDecl> {
     order
 }
 
-/// Types that hold a reference to a class object and so must be counted:
-/// a class, and an optional or a result of one. Values of these types in
-/// variables are released when the variable goes out of scope.
+/// Types that hold a reference to a class object and so must be counted: a
+/// class or interface, and any struct, enum, optional, result, list or map that
+/// holds one. Values of these types in variables are released when the variable
+/// goes out of scope.
 fn is_ref(program: &Program, ty: Type) -> bool {
-    match ty {
-        Type::Class(_) | Type::Interface(_) => true,
-        Type::Optional(id) => program.optionals[id].is_reference(),
-        Type::Result(id) => program.results[id].is_reference(),
-        _ => false,
-    }
+    holds_reference(
+        &TypeTables {
+            structs: &program.structs,
+            enums: &program.enums,
+            optionals: &program.optionals,
+            results: &program.results,
+            lists: &program.lists,
+            maps: &program.maps,
+        },
+        ty,
+    )
 }
 
 /// `wh_retain(x);`, `wh_release(x);`, `wh_weak_retain(x);`... for a value of a type `is_ref` accepts.
-fn ref_op(ty: Type, op: &str, name: &str) -> String {
+/// A struct, enum, list or map, or an optional or result of one, has functions of
+/// its own that go through what it holds (`emit_counting`).
+fn ref_op(program: &Program, ty: Type, op: &str, name: &str) -> String {
     match ty {
         Type::Class(_) | Type::Interface(_) => format!("{op}({name});"),
-        Type::Optional(_) => format!("if ({name}.has) {op}({name}.value);"),
-        _ => format!("if ({name}.ok) {op}({name}.value);"),
+        Type::Optional(id) if program.optionals[id].is_reference() => {
+            format!("if ({name}.has) {op}({name}.value);")
+        }
+        Type::Result(id) if program.results[id].is_reference() => {
+            format!("if ({name}.ok) {op}({name}.value);")
+        }
+        _ => format!("{op}_{}({name});", count_suffix(ty)),
+    }
+}
+
+/// `wh_retain_s3`, `wh_release_l0`...: the counting functions of a type that holds references.
+fn count_suffix(ty: Type) -> String {
+    match ty {
+        Type::Struct(id) => format!("s{id}"),
+        Type::Enum(id) => format!("e{id}"),
+        Type::Optional(id) => format!("o{id}"),
+        Type::Result(id) => format!("r{id}"),
+        Type::List(id) => format!("l{id}"),
+        Type::Map(id) => format!("m{id}"),
+        _ => unreachable!("only containers have counting functions"),
+    }
+}
+
+/// The types that get counting functions: containers of references that are not
+/// covered by `ref_op` directly.
+fn counted_containers(program: &Program) -> Vec<Type> {
+    let mut all: Vec<Type> = Vec::new();
+    all.extend(
+        (0..program.structs.len())
+            .filter(|&id| !program.structs[id].is_class)
+            .map(Type::Struct),
+    );
+    all.extend((0..program.enums.len()).map(Type::Enum));
+    all.extend(
+        (0..program.optionals.len())
+            .filter(|&id| !program.optionals[id].is_reference())
+            .map(Type::Optional),
+    );
+    all.extend(
+        (0..program.results.len())
+            .filter(|&id| !program.results[id].is_reference())
+            .map(Type::Result),
+    );
+    all.extend((0..program.lists.len()).map(Type::List));
+    all.extend((0..program.maps.len()).map(Type::Map));
+    all.retain(|&ty| is_ref(program, ty));
+    all
+}
+
+/// `wh_retain_X` and `wh_release_X` for each container of references: they
+/// retain or release every reference the value holds, the elements of a list
+/// included. They never copy or free the container itself.
+fn emit_counting(program: &Program, out: &mut String) {
+    let types = counted_containers(program);
+    if types.is_empty() {
+        return;
+    }
+    for &ty in &types {
+        let (ct, suffix) = (c_type(program, ty), count_suffix(ty));
+        for op in ["wh_retain", "wh_release"] {
+            let _ = writeln!(out, "static void {op}_{suffix}({ct} v);");
+        }
+    }
+    out.push('\n');
+    for &ty in &types {
+        let (ct, suffix) = (c_type(program, ty), count_suffix(ty));
+        for op in ["wh_retain", "wh_release"] {
+            let mut body = Vec::new();
+            let each = |ty: Type, place: &str, body: &mut Vec<String>| {
+                if is_ref(program, ty) {
+                    body.push(ref_op(program, ty, op, place));
+                }
+            };
+            match ty {
+                Type::Struct(id) => {
+                    for f in program.structs[id].fields.iter().filter(|f| !f.weak) {
+                        each(f.ty, &format!("v.{}", field_name(&f.name)), &mut body);
+                    }
+                }
+                Type::Enum(id) => {
+                    let def = &program.enums[id];
+                    body.push("switch (v.tag) {".into());
+                    for variant in &def.variants {
+                        let mut inner = Vec::new();
+                        for f in &variant.fields {
+                            let place = format!("v.as.v_{}.{}", variant.name, field_name(&f.name));
+                            each(f.ty, &place, &mut inner);
+                        }
+                        if !inner.is_empty() {
+                            body.push(format!(
+                                "case wh_tag_{}_{}: {} break;",
+                                ident(&def.name),
+                                variant.name,
+                                inner.join(" ")
+                            ));
+                        }
+                    }
+                    body.push("default: break;".into());
+                    body.push("}".into());
+                }
+                Type::Optional(id) => {
+                    let mut inner = Vec::new();
+                    each(program.optionals[id], "v.value", &mut inner);
+                    body.push(format!("if (v.has) {{ {} }}", inner.join(" ")));
+                }
+                Type::Result(id) => {
+                    let mut inner = Vec::new();
+                    each(program.results[id], "v.value", &mut inner);
+                    body.push(format!("if (v.ok) {{ {} }}", inner.join(" ")));
+                }
+                Type::List(id) | Type::Map(id) => {
+                    let (elem, data) = match ty {
+                        Type::List(_) => (program.lists[id], "data"),
+                        _ => (program.maps[id].1, "vals"),
+                    };
+                    let et = c_type(program, elem);
+                    let mut inner = Vec::new();
+                    each(elem, &format!("(({et} *)v.{data})[i]"), &mut inner);
+                    body.push(format!(
+                        "for (int64_t i = 0; i < v.len; i++) {{ {} }}",
+                        inner.join(" ")
+                    ));
+                }
+                _ => unreachable!(),
+            }
+            let _ = writeln!(out, "static void {op}_{suffix}({ct} v) {{");
+            for line in body {
+                let _ = writeln!(out, "    {line}");
+            }
+            let _ = writeln!(out, "}}\n");
+        }
     }
 }
 
@@ -527,9 +665,17 @@ fn emit_class_support(program: &Program, id: StructId, out: &mut String) {
     for field in &def.fields {
         let place = format!("self->{}", field_name(&field.name));
         if field.weak {
-            let _ = writeln!(out, "    {}", ref_op(field.ty, "wh_weak_release", &place));
+            let _ = writeln!(
+                out,
+                "    {}",
+                ref_op(program, field.ty, "wh_weak_release", &place)
+            );
         } else if is_ref(program, field.ty) {
-            let _ = writeln!(out, "    {}", ref_op(field.ty, "wh_release", &place));
+            let _ = writeln!(
+                out,
+                "    {}",
+                ref_op(program, field.ty, "wh_release", &place)
+            );
         }
     }
     let _ = writeln!(out, "}}\n");
@@ -582,7 +728,7 @@ fn emit_class_support(program: &Program, id: StructId, out: &mut String) {
         let place = format!("self->{}", field_name(&field.name));
         emitter.line(format!("{place} = {value};"));
         if !field.weak && is_ref(program, field.ty) {
-            emitter.line(ref_op(field.ty, "wh_retain", &place));
+            emitter.line(ref_op(program, field.ty, "wh_retain", &place));
         }
     }
     if def.init.is_none() {
@@ -590,9 +736,19 @@ fn emit_class_support(program: &Program, id: StructId, out: &mut String) {
             let n = field_name(&field.name);
             emitter.line(format!("self->{n} = {n};"));
             if field.weak {
-                emitter.line(ref_op(field.ty, "wh_weak_retain", &format!("self->{n}")));
+                emitter.line(ref_op(
+                    program,
+                    field.ty,
+                    "wh_weak_retain",
+                    &format!("self->{n}"),
+                ));
             } else if is_ref(program, field.ty) {
-                emitter.line(ref_op(field.ty, "wh_retain", &format!("self->{n}")));
+                emitter.line(ref_op(
+                    program,
+                    field.ty,
+                    "wh_retain",
+                    &format!("self->{n}"),
+                ));
             }
         }
     }
@@ -1111,11 +1267,16 @@ impl<'p> FnEmitter<'p> {
             | ExprKind::Block(_)
             | ExprKind::Loop(_)
             | ExprKind::Match { .. } => text,
-            // A new object comes with its one reference.
-            ExprKind::Construct { .. } => self.rc_temp(expr.ty, text),
+            // A new object or container comes with its own references, and so
+            // does what `pop` takes out of a list.
+            ExprKind::Construct { .. }
+            | ExprKind::Variant { .. }
+            | ExprKind::List(_)
+            | ExprKind::Map(_)
+            | ExprKind::Builtin(Builtin::Pop(_)) => self.rc_temp(expr.ty, text),
             _ => {
                 let temp = self.rc_temp(expr.ty, text);
-                self.line(ref_op(expr.ty, "wh_retain", &temp));
+                self.line(ref_op(self.program, expr.ty, "wh_retain", &temp));
                 temp
             }
         }
@@ -1126,7 +1287,7 @@ impl<'p> FnEmitter<'p> {
     fn release_from(&mut self, marker: usize) {
         let entries: Vec<Owned> = self.owned[marker..].iter().rev().cloned().collect();
         for entry in entries {
-            self.line(ref_op(entry.ty, "wh_release", &entry.name));
+            self.line(ref_op(self.program, entry.ty, "wh_release", &entry.name));
             if entry.temp {
                 let zero = if entry.ty.is_reference() {
                     "NULL".to_string()
@@ -1170,7 +1331,7 @@ impl<'p> FnEmitter<'p> {
     fn assign_result(&mut self, result: &str, ty: Type, value: &str) {
         self.line(format!("{result} = {value};"));
         if self.owned_results.contains(result) && is_ref(self.program, ty) {
-            self.line(ref_op(ty, "wh_retain", result));
+            self.line(ref_op(self.program, ty, "wh_retain", result));
         }
     }
 
@@ -1357,7 +1518,7 @@ impl<'p> FnEmitter<'p> {
                 let name = self.names[*local].clone();
                 self.line(format!("{ty} {name} = {value};"));
                 if is_ref(self.program, local_ty) {
-                    self.line(ref_op(local_ty, "wh_retain", &name));
+                    self.line(ref_op(self.program, local_ty, "wh_retain", &name));
                     self.pending_locals.push(Owned {
                         name,
                         ty: local_ty,
@@ -1419,19 +1580,22 @@ impl<'p> FnEmitter<'p> {
                     match (place.steps.is_empty(), field_of_class) {
                         // A variable: take the new reference, let go of the old.
                         (true, _) => {
-                            self.line(ref_op(ty, "wh_retain", &value));
-                            self.line(ref_op(ty, "wh_release", &target));
+                            self.line(ref_op(self.program, ty, "wh_retain", &value));
+                            self.line(ref_op(self.program, ty, "wh_release", &target));
                         }
                         (false, Some(true)) => {
-                            self.line(ref_op(ty, "wh_weak_retain", &value));
-                            self.line(ref_op(ty, "wh_weak_release", &target));
+                            self.line(ref_op(self.program, ty, "wh_weak_retain", &value));
+                            self.line(ref_op(self.program, ty, "wh_weak_release", &target));
                         }
                         (false, Some(false)) => {
-                            self.line(ref_op(ty, "wh_retain", &value));
-                            self.line(ref_op(ty, "wh_release", &target));
+                            self.line(ref_op(self.program, ty, "wh_retain", &value));
+                            self.line(ref_op(self.program, ty, "wh_release", &target));
                         }
-                        // In a struct, list or map: the reference stays for good.
-                        (false, None) => self.line(ref_op(ty, "wh_retain", &value)),
+                        // In a struct, list or map: it holds its own reference.
+                        (false, None) => {
+                            self.line(ref_op(self.program, ty, "wh_retain", &value));
+                            self.line(ref_op(self.program, ty, "wh_release", &target));
+                        }
                     }
                 }
                 self.line(format!("{target} = {value};"));
@@ -1451,7 +1615,7 @@ impl<'p> FnEmitter<'p> {
                         Some(if is_ref(self.program, value.ty) {
                             // The caller gets a reference of its own.
                             let temp = self.temp(value.ty, text);
-                            self.line(ref_op(value.ty, "wh_retain", &temp));
+                            self.line(ref_op(self.program, value.ty, "wh_retain", &temp));
                             temp
                         } else if deferred.is_empty() && self.owned.is_empty() {
                             text
@@ -1866,7 +2030,7 @@ impl<'p> FnEmitter<'p> {
         if stores {
             for (arg, text) in args.iter().zip(&texts) {
                 if is_ref(self.program, arg.ty) {
-                    self.line(ref_op(arg.ty, "wh_retain", text));
+                    self.line(ref_op(self.program, arg.ty, "wh_retain", text));
                 }
             }
         }
@@ -1943,6 +2107,19 @@ impl<'p> FnEmitter<'p> {
     fn expr(&mut self, expr: &Expr) -> String {
         let text = self.raw(expr);
         if is_ref(self.program, expr.ty) {
+            // A copy of a list or map read from a variable shares the objects in
+            // it, so it takes references of its own.
+            if needs_clone(self.program, expr.ty)
+                && matches!(
+                    expr.kind,
+                    ExprKind::Local(_) | ExprKind::Field { .. } | ExprKind::Index { .. }
+                )
+            {
+                let copy = clone_text(self.program, expr.ty, &text);
+                let temp = self.rc_temp(expr.ty, copy);
+                self.line(ref_op(self.program, expr.ty, "wh_retain", &temp));
+                return temp;
+            }
             return self.hold(expr, text);
         }
         match expr.kind {
@@ -1956,7 +2133,14 @@ impl<'p> FnEmitter<'p> {
     /// Like `raw`, for a value that is only looked at. A new object made here
     /// is held as a temporary, so it is released when the statement ends.
     fn view(&mut self, expr: &Expr) -> String {
-        if matches!(expr.kind, ExprKind::Construct { .. }) && is_ref(self.program, expr.ty) {
+        let fresh = matches!(
+            expr.kind,
+            ExprKind::Construct { .. }
+                | ExprKind::Variant { .. }
+                | ExprKind::List(_)
+                | ExprKind::Map(_)
+        );
+        if fresh && is_ref(self.program, expr.ty) {
             self.expr(expr)
         } else {
             self.raw(expr)
@@ -2011,7 +2195,7 @@ impl<'p> FnEmitter<'p> {
                 for (i, item) in items.iter().enumerate() {
                     let value = self.expr(item);
                     if is_ref(self.program, item.ty) {
-                        self.line(ref_op(item.ty, "wh_retain", &value));
+                        self.line(ref_op(self.program, item.ty, "wh_retain", &value));
                     }
                     self.line(format!("(({ct} *){list}.data)[{i}] = {value};"));
                 }
@@ -2023,7 +2207,7 @@ impl<'p> FnEmitter<'p> {
                 };
                 let (key, value) = self.program.maps[id];
                 let (kt, vt) = (c_type(self.program, key), c_type(self.program, value));
-                let m = self.raw(list);
+                let m = self.view(list);
                 let m = if has_effects(index) && !is_simple(&m) {
                     self.temp(list.ty, m)
                 } else {
@@ -2051,7 +2235,7 @@ impl<'p> FnEmitter<'p> {
                     let v_ty = v.ty;
                     let v = self.expr(v);
                     if is_ref(self.program, v_ty) {
-                        self.line(ref_op(v_ty, "wh_retain", &v));
+                        self.line(ref_op(self.program, v_ty, "wh_retain", &v));
                     }
                     self.line(format!(
                         "*({vt} *)wh_map_slot(&{m}, {}, sizeof({kt}), sizeof({vt}), &{k}) = {v};",
@@ -2065,7 +2249,7 @@ impl<'p> FnEmitter<'p> {
                     unreachable!()
                 };
                 let ct = c_type(self.program, self.program.lists[id]);
-                let l = self.raw(list);
+                let l = self.view(list);
                 let l = if has_effects(index) && !is_simple(&l) {
                     self.temp(list.ty, l)
                 } else {
@@ -2080,7 +2264,7 @@ impl<'p> FnEmitter<'p> {
                 };
                 let elem = self.program.lists[id];
                 let ct = c_type(self.program, elem);
-                let l = self.raw(list);
+                let l = self.view(list);
                 let bounds: Vec<&Expr> = [start, end].into_iter().flatten().map(|b| &**b).collect();
                 let l = if bounds.iter().any(|b| has_effects(b)) && !is_simple(&l) {
                     self.temp(list.ty, l)
@@ -2609,7 +2793,7 @@ impl<'p> FnEmitter<'p> {
                 format!("wh_{name}({})", texts.join(", "))
             }
             Builtin::Len(value) => {
-                let text = self.raw(value);
+                let text = self.view(value);
                 format!("({text}).len")
             }
             Builtin::Push { list, value } => {
@@ -2625,7 +2809,7 @@ impl<'p> FnEmitter<'p> {
                     self.temp(value.ty, item)
                 };
                 if is_ref(self.program, value.ty) {
-                    self.line(ref_op(value.ty, "wh_retain", &item));
+                    self.line(ref_op(self.program, value.ty, "wh_retain", &item));
                 }
                 let p = self.fresh();
                 self.line(format!("wh_list *{p} = &({place});"));
@@ -2657,6 +2841,9 @@ impl<'p> FnEmitter<'p> {
             }
             Builtin::Clear(list) => {
                 let place = self.raw(list);
+                if is_ref(self.program, list.ty) {
+                    self.line(ref_op(self.program, list.ty, "wh_release", &place));
+                }
                 let empty = if matches!(list.ty, Type::List(_)) {
                     "(wh_list){0}"
                 } else {
@@ -2679,7 +2866,7 @@ impl<'p> FnEmitter<'p> {
                     .expect("the checker made the `?T` of `get`");
                 let optional = c_type(self.program, Type::Optional(optional_id));
                 let vt = c_type(self.program, value);
-                let text = self.raw(map);
+                let text = self.view(map);
                 let m = self.temp(map.ty, text);
                 let key_text = self.expr(key);
                 let k = self.temp(kt, key_text);
@@ -2698,7 +2885,7 @@ impl<'p> FnEmitter<'p> {
             Builtin::Has { coll, key } => {
                 let (kt, _, _) = map_parts(self.program, coll.ty);
                 let ct = c_type(self.program, kt);
-                let text = self.raw(coll);
+                let text = self.view(coll);
                 let m = if is_simple(&text) {
                     text
                 } else {
@@ -2720,6 +2907,17 @@ impl<'p> FnEmitter<'p> {
                 let place = self.raw(coll);
                 let key_text = self.expr(key);
                 let k = self.temp(kt, key_text);
+                // The value removed lets go of its references.
+                if let Some(v) = value.filter(|&v| is_ref(self.program, v)) {
+                    let (e, vt) = (self.fresh(), c_type(self.program, v));
+                    self.line(format!(
+                        "int64_t {e} = wh_map_find({place}, {}, sizeof({ct}), &{k});",
+                        key_kind(kt)
+                    ));
+                    let old = format!("(({vt} *)({place}).vals)[{e}]");
+                    let release = ref_op(self.program, v, "wh_release", &old);
+                    self.line(format!("if ({e} >= 0) {{ {release} }}"));
+                }
                 let r = self.fresh();
                 self.line(format!(
                     "bool {r} = wh_map_remove(&{place}, {}, sizeof({ct}), {vs}, &{k});",

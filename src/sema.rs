@@ -13,7 +13,8 @@ use crate::ast::{self, BinaryOp, LetKind, UnaryOp};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
     self, Arm, Block, Builtin, EnumDef, EnumId, Expr, ExprKind, FieldDef, Function, Local, LocalId,
-    Pat, Place, Receiver, Step, Stmt, StructDef, StructId, Type, TypeNames, VariantDef,
+    Pat, Place, Receiver, Step, Stmt, StructDef, StructId, Type, TypeNames, TypeTables, VariantDef,
+    holds_reference,
 };
 use crate::span::Span;
 
@@ -6138,12 +6139,17 @@ impl Checker {
 
     /// Types whose values hold counted references, which `recur` would have to release.
     fn counted(&self, ty: Type) -> bool {
-        match ty {
-            Type::Class(_) | Type::Interface(_) => true,
-            Type::Optional(id) => self.optionals[id].is_reference(),
-            Type::Result(id) => self.results[id].is_reference(),
-            _ => false,
-        }
+        holds_reference(
+            &TypeTables {
+                structs: &self.structs,
+                enums: &self.enums,
+                optionals: &self.optionals,
+                results: &self.results,
+                lists: &self.lists,
+                maps: &self.maps,
+            },
+            ty,
+        )
     }
 
     fn recur_block(&mut self, walk: &mut RecurWalk, block: &Block, tail: bool) {

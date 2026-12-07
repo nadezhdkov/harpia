@@ -1,0 +1,35 @@
+-- struct
+1 2
+free 2
+-- list
+free 10
+3 13
+popped 14
+free 14
+15
+free 15
+each 16
+each 17
+free 17
+free 16
+-- map
+free 20
+free 21
+2
+-- enum and optional
+free 30
+free 31
+1
+-- class field
+end
+free 40
+free 41
+free 32
+free 33
+free 22
+free 23
+free 13
+free 11
+free 12
+free 1
+free 3

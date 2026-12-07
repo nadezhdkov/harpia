@@ -181,6 +181,48 @@ pub struct Program {
     pub main: FuncId,
 }
 
+/// The tables a type's id points into, for `holds_reference`.
+pub struct TypeTables<'a> {
+    pub structs: &'a [StructDef],
+    pub enums: &'a [EnumDef],
+    pub optionals: &'a [Type],
+    pub results: &'a [Type],
+    pub lists: &'a [Type],
+    pub maps: &'a [(Type, Type)],
+}
+
+/// Whether a value of `ty` holds a counted reference to an object: a class or
+/// interface, or a struct, enum, optional, result, list or map with one inside.
+pub fn holds_reference(tables: &TypeTables, ty: Type) -> bool {
+    fn walk(t: &TypeTables, ty: Type, seen: &mut Vec<Type>) -> bool {
+        if ty.is_reference() {
+            return true;
+        }
+        // `struct Tree { kids: []Tree }` holds a reference only if something else in it does.
+        if seen.contains(&ty) {
+            return false;
+        }
+        seen.push(ty);
+        match ty {
+            Type::Struct(id) => t.structs[id]
+                .fields
+                .iter()
+                .any(|f| !f.weak && walk(t, f.ty, seen)),
+            Type::Enum(id) => t.enums[id]
+                .variants
+                .iter()
+                .flat_map(|v| &v.fields)
+                .any(|f| walk(t, f.ty, seen)),
+            Type::Optional(id) => walk(t, t.optionals[id], seen),
+            Type::Result(id) => walk(t, t.results[id], seen),
+            Type::List(id) => walk(t, t.lists[id], seen),
+            Type::Map(id) => walk(t, t.maps[id].1, seen),
+            _ => false,
+        }
+    }
+    walk(tables, ty, &mut Vec::new())
+}
+
 impl Program {
     pub fn names(&self) -> TypeNames<'_> {
         TypeNames {

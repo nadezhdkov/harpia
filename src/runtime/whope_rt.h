@@ -45,7 +45,7 @@ static void *wh_alloc(size_t size) {
  * element size is passed where it matters. A list has value semantics: the
  * compiler copies it (wh_clone_*) whenever a variable is read as a value, so
  * two variables never share elements. Growing a list never frees the old
- * buffer (there is no memory management until ARC, roadmap phase 5c). */
+ * buffer (list memory is not freed yet; objects in a list are counted). */
 
 typedef struct {
     int64_t len;
@@ -486,6 +486,8 @@ static void *wh_map_slot(wh_map *m, int kind, size_t ks, size_t vs, const void *
         if ((m->len + 1) * 2 > m->icap) wh_map_reindex(m, kind, ks, m->len + 1);
         e = m->len++;
         memcpy((char *)m->keys + (size_t)e * ks, key, ks);
+        /* A new value starts as zeros: no object, so assigning to it releases nothing. */
+        if (vs) memset((char *)m->vals + (size_t)e * vs, 0, vs);
         uint64_t mask = (uint64_t)m->icap - 1;
         uint64_t i = wh_hash(kind, key) & mask;
         while (m->index[i]) i = (i + 1) & mask;
