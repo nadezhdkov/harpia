@@ -90,4 +90,4 @@ error[E0202]: `int` cannot convert a `string`
    |
 22 |     print(int("12"))
    |               ^^^^
-   = help: reading numbers from text can fail; it arrives with error handling in phase 4
+   = help: reading numbers from text is not supported yet; it is not scheduled
