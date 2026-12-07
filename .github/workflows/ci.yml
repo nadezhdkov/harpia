@@ -24,9 +24,9 @@ jobs:
       - name: C compiler
         shell: bash
         run: |
-          # On Windows, use MinGW's gcc (C11 and the -std/-O2/-o flags whope passes).
-          if [ "$RUNNER_OS" = "Windows" ]; then echo "WHOPE_CC=gcc" >> "$GITHUB_ENV"; fi
-          ${WHOPE_CC:-cc} --version || gcc --version
+          # On Windows, use MinGW's gcc (C11 and the -std/-O2/-o flags harpia passes).
+          if [ "$RUNNER_OS" = "Windows" ]; then echo "HARPIA_CC=gcc" >> "$GITHUB_ENV"; fi
+          ${HARPIA_CC:-cc} --version || gcc --version
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --check
@@ -43,7 +43,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Run tests under AddressSanitizer, UBSan and LeakSanitizer
         env:
-          WHOPE_CC: clang
-          WHOPE_CFLAGS: -g -fsanitize=address,undefined -fno-sanitize-recover=undefined
+          HARPIA_CC: clang
+          HARPIA_CFLAGS: -g -fsanitize=address,undefined -fno-sanitize-recover=undefined
           ASAN_OPTIONS: detect_leaks=1
         run: cargo test --test golden --test modules --test native

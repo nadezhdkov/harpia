@@ -57,68 +57,68 @@
 11:1    EOF
 
 error[E0101]: unterminated string
- --> tests/lexer/errors.wh:1:9
+ --> tests/lexer/errors.hp:1:9
   |
 1 | let s = "unterminated
   |         ^^^^^^^^^^^^^
   = help: close it with `"` on the same line
 
 error[E0103]: invalid suffix `px` on a number
- --> tests/lexer/errors.wh:2:11
+ --> tests/lexer/errors.hp:2:11
   |
 2 | let n = 10px
   |           ^^
   = help: durations use ns, us, ms, s, min or h; otherwise separate the number from the name
 
 error[E0108]: a character literal holds exactly one character
- --> tests/lexer/errors.wh:3:9
+ --> tests/lexer/errors.hp:3:9
   |
 3 | let c = 'ab'
   |         ^^^^
   = help: use double quotes for strings
 
 error[E0104]: unknown escape `\q`
- --> tests/lexer/errors.wh:4:14
+ --> tests/lexer/errors.hp:4:14
   |
 4 | let q = "bad \q escape"
   |              ^^
   = help: valid escapes are \n \t \r \0 \\ \" \' \{ \} and \u{...}
 
 error[E0103]: expected digits after `0x`
- --> tests/lexer/errors.wh:5:9
+ --> tests/lexer/errors.hp:5:9
   |
 5 | let h = 0x
   |         ^^
 
 error[E0109]: empty interpolation
- --> tests/lexer/errors.wh:6:16
+ --> tests/lexer/errors.hp:6:16
   |
 6 | let e = "empty {} here"
   |                ^^
   = help: put an expression inside, or write `{{` for a literal brace
 
 error[E0105]: unmatched `}` in a string
- --> tests/lexer/errors.wh:7:15
+ --> tests/lexer/errors.hp:7:15
   |
 7 | let lone = "a } b"
   |               ^
   = help: write `}}` for a literal brace
 
 error[E0102]: unexpected character `$`
- --> tests/lexer/errors.wh:8:15
+ --> tests/lexer/errors.hp:8:15
   |
 8 | let weird = 5 $ 3
   |               ^
 
 error[E0107]: unmatched `)`
- --> tests/lexer/errors.wh:9:18
+ --> tests/lexer/errors.hp:9:18
   |
 9 | let extra = 1 + 2)
   |                  ^
   = help: there is no `(` open here
 
 error[E0107]: unclosed `(`
-  --> tests/lexer/errors.wh:10:12
+  --> tests/lexer/errors.hp:10:12
    |
 10 | let open = (1 + 2
    |            ^

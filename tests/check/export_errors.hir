@@ -1,54 +1,54 @@
-error[E0313]: the name `whope_free` is already exported to C
- --> tests/check/export_errors.wh:2:15
+error[E0313]: the name `harpia_free` is already exported to C
+ --> tests/check/export_errors.hp:2:15
   |
-2 | extern "c" fn whope_free(p: *c_void) { }
-  |               ^^^^^^^^^^
+2 | extern "c" fn harpia_free(p: *c_void) { }
+  |               ^^^^^^^^^^^
   = help: C has one namespace: give each exported function a name of its own
 
 error[E0312]: `string` cannot be passed to or returned from C as it is
- --> tests/check/export_errors.wh:3:31
+ --> tests/check/export_errors.hp:3:31
   |
 3 | extern "c" fn takes_string(s: string) -> c_int { return 0 }
   |                               ^^^^^^
-  = help: write `*c_char`: read it with `c_string(p)` in `unsafe`, and return text with `c_new_string(s)`, which C frees with `whope_free`
+  = help: write `*c_char`: read it with `c_string(p)` in `unsafe`, and return text with `c_new_string(s)`, which C frees with `harpia_free`
 
 error[E0312]: `[]int` cannot be passed to or returned from C as it is
- --> tests/check/export_errors.wh:4:33
+ --> tests/check/export_errors.hp:4:33
   |
 4 | extern "c" fn returns_list() -> []int { return [1] }
   |                                 ^^^^^
   = help: use the C types: `c_int`, `c_char`, `c_double`, ... and pointers `*c_char`, `*c_void`, ...
 
 error[E0312]: `int` cannot be passed to or returned from C as it is
- --> tests/check/export_errors.wh:5:28
+ --> tests/check/export_errors.hp:5:28
   |
 5 | extern "c" fn takes_int(n: int) { }
   |                            ^^^
   = help: C has several integers: write `c_int`, `c_long`, `c_size`, ... as the C function declares it
 
 error[E0311]: the ABI "rust" is not supported
- --> tests/check/export_errors.wh:6:18
+ --> tests/check/export_errors.hp:6:18
   |
 6 | extern "rust" fn rust_abi() { }
   |                  ^^^^^^^^
   = help: write `extern "c" fn ...`: C is the only ABI
 
 error[E0202]: the argument `text` should be `string`, but this is `int`
-  --> tests/check/export_errors.wh:11:30
+  --> tests/check/export_errors.hp:11:30
    |
 11 |         let q = c_new_string(5)
    |                              ^
    = help: convert it with `string(x)`, or use interpolation: "{x}"
 
 error[E0202]: `c_free` takes a pointer, but this is `int`
-  --> tests/check/export_errors.wh:12:16
+  --> tests/check/export_errors.hp:12:16
    |
 12 |         c_free(3)
    |                ^
    = help: only the pointers of C (`*c_char`, `*c_void`, ...) can be freed
 
 error[E0310]: freeing a pointer needs `unsafe`
-  --> tests/check/export_errors.wh:14:5
+  --> tests/check/export_errors.hp:14:5
    |
 14 |     c_free(c_new_string("x"))
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^

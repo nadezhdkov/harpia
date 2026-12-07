@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
-    <img src="docs/assets/banner-dark.svg" alt="whope: a statically typed language that compiles to native code through C" width="960">
+    <img src="docs/assets/banner-dark.svg" alt="Harpia: a statically typed language that compiles to native code through C" width="960">
   </picture>
 </p>
 
@@ -24,11 +24,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-a78bfa" alt="License: MIT"></a>
 </p>
 
-whope is a statically typed language for programs that should be **easy to write, hard to get wrong and plain to
-run**: command-line tools, services and libraries. A `.wh` file compiles to readable C, and the system C compiler
+Harpia is a statically typed language for programs that should be **easy to write, hard to get wrong and plain to
+run**: command-line tools, services and libraries. A `.hp` file compiles to readable C, and the system C compiler
 turns it into a native executable with no virtual machine and no garbage collector.
 
-```whope
+```harpia
 struct User {
     name: string
     age: int
@@ -65,7 +65,7 @@ fn nobody_is_found_in_an_empty_list() {
 }
 ```
 
-## What whope stands for
+## What Harpia stands for
 
 1. **Learnable in an afternoon.** A small syntax with one clear way to do common things. `print`, `input`, lists,
    maps and string interpolation need no imports, so a first program is a few lines and reads like what it does.
@@ -78,18 +78,18 @@ fn nobody_is_found_in_an_empty_list() {
 4. **Memory you can predict.** Structs, enums, lists and maps are values, copied when assigned. Classes are
    references counted at run time (ARC), so an object is freed, and its `deinit` runs, at a moment you can point
    to. There is no collector and no pause.
-5. **A compiler you can look inside.** `whope inspect` prints every stage (tokens, syntax tree, typed program,
+5. **A compiler you can look inside.** `harpia inspect` prints every stage (tokens, syntax tree, typed program,
    generated C), and every error has a code, a precise location and a hint about what to do.
 6. **Promises the compiler can check.** A feature exists when the compiler can verify it: `recur` guarantees a
    constant stack or reports why it cannot, `@test` functions are checked like any code, and the planned
    `Secret[T]` makes printing a password a compile error rather than a code-review comment.
 
-**Who it is for.** First, people who write **libraries** that others call from C, C++, Python or Rust: whope calls C
+**Who it is for.** First, people who write **libraries** that others call from C, C++, Python or Rust: Harpia calls C
 libraries and builds a `.a`/`.so` with a C header. Then people who write **tools and services** that should be one
-binary, with errors in the types and credentials that cannot reach a log. whope stays on C: there is no virtual
+binary, with errors in the types and credentials that cannot reach a log. Harpia stays on C: there is no virtual
 machine to run on ([decision 0015](docs/decisions/0015-positioning.md)).
 
-**What whope is not:** it has no class inheritance (interfaces instead), no garbage collector, virtual machine or
+**What Harpia is not:** it has no class inheritance (interfaces instead), no garbage collector, virtual machine or
 JIT, no `null`, no exceptions and no macros that rewrite code. And it is not ready for production yet: the language
 is built in public, phase by phase, and the [roadmap](docs/roadmap.md) says what works today.
 
@@ -97,7 +97,7 @@ is built in public, phase by phase, and the [roadmap](docs/roadmap.md) says what
 > **Status: roadmap phases 1 to 6 are done, and phase 7 (tools) is in progress.** The compiler handles real
 > programs today: structs, enums and `match`, optionals and errors, generics and interfaces, lists, maps and sets,
 > classes with reference counting, string methods and formats, durations, `std.math`, `std.io`, `std.fs` and
-> `std.time`, structured recursion with `recur`, and `whope test`. The parser already reads the whole language;
+> `std.time`, structured recursion with `recur`, and `harpia test`. The parser already reads the whole language;
 > what the compiler does not support yet is reported as `E0299`, naming the phase that brings it. Details:
 > [language reference](docs/language/reference.md).
 
@@ -105,10 +105,10 @@ is built in public, phase by phase, and the [roadmap](docs/roadmap.md) says what
 
 ```sh
 cargo build --release
-./target/release/whope run examples/hello.wh
+./target/release/harpia run examples/hello.hp
 ```
 
-```whope
+```harpia
 fn main() {
     let name = input("What's your name? ")
     print("Hello, {name}!")
@@ -121,9 +121,9 @@ on Windows (MSVC's `cl` is not supported). CI runs the tests on all three system
 
 ## The language
 
-A longer tour, with enums, classes and collections, is in [`examples/tour.wh`](examples/tour.wh):
+A longer tour, with enums, classes and collections, is in [`examples/tour.hp`](examples/tour.hp):
 
-```whope
+```harpia
 enum Shape {
     Circle(radius: float)
     Rect(w: float, h: float)
@@ -157,7 +157,7 @@ Errors explain themselves:
 
 ```text
 error[E0201]: cannot add `int` and `float`
- --> bad.wh:2:17
+ --> bad.hp:2:17
   |
 2 |     let total = 1 + 2.5
   |                 ^^^^^^^
@@ -169,21 +169,21 @@ Everything the compiler accepts today is in the [language reference](docs/langua
 ## The compiler
 
 ```text
-whope run <file.wh> [args...]         compile and run a program
-whope build <file.wh> [-o <output>]   compile a program to an executable
-whope build --lib [--shared] <file.wh>  build the functions it exports to C as a library, with a C header
-whope check <file.wh>                 report errors without compiling
-whope test <file.wh> [filter]         run the `@test` functions
-whope inspect <file.wh> --tokens      print the tokens
-whope inspect <file.wh> --ast         print the syntax tree
-whope inspect <file.wh> --hir         print the checked program, with types
-whope inspect <file.wh> --emit-c      print the generated C
-whope inspect <file.wh> --recursion   print which functions recurse, and what each recursive call leaves pending
-whope --version
+harpia run <file.hp> [args...]         compile and run a program
+harpia build <file.hp> [-o <output>]   compile a program to an executable
+harpia build --lib [--shared] <file.hp>  build the functions it exports to C as a library, with a C header
+harpia check <file.hp>                 report errors without compiling
+harpia test <file.hp> [filter]         run the `@test` functions
+harpia inspect <file.hp> --tokens      print the tokens
+harpia inspect <file.hp> --ast         print the syntax tree
+harpia inspect <file.hp> --hir         print the checked program, with types
+harpia inspect <file.hp> --emit-c      print the generated C
+harpia inspect <file.hp> --recursion   print which functions recurse, and what each recursive call leaves pending
+harpia --version
 ```
 
-The C compiler is `$WHOPE_CC`, else `$CC`, else the first of `cc`, `clang` and `gcc` found; `$WHOPE_CFLAGS` adds
-flags to it (`WHOPE_CFLAGS="-fsanitize=address" whope run x.wh`). The pipeline is
+The C compiler is `$HARPIA_CC`, else `$CC`, else the first of `cc`, `clang` and `gcc` found; `$HARPIA_CFLAGS` adds
+flags to it (`HARPIA_CFLAGS="-fsanitize=address" harpia run x.hp`). The pipeline is
 lexer, parser, checker, HIR, C emitter; see [how the compiler is built](docs/architecture/overview.md).
 
 <details>
@@ -234,12 +234,13 @@ fib: direct recursion, branching (more than one call per step), not tail recursi
 
 </details>
 
-## Meet Hope
+## Meet the harpy eagle
 
-<p align="center"><img src="docs/assets/hope.png" alt="Hope, the whope mascot: a chibi with white and blue hair chewing a blade of grass, resting on the letters WH" width="220"></p>
+<p align="center"><img src="docs/assets/harpia-mascot.png" alt="The Harpia mascot: a harpy eagle with its crest raised, in black and white" width="220"></p>
 
-Hope is the mascot of whope. The `wh` is in the name, and she is already on top of it, chewing a blade of grass
-while the compiler works.
+Harpia is named after the harpy eagle (*Harpia harpyja*, the *gavião-real*), the largest eagle of the Brazilian
+forests: a patient hunter with a sharp eye that does not miss. The language wants the same from your code: to see the
+mistake before the program runs.
 
 ## Documentation
 
@@ -263,7 +264,7 @@ the two differ, the English one is right, and the Portuguese one should be fixed
 
 Phases 1 to 6 are done: foundations, a minimal compiler, control flow, composite types, the runtime (lists,
 maps, classes with ARC, interfaces) and the first standard library (strings, math, files, input and output, time).
-Structured recursion has `recur` and `whope inspect --recursion`. Phase 7, the tools, is in progress: `whope test`
+Structured recursion has `recur` and `harpia inspect --recursion`. Phase 7, the tools, is in progress: `harpia test`
 is done, and the formatter, projects and a language server come next. After them: interop with C, concurrency,
 metaprogramming, protected secrets and production hardening.
 

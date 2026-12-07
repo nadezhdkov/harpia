@@ -6,40 +6,40 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use whope::diagnostic::Diagnostic;
-use whope::driver::{self, BuildError, WorkDir};
-use whope::formatter::{self, FormatError};
-use whope::inspect::{self, Stage};
-use whope::modules;
-use whope::project::{self, Project, ProjectError};
-use whope::span::SourceFile;
+use harpia::diagnostic::Diagnostic;
+use harpia::driver::{self, BuildError, WorkDir};
+use harpia::formatter::{self, FormatError};
+use harpia::inspect::{self, Stage};
+use harpia::modules;
+use harpia::project::{self, Project, ProjectError};
+use harpia::span::SourceFile;
 
 const USAGE: &str = "\
-whope - the whope language compiler
+harpia - the harpia language compiler
 
 usage:
-    whope new <name>                      create a project in a new folder
-    whope init [--name <name>]            make the current folder a project
-    whope run [file.wh] [args...]         compile and run a program (`whope run -- args` runs the project)
-    whope build [file.wh] [-o <output>]   compile a program to an executable
-    whope build --lib [--shared] [file.wh] [-o <library>] [--header <file.h>]
+    harpia new <name>                      create a project in a new folder
+    harpia init [--name <name>]            make the current folder a project
+    harpia run [file.hp] [args...]         compile and run a program (`harpia run -- args` runs the project)
+    harpia build [file.hp] [-o <output>]   compile a program to an executable
+    harpia build --lib [--shared] [file.hp] [-o <library>] [--header <file.h>]
                                           build the functions the program exports to C (`extern 'c' fn` with a
                                           body) as a static (or shared) library, and their C header
-    whope check [file.wh]                 report errors without compiling
-    whope test [file.wh] [filter]         run the `@test` functions (those whose name contains filter);
+    harpia check [file.hp]                 report errors without compiling
+    harpia test [file.hp] [filter]         run the `@test` functions (those whose name contains filter);
         --timeout <seconds>  stop a test that runs longer (default 60, 0 = no limit)
-    whope fmt [--check] [file.wh | folder]...  format files in place (--check: list the unformatted ones, change nothing)
-    whope inspect <file.wh> <stage>       print one compiler stage:
+    harpia fmt [--check] [file.hp | folder]...  format files in place (--check: list the unformatted ones, change nothing)
+    harpia inspect <file.hp> <stage>       print one compiler stage:
         --tokens    the tokens
         --ast       the syntax tree
         --hir       the checked program, with types
         --emit-c    the generated C
         --recursion which functions recurse, and what is left to do after each call
-    whope lsp                             run the language server (for editors, on stdin and stdout)
-    whope --version                       print the version
+    harpia lsp                             run the language server (for editors, on stdin and stdout)
+    harpia --version                       print the version
 
-Without a file, run, build, check, test and fmt work on the project: the folder with a `whope.toml`, here or above.
-The C compiler is $WHOPE_CC, else $CC, else cc, clang or gcc; $WHOPE_CFLAGS adds flags to it.
+Without a file, run, build, check, test and fmt work on the project: the folder with a `harpia.toml`, here or above.
+The C compiler is $HARPIA_CC, else $CC, else cc, clang or gcc; $HARPIA_CFLAGS adds flags to it.
 ";
 
 const STAGES: &[&str] = &[
@@ -64,14 +64,14 @@ fn main() -> ExitCode {
         Some("init") => init_command(&args[1..]),
         Some("inspect") => inspect_command(&args[1..]),
         Some("lsp") => match args.len() {
-            1 => ExitCode::from(whope::lsp::run() as u8),
+            1 => ExitCode::from(harpia::lsp::run() as u8),
             _ => {
-                eprintln!("usage: whope lsp");
+                eprintln!("usage: harpia lsp");
                 ExitCode::from(2)
             }
         },
         Some("--version" | "-V") => {
-            println!("whope {}", env!("CARGO_PKG_VERSION"));
+            println!("harpia {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
         Some("help" | "--help" | "-h") => {
@@ -157,7 +157,7 @@ fn current_project() -> Option<Project> {
         Err(ProjectError::NotFound(dir)) => {
             eprintln!(
                 "error: there is no `{}` in `{}` or in any folder above it\n\n\
-                 help: name a file (`whope run file.wh`), or create a project with `whope new <name>` or `whope init`",
+                 help: name a file (`harpia run file.hp`), or create a project with `harpia new <name>` or `harpia init`",
                 project::MANIFEST,
                 dir.display()
             );
@@ -191,7 +191,7 @@ fn project_entry(project: &Project) -> Option<SourceFile> {
 
 fn new_command(args: &[String]) -> ExitCode {
     let [name] = args else {
-        eprintln!("usage: whope new <name>");
+        eprintln!("usage: harpia new <name>");
         return ExitCode::from(2);
     };
     if !project::valid_name(name) {
@@ -203,12 +203,12 @@ fn new_command(args: &[String]) -> ExitCode {
     }
     match project::create(Path::new(name), name) {
         Ok(()) => {
-            println!("created the project `{name}`\n\nnext:\n    cd {name}\n    whope run");
+            println!("created the project `{name}`\n\nnext:\n    cd {name}\n    harpia run");
             ExitCode::SUCCESS
         }
         Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
             eprintln!(
-                "error: `{name}` already exists\n\nhelp: use `whope init` inside an existing folder"
+                "error: `{name}` already exists\n\nhelp: use `harpia init` inside an existing folder"
             );
             ExitCode::FAILURE
         }
@@ -220,7 +220,7 @@ fn new_command(args: &[String]) -> ExitCode {
 }
 
 fn init_command(args: &[String]) -> ExitCode {
-    const USAGE: &str = "usage: whope init [--name <name>]";
+    const USAGE: &str = "usage: harpia init [--name <name>]";
     let name = match args {
         [] => None,
         [flag, name] if flag == "--name" => Some(name.clone()),
@@ -244,7 +244,7 @@ fn init_command(args: &[String]) -> ExitCode {
     if !project::valid_name(&name) {
         eprintln!(
             "error: `{name}` is not a valid package name\n\n\
-             help: choose one with `whope init --name <name>`: a lowercase letter, then lowercase letters, digits, `_` and `-`"
+             help: choose one with `harpia init --name <name>`: a lowercase letter, then lowercase letters, digits, `_` and `-`"
         );
         return ExitCode::from(2);
     }
@@ -270,20 +270,20 @@ fn check_command(args: &[String]) -> ExitCode {
         }
         [path] => load_source(path),
         _ => {
-            eprintln!("usage: whope check [file.wh]");
+            eprintln!("usage: harpia check [file.hp]");
             return ExitCode::from(2);
         }
     };
     let Some(file) = file else {
         return ExitCode::FAILURE;
     };
-    match driver::check_for(&file, whope::sema::Purpose::Check) {
+    match driver::check_for(&file, harpia::sema::Purpose::Check) {
         Ok(_) => ExitCode::SUCCESS,
         Err(diagnostics) => report(&file, &diagnostics),
     }
 }
 
-/// `whope build --lib`: the exported functions of a file or project as a library and a C header.
+/// `harpia build --lib`: the exported functions of a file or project as a library and a C header.
 fn build_library_command(
     path: Option<String>,
     output: Option<PathBuf>,
@@ -339,7 +339,7 @@ fn build_library_command(
 }
 
 fn build_command(args: &[String]) -> ExitCode {
-    const USAGE: &str = "usage: whope build [file.wh] [-o <output>]\n       whope build --lib [--shared] [file.wh] [-o <library>] [--header <file.h>]";
+    const USAGE: &str = "usage: harpia build [file.hp] [-o <output>]\n       harpia build --lib [--shared] [file.hp] [-o <library>] [--header <file.h>]";
     let mut path = None;
     let mut output = None;
     let mut library = false;
@@ -383,7 +383,7 @@ fn build_command(args: &[String]) -> ExitCode {
         return build_library_command(path, output, header, shared);
     }
     let (file, default_output) = match path {
-        // `hello.wh` builds `hello` (or `hello.exe` on Windows) next to the current directory.
+        // `hello.hp` builds `hello` (or `hello.exe` on Windows) next to the current directory.
         Some(path) => {
             let stem = Path::new(&path).file_stem().unwrap_or_default();
             let output = PathBuf::from(stem).with_extension(env::consts::EXE_EXTENSION);
@@ -415,7 +415,7 @@ fn build_command(args: &[String]) -> ExitCode {
 }
 
 fn test_command(args: &[String]) -> ExitCode {
-    const USAGE: &str = "usage: whope test [file.wh] [filter] [--timeout <seconds>]";
+    const USAGE: &str = "usage: harpia test [file.hp] [filter] [--timeout <seconds>]";
     let mut timeout = Some(driver::DEFAULT_TEST_TIMEOUT);
     let mut positional = Vec::new();
     let mut rest = args.iter();
@@ -444,10 +444,10 @@ fn test_command(args: &[String]) -> ExitCode {
             other => positional.push(other),
         }
     }
-    // A name ending in `.wh` is a file; anything else is the filter, and the tests are those of the project.
+    // A name ending in `.hp` is a file; anything else is the filter, and the tests are those of the project.
     let (path, filter) = match positional.as_slice() {
         [] => (None, None),
-        [one] if one.ends_with(".wh") => (Some(*one), None),
+        [one] if one.ends_with(".hp") => (Some(*one), None),
         [one] => (None, Some(*one)),
         [path, filter] => (Some(*path), Some(*filter)),
         _ => {
@@ -481,7 +481,7 @@ fn test_command(args: &[String]) -> ExitCode {
 }
 
 fn fmt_command(args: &[String]) -> ExitCode {
-    const USAGE: &str = "usage: whope fmt [--check] [file.wh | folder]...";
+    const USAGE: &str = "usage: harpia fmt [--check] [file.hp | folder]...";
     let mut check = false;
     let mut paths = Vec::new();
     for arg in args {
@@ -494,7 +494,7 @@ fn fmt_command(args: &[String]) -> ExitCode {
             path => paths.push(path),
         }
     }
-    // Folders mean every `.wh` file in them; with nothing named, every `.wh` file of the project.
+    // Folders mean every `.hp` file in them; with nothing named, every `.hp` file of the project.
     let mut files: Vec<String> = Vec::new();
     if paths.is_empty() {
         let Some(project) = current_project() else {
@@ -505,7 +505,7 @@ fn fmt_command(args: &[String]) -> ExitCode {
     for path in paths {
         if Path::new(path).is_dir() {
             files.extend(
-                project::wh_files_in(Path::new(path))
+                project::hp_files_in(Path::new(path))
                     .iter()
                     .map(|p| p.display().to_string()),
             );
@@ -531,7 +531,7 @@ fn fmt_command(args: &[String]) -> ExitCode {
             }
             Err(FormatError::Internal(message)) => {
                 eprintln!(
-                    "error: cannot format `{path}`: {message}\nthis is a bug in `whope fmt`; the file was left as it is"
+                    "error: cannot format `{path}`: {message}\nthis is a bug in `harpia fmt`; the file was left as it is"
                 );
                 failed = true;
                 continue;
@@ -558,7 +558,7 @@ fn fmt_command(args: &[String]) -> ExitCode {
 }
 
 fn run_command(args: &[String]) -> ExitCode {
-    // `whope run` runs the project; `whope run -- a b` gives it arguments; `whope run file.wh a b` runs a file.
+    // `harpia run` runs the project; `harpia run -- a b` gives it arguments; `harpia run file.hp a b` runs a file.
     let (file, program_args) = match args.split_first() {
         None => (None, &[][..]),
         Some((first, rest)) if first == "--" => (None, rest),
@@ -621,7 +621,7 @@ fn inspect_command(args: &[String]) -> ExitCode {
 
     let Some(path) = path else {
         eprintln!(
-            "error: missing file\n\nusage: whope inspect <file.wh> --tokens|--ast|--hir|--emit-c|--recursion"
+            "error: missing file\n\nusage: harpia inspect <file.hp> --tokens|--ast|--hir|--emit-c|--recursion"
         );
         return ExitCode::from(2);
     };

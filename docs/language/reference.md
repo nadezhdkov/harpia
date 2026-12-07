@@ -5,7 +5,7 @@ anything the parser reads but the compiler does not support yet is reported as `
 
 ## What compiles today
 
-```whope
+```harpia
 const LIMIT = 2 ** 10                    // computed at compile time
 
 fn area(r: float) -> float = 3.14159 * r ** 2.0
@@ -44,7 +44,7 @@ fn main() {
 
 ### Control flow
 
-```whope
+```harpia
 fn first_square_over(limit: int) -> int {
     var i = 0
     loop {
@@ -81,7 +81,7 @@ fn main() {
 
 ### Recursion with `recur`
 
-```whope
+```harpia
 fn fib(n: int, a: int = 0, b: int = 1) -> int {
     if n == 0 { return a }
     return recur(n - 1, b, a + b)        // starts `fib` again with these arguments
@@ -110,14 +110,14 @@ fn main() {
   made while computing the arguments are released before the jump.
 - In a method, `self` stays the same. Only the current function can be restarted; mutual recursion is not covered.
   `recur` promises a constant stack, not that the function ends.
-- `whope inspect <file.wh> --recursion` lists the functions that recurse (directly, with others, or through an
+- `harpia inspect <file.hp> --recursion` lists the functions that recurse (directly, with others, or through an
   interface method), whether each is linear or branching and tail recursive, and for every recursive call whether
   it is a tail call or what is still pending when it returns (an operator, storing the value, a loop, a `defer`,
   releasing an object). It says when `recur` would turn a tail call into a loop, and why not when it cannot.
 
 ### Structs
 
-```whope
+```harpia
 struct Account {
     owner: string
     balance: float = 0.0                  // a default: the field can be left out
@@ -150,7 +150,7 @@ fn main() {
 
 ### Enums and `match`
 
-```whope
+```harpia
 enum Shape {
     Circle(radius: float)
     Rect(width: float, height: float)
@@ -193,7 +193,7 @@ fn main() {
 
 ### Optionals and errors
 
-```whope
+```harpia
 struct User {
     name: string
     nickname: ?string = none              // `?T` is a `T` or `none`
@@ -254,7 +254,7 @@ fn main() -> !void {
 A function is a value. Its type is written `fn(A, B) -> R` (`fn(A)` when it returns nothing), and a **lambda** makes
 one on the spot: `x => x + 1`, `(a: int, b: int) => a + b`, `s => { print(s) }`.
 
-```whope
+```harpia
 fn apply(f: fn(int) -> int, x: int) -> int {
     return f(x)
 }
@@ -287,11 +287,11 @@ fn main() {
 - Values of a function type can be stored in structs, lists, maps and optionals, passed, returned and captured. They
   cannot be printed or compared (`==`), and a lambda cannot `recur` (E0332) or refer to itself.
 - Not yet: generic functions that infer their type parameters from a lambda (the lambda needs its types written),
-  and a whope function given to C as a callback.
+  and a Harpia function given to C as a callback.
 
 ### Generics and interfaces
 
-```whope
+```harpia
 interface Shape {
     fn area() -> float
 }
@@ -344,7 +344,7 @@ fn main() {
 
 ### Lists
 
-```whope
+```harpia
 struct Stack {
     items: []int = []
     mut fn push(x: int) { self.items.push(x) }
@@ -382,7 +382,7 @@ fn main() {
 
 ### Maps and sets
 
-```whope
+```harpia
 fn main() {
     var ages = {"Ana": 20, "John": 25}          // map[string, int]
     ages["Bia"] = 30                            // adds or changes
@@ -418,7 +418,7 @@ fn main() {
 
 ### Classes
 
-```whope
+```harpia
 class Node {
     name: string
     next: ?Node = none
@@ -463,7 +463,7 @@ fn main() {
 
 ### Interface values
 
-```whope
+```harpia
 interface Shape {
     fn area() -> int
     mut fn grow(by: int)
@@ -491,7 +491,7 @@ fn main() {
 
 ### String methods
 
-```whope
+```harpia
 fn main() {
     let t = "  Hello, World!  ".trim()
     print(t.upper(), t.lower(), t.len)               // HELLO, WORLD! hello, world! 13
@@ -514,7 +514,7 @@ fn main() {
 
 ### Indexing strings
 
-```whope
+```harpia
 fn main() {
     let s = "héllo, world"
     print(s[0], s[1], s[-1])          // h é d   (`é` takes bytes 1 and 2)
@@ -533,7 +533,7 @@ fn main() {
 
 ### Formats
 
-```whope
+```harpia
 fn main() {
     let pi = 3.14159
     print("{pi:.2}")                  // 3.14
@@ -555,7 +555,7 @@ fn main() {
 
 ### Modules and `std.math`
 
-```whope
+```harpia
 import std.math
 
 fn main() {
@@ -581,7 +581,7 @@ fn main() {
 
 ### `std.io` and `std.fs`
 
-```whope
+```harpia
 import std.fs
 import std.io
 
@@ -614,7 +614,7 @@ fn main() -> !void {
 
 ### Durations and `std.time`
 
-```whope
+```harpia
 import std.time
 
 const TIMEOUT = 2min
@@ -651,7 +651,7 @@ A credential is a `Secret[string]`: it cannot be shown, compared or written to a
 the type, so it follows the value through `let copy = key`, function calls, fields, lists and everything else the
 checker looks at.
 
-```whope
+```harpia
 import std.secrets
 
 fn main() -> !void {
@@ -679,7 +679,7 @@ fn main() -> !void {
 
 ### Tests and assertions
 
-```whope
+```harpia
 fn add(a: int, b: int) -> int = a + b
 
 fn half(n: int) -> !int {
@@ -702,7 +702,7 @@ fn halves() -> !void {
 ```
 
 ```text
-$ whope test math.wh
+$ harpia test math.hp
 running 2 tests
 test add_sums_two_numbers ... ok
 test halves ... ok
@@ -712,13 +712,13 @@ test result: ok. 2 passed; 0 failed; 0 filtered out
 
 - `@test` marks a top-level function as a test. It takes no parameters and returns nothing or `!void` (E0257).
   It is the only attribute before phase 10; others report E0299.
-- `whope test <file.wh> [filter]` builds the file once and runs each test (or each whose name contains `filter`)
+- `harpia test <file.hp> [filter]` builds the file once and runs each test (or each whose name contains `filter`)
   in a process of its own, so a failed assertion, an error or a panic fails that test and the others still run.
   A test still running after 60 seconds is stopped and fails (`--timeout <seconds>` changes the limit, `0` removes
   it). The output of a failing test is shown; the exit code is 1 when one failed. A file of tests needs no `main`;
-  `whope run` and `whope build` ignore the tests.
+  `harpia run` and `harpia build` ignore the tests.
 - `assert(condition)` stops the program when `condition` is false, quoting it and saying where:
-  `assertion failed: add(2, 2) == 5` then `--> math.wh:10:5`. `assert(condition, "message")` shows the message
+  `assertion failed: add(2, 2) == 5` then `--> math.hp:10:5`. `assert(condition, "message")` shows the message
   instead; it is computed only when the assertion fails.
 - `assert_eq(left, right)` compares like `==` (the two must be comparable, E0201) and, when they differ, shows both
   values (strings in quotes), each computed once, in the order written. It takes `message:` too.
@@ -726,17 +726,17 @@ test result: ok. 2 passed; 0 failed; 0 filtered out
 
 ### Formatting
 
-`whope fmt <file.wh>...` rewrites each file in the one style the language has; `whope fmt --check <file.wh>...`
+`harpia fmt <file.hp>...` rewrites each file in the one style the language has; `harpia fmt --check <file.hp>...`
 changes nothing, lists the files that are not formatted and exits with 1 when there is one (for CI).
 
-```whope
+```harpia
 fn main(){
 let total=add( 1,2 )   // a trailing comment
 if total>2 {print( "big" )}
 }
 ```
 
-```whope
+```harpia
 fn main() {
     let total = add(1, 2) // a trailing comment
     if total > 2 { print("big") }
@@ -755,21 +755,21 @@ fn main() {
   indentation of the code that follows it. Strings, numbers and what is inside `{...}` of an interpolation are
   written as they were.
 - The formatter keeps the author's line breaks: it never joins or splits lines, and does not wrap at 100 columns
-  yet. A file with a syntax error is reported (as `whope check` does) and left as it is. The formatter lexes its
+  yet. A file with a syntax error is reported (as `harpia check` does) and left as it is. The formatter lexes its
   own output and refuses to write it if the tokens are not the ones it read, so formatting never changes what a
   program does.
 
 ## Projects
 
-A project is a folder with a `whope.toml` and a `main.wh`.
+A project is a folder with a `harpia.toml` and a `main.hp`.
 
 ```text
-$ whope new weather
+$ harpia new weather
 created the project `weather`
 
 next:
     cd weather
-    whope run
+    harpia run
 ```
 
 ```toml
@@ -778,35 +778,35 @@ name = "weather"
 version = "0.1.0"
 ```
 
-- `whope new <name>` makes the folder, with `whope.toml`, `main.wh` (a hello world) and a `.gitignore` for
-  `target/`. `whope init` does the same in the current folder, named after it (`--name` picks another), and never
-  overwrites a file; it refuses a folder that already has a `whope.toml`.
+- `harpia new <name>` makes the folder, with `harpia.toml`, `main.hp` (a hello world) and a `.gitignore` for
+  `target/`. `harpia init` does the same in the current folder, named after it (`--name` picks another), and never
+  overwrites a file; it refuses a folder that already has a `harpia.toml`.
 - `[package]` needs a `name` (a lowercase letter, then lowercase letters, digits, `_` and `-`) and a `version`
-  (`0.1.0`: three numbers, E0302). `whope = "0.1"` may say which language version the project is written for; only
+  (`0.1.0`: three numbers, E0302). `harpia = "0.1"` may say which language version the project is written for; only
   its shape is checked for now. A table or key the manifest does not have is E0301; so is a missing field.
   `[dependencies]` must be empty: packages from elsewhere are not scheduled (E0299).
 - Inside a project (the folder with the manifest, or any folder below it), the commands that take a file work
-  without one, on the entry file `main.wh`: `whope run` (`whope run -- a b` gives the program arguments),
-  `whope build` (writes `target/<name>`, `.exe` on Windows; `whope build --lib` a library, see
-  [Exporting to C](#exporting-to-c)), `whope check` and `whope test` (`whope test add` runs
-  the tests whose name contains `add`). `whope fmt` formats every `.wh` file of the project except those in `target/`.
-- A name that ends in `.wh` is a file, and the commands then work as before. `whope fmt` also takes folders.
+  without one, on the entry file `main.hp`: `harpia run` (`harpia run -- a b` gives the program arguments),
+  `harpia build` (writes `target/<name>`, `.exe` on Windows; `harpia build --lib` a library, see
+  [Exporting to C](#exporting-to-c)), `harpia check` and `harpia test` (`harpia test add` runs
+  the tests whose name contains `add`). `harpia fmt` formats every `.hp` file of the project except those in `target/`.
+- A name that ends in `.hp` is a file, and the commands then work as before. `harpia fmt` also takes folders.
 - A project of several files: see [Modules](#modules).
 
 ### Modules
 
 ```text
 weather/
-├── whope.toml
-├── main.wh
+├── harpia.toml
+├── main.hp
 ├── api/
-│   ├── client.wh
-│   └── types.wh
-└── util.wh
+│   ├── client.hp
+│   └── types.hp
+└── util.hp
 ```
 
-```whope
-// main.wh
+```harpia
+// main.hp
 import ./api
 import ./util
 
@@ -820,8 +820,8 @@ fn main() {
 }
 ```
 
-```whope
-// api/types.wh, in the module `api`
+```harpia
+// api/types.hp, in the module `api`
 pub struct City {
     name: string
 }
@@ -832,16 +832,16 @@ pub enum Forecast {
 }
 ```
 
-- `import ./api` names the module in `api.wh` or in the folder `api/`, found next to the file that imports it;
-  `import ../shared/util` goes up a folder. A folder is **one module**: its `.wh` files (not those of the folders
-  inside it) share their declarations. It is an error for both `api.wh` and `api/` to exist, or for the folder to
-  have no `.wh` file (E0259).
+- `import ./api` names the module in `api.hp` or in the folder `api/`, found next to the file that imports it;
+  `import ../shared/util` goes up a folder. A folder is **one module**: its `.hp` files (not those of the folders
+  inside it) share their declarations. It is an error for both `api.hp` and `api/` to exist, or for the folder to
+  have no `.hp` file (E0259).
 - Inside the file the module is called by the last part of the path (`api`, `util`), and what it declares `pub` is
   reached with that name: `api.fetch(city)` for functions, `api.LIMIT` for constants, `api.City` as a type,
   `api.Forecast.Sunny(30)` as a value and `api.Forecast.Sunny(t)` as a pattern, the way `math.sqrt` works.
   Whatever is not `pub` is private to the module (E0263); a name the module does not have is E0262, with a
   "did you mean" when one is close.
-- Two imports of a file cannot have the same name, a module name must be a name (`my-lib.wh` cannot be imported),
+- Two imports of a file cannot have the same name, a module name must be a name (`my-lib.hp` cannot be imported),
   and it cannot be the name of something the importing file's module declares or of a standard library module the
   file imports (E0261). Two modules may declare the same name: `left.make()` and `right.make()` are different
   functions.
@@ -851,17 +851,17 @@ pub enum Forecast {
   module. A module uses the standard library with its own `import std.math`.
 - A variable or parameter with the name of a module or of a function hides it, as everywhere else.
 - Errors name the file and line they are in, and the checker calls what a module declares `api.fetch`.
-  `@test` functions of every imported module run with `whope test`, as `api.name`.
+  `@test` functions of every imported module run with `harpia test`, as `api.name`.
 - Not yet: `pub` on fields and methods is read but not checked (a struct's fields can be used wherever the struct
   can); a file that no import reaches is not part of the program; packages from elsewhere (`import github.com/...`)
   are not scheduled (E0299).
 
 ## Calling C
 
-A whope program can call the C library, the maths library and any library of C functions it links. `extern "c" fn`
+A Harpia program can call the C library, the maths library and any library of C functions it links. `extern "c" fn`
 declares one, with the C types in its signature, and the call goes inside `unsafe { }`:
 
-```whope
+```harpia
 extern "c" fn strlen(s: *c_char) -> c_size
 extern "c" fn getenv(name: *c_char) -> *c_char
 extern "c" fn pow(x: c_double, y: c_double) -> c_double
@@ -907,14 +907,14 @@ fn main() {
   paths = ["vendor/lib"]       # -Lvendor/lib
   ```
 
-  For a file that is not in a project, `$WHOPE_LDFLAGS` has the linker flags (`WHOPE_LDFLAGS="-L/opt/lib -lfoo"`).
+  For a file that is not in a project, `$HARPIA_LDFLAGS` has the linker flags (`HARPIA_LDFLAGS="-L/opt/lib -lfoo"`).
 
 ## Exporting to C
 
-An `extern "c" fn` **with a body** is a function that C can call, under the name it is written with. `whope build --lib`
+An `extern "c" fn` **with a body** is a function that C can call, under the name it is written with. `harpia build --lib`
 turns a file or project into a library and writes the C header that declares it:
 
-```whope
+```harpia
 extern "c" fn greet_add(a: c_int, b: c_int) -> c_int {
     return c_int(int(a) + int(b))
 }
@@ -927,38 +927,38 @@ extern "c" fn greet_hello(name: *c_char) -> *c_char {
 ```
 
 ```sh
-whope build --lib greet.wh                 # libgreet.a and greet.h, next to the current directory
-whope build --lib --shared greet.wh        # libgreet.so (libgreet.dylib, greet.dll) instead of the .a
-whope build --lib                          # in a project: target/lib<name>.a and target/<name>.h
-whope build --lib greet.wh -o out/libg.a --header out/greet.h
+harpia build --lib greet.hp                 # libgreet.a and greet.h, next to the current directory
+harpia build --lib --shared greet.hp        # libgreet.so (libgreet.dylib, greet.dll) instead of the .a
+harpia build --lib                          # in a project: target/lib<name>.a and target/<name>.h
+harpia build --lib greet.hp -o out/libg.a --header out/greet.h
 ```
 
 ```c
 #include "greet.h"
 char *s = greet_hello("C");     /* cc use.c libgreet.a -lm */
-whope_free(s);
+harpia_free(s);
 ```
 
 - **What crosses** is what crosses to C when calling it: the C types and their pointers, and nothing else (E0312).
   The help says what to write instead of a `string`.
 - **Strings**: a `*c_char` parameter belongs to the caller; read it with `c_string(p)` (a copy, in `unsafe`). A function
   returns text with `c_new_string(s)`: a `*c_char` with a copy of the text, made with `malloc`, that **C frees with
-  `whope_free`** (the header declares it). `c_free(p)` (in `unsafe`) frees such a pointer inside the program, or one C
-  made. Whope owns what whope makes; the library's callers own what the library gives them.
-- **Names**: the name is the name in C, so two exports cannot share one and `whope_free` is taken (E0313). In a module
+  `harpia_free`** (the header declares it). `c_free(p)` (in `unsafe`) frees such a pointer inside the program, or one C
+  made. Harpia owns what Harpia makes; the library's callers own what the library gives them.
+- **Names**: the name is the name in C, so two exports cannot share one and `harpia_free` is taken (E0313). In a module
   the C name is the last part of the name. Inside the program an exported function is called as any other, with no
   `unsafe`.
-- A library has no `main`; `whope check` accepts a file that exports, `whope run` says to build it with `--lib`
+- A library has no `main`; `harpia check` accepts a file that exports, `harpia run` says to build it with `--lib`
   (E0212), and a library that exports nothing is E0314. A file with a `main` and exports can be both run and built
   as a library.
-- The library holds the whope runtime, which starts itself on the first call: link the C library and the maths library
+- The library holds the Harpia runtime, which starts itself on the first call: link the C library and the maths library
   (`-lm`). The header is C and C++ ready (`extern "C"`). The libraries of `[link]` are linked into a shared library.
-- Not yet: lists, structs and callbacks across the boundary, a `.h` for other languages' bindings (`whope bind`), and
+- Not yet: lists, structs and callbacks across the boundary, a `.h` for other languages' bindings (`harpia bind`), and
   a version number in the library.
 
 ## Editors
 
-`whope lsp` is a language server (the Language Server Protocol, on stdin and stdout), so an editor that can run one
+`harpia lsp` is a language server (the Language Server Protocol, on stdin and stdout), so an editor that can run one
 gets, as the file is typed:
 
 - the **errors** of the program, with their codes and `help`, in the file they are in (a module's errors show in the
@@ -971,10 +971,10 @@ gets, as the file is typed:
 - **completion**, on `.` and as a name is typed: after a value, its fields and methods; after an enum, its variants;
   after a module, what it declares `pub` (or the functions of a `std` module); elsewhere, the variables in scope at
   that place, what the file's module declares, the modules it imports, the built-in functions and the keywords;
-- **formatting** of the whole file, as `whope fmt` does it (a file with a syntax error is left as it is).
+- **formatting** of the whole file, as `harpia fmt` does it (a file with a syntax error is left as it is).
 
-The program a file belongs to is the project's `main.wh` and what it imports; the text of the files the editor has
-open is used, saved or not. Point the editor at the command `whope lsp` for files ending in `.wh`. Not yet: members
+The program a file belongs to is the project's `main.hp` and what it imports; the text of the files the editor has
+open is used, saved or not. Point the editor at the command `harpia lsp` for files ending in `.hp`. Not yet: members
 of the built-in types (`"text".upper()`, lists, maps), of the standard library's own types and after `?.`; and
 nothing is offered inside a string (so not inside `{...}` of an interpolation) or a comment.
 
@@ -986,7 +986,7 @@ A line break ends a statement, except when:
 - the line ends with `(`, `[`, `{`, `,`, `.`, `:`, `=`, `->`, `=>`, a binary operator, `and` or `or`;
 - the next line starts with `.` or `?.` (a method chain).
 
-```whope
+```harpia
 let total = price +
             tax                       // continues: the line ends with +
 

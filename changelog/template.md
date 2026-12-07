@@ -9,7 +9,7 @@
 
 ## Compiler and tooling
 
-- What changed in `whope` commands, diagnostics or the generated C.
+- What changed in `harpia` commands, diagnostics or the generated C.
 
 ## Fixes
 

@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn line_and_column() {
-        let file = SourceFile::new("t.wh", "ab\ncde\n");
+        let file = SourceFile::new("t.hp", "ab\ncde\n");
         assert_eq!(file.line_col(0), (1, 1));
         assert_eq!(file.line_col(2), (1, 3));
         assert_eq!(file.line_col(3), (2, 1));
@@ -138,14 +138,14 @@ mod tests {
         let b = "fn b() {}\nfn c() {}\n";
         let parts = vec![
             FilePart {
-                name: "main.wh".into(),
+                name: "main.hp".into(),
                 start: 0,
                 end: a.len(),
                 module: String::new(),
                 imports: vec![],
             },
             FilePart {
-                name: "api.wh".into(),
+                name: "api.hp".into(),
                 start: a.len() + 1,
                 end: a.len() + 1 + b.len(),
                 module: "api".into(),
@@ -153,18 +153,18 @@ mod tests {
             },
         ];
         let text = format!("{a}\n{b}\n");
-        let file = SourceFile::merged("main.wh", text.clone(), parts);
+        let file = SourceFile::merged("main.hp", text.clone(), parts);
         let c = text.find("fn c").unwrap();
-        assert_eq!(file.name_at(c), "api.wh");
+        assert_eq!(file.name_at(c), "api.hp");
         assert_eq!(file.line_col(c), (2, 1));
         assert_eq!(file.line_text_at(c), "fn c() {}");
-        assert_eq!(file.name_at(0), "main.wh");
+        assert_eq!(file.name_at(0), "main.hp");
         assert_eq!(file.line_col(3), (1, 4));
     }
 
     #[test]
     fn columns_count_characters() {
-        let file = SourceFile::new("t.wh", "\"ção\" x");
+        let file = SourceFile::new("t.hp", "\"ção\" x");
         assert_eq!(file.line_col(file.text.find('x').unwrap()), (1, 7));
     }
 }

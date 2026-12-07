@@ -1,92 +1,92 @@
 error[E0208]: `half` should return `int`, but it can end without `return`
- --> tests/check/type_errors.wh:1:4
+ --> tests/check/type_errors.hp:1:4
   |
 1 | fn half(n: int) -> int {
   |    ^^^^
   = help: end the function with `return <value>`
 
 error[E0206]: cannot change `count`, declared with `let`
-  --> tests/check/type_errors.wh:11:5
+  --> tests/check/type_errors.hp:11:5
    |
 11 |     count += 1
    |     ^^^^^
    = help: declare it with `var` to allow changes: `var count = ...`
 
 error[E0201]: cannot add `int` and `float`
-  --> tests/check/type_errors.wh:12:17
+  --> tests/check/type_errors.hp:12:17
    |
 12 |     let total = 1 + 2.5
    |                 ^^^^^^^
    = help: convert one side so both match: `float(x)` or `int(x)`
 
 error[E0202]: the value should be `string`, but this is `int`
-  --> tests/check/type_errors.wh:13:25
+  --> tests/check/type_errors.hp:13:25
    |
 13 |     let label: string = 5
    |                         ^
    = help: convert it with `string(x)`, or use interpolation: "{x}"
 
 error[E0214]: this has no value
-  --> tests/check/type_errors.wh:14:19
+  --> tests/check/type_errors.hp:14:19
    |
 14 |     let nothing = say("hi")
    |                   ^^^^^^^^^
    = help: the function returns nothing; give it a return type with `-> Type` to use its result
 
 error[E0201]: cannot use `and` on `int` and `bool`
-  --> tests/check/type_errors.wh:15:16
+  --> tests/check/type_errors.hp:15:16
    |
 15 |     let flag = 3 and true
    |                ^^^^^^^^^^
    = help: `and` and `or` work on `bool` values
 
 error[E0203]: unknown name `totl`
-  --> tests/check/type_errors.wh:16:11
+  --> tests/check/type_errors.hp:16:11
    |
 16 |     print(totl)
    |           ^^^^
    = help: did you mean `total`?
 
 error[E0205]: `half` takes 1 argument, but more were given
-  --> tests/check/type_errors.wh:17:13
+  --> tests/check/type_errors.hp:17:13
    |
 17 |     half(1, 2)
    |             ^
 
 error[E0205]: missing the argument `n` in this call to `half`
-  --> tests/check/type_errors.wh:18:5
+  --> tests/check/type_errors.hp:18:5
    |
 18 |     half(m: 3)
    |     ^^^^^^^^^^
 
 error[E0215]: `half` has no parameter named `m`
-  --> tests/check/type_errors.wh:18:10
+  --> tests/check/type_errors.hp:18:10
    |
 18 |     half(m: 3)
    |          ^
    = help: did you mean `n`?
 
 error[E0206]: cannot assign to `say`, which is a function
-  --> tests/check/type_errors.wh:19:5
+  --> tests/check/type_errors.hp:19:5
    |
 19 |     say = 1
    |     ^^^
 
 error[E0207]: `count` is already declared in this scope
-  --> tests/check/type_errors.wh:20:9
+  --> tests/check/type_errors.hp:20:9
    |
 20 |     let count = 2
    |         ^^^^^
    = help: to change it, declare it with `var` and write `count = ...`
 
 error[E0201]: cannot apply `-` to `string`
-  --> tests/check/type_errors.wh:21:16
+  --> tests/check/type_errors.hp:21:16
    |
 21 |     let mood = -"sad"
    |                ^^^^^^
 
 error[E0202]: `int` cannot convert a `string`
-  --> tests/check/type_errors.wh:22:15
+  --> tests/check/type_errors.hp:22:15
    |
 22 |     print(int("12"))
    |               ^^^^

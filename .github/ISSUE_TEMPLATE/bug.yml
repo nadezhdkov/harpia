@@ -6,8 +6,8 @@ body:
     id: program
     attributes:
       label: Program
-      description: The smallest `.wh` program that shows the problem.
-      render: whope
+      description: The smallest `.hp` program that shows the problem.
+      render: harpia
     validations:
       required: true
   - type: textarea
@@ -20,11 +20,11 @@ body:
     id: actual
     attributes:
       label: Actual
-      description: Error output, wrong result or crash. `whope inspect --hir` or `--emit-c` help.
+      description: Error output, wrong result or crash. `harpia inspect --hir` or `--emit-c` help.
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: Version
-      description: Output of `whope --version`, and your C compiler.
+      description: Output of `harpia --version`, and your C compiler.

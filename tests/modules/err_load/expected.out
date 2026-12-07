@@ -1,33 +1,33 @@
 --- stderr
 error[E0259]: cannot find the module `./missing`
- --> main.wh:1:1
+ --> main.hp:1:1
   |
 1 | import ./missing
   | ^^^^^^^^^^^^^^^^
-  = help: looked for the file `missing.wh` and the folder `missing`
+  = help: looked for the file `missing.hp` and the folder `missing`
 
 error[E0259]: `./both` is both a file and a folder
- --> main.wh:2:1
+ --> main.hp:2:1
   |
 2 | import ./both
   | ^^^^^^^^^^^^^
-  = help: `both.wh` and `both` both exist; rename one of them
+  = help: `both.hp` and `both` both exist; rename one of them
 
-error[E0259]: the folder `empty` has no `.wh` files
- --> main.wh:3:1
+error[E0259]: the folder `empty` has no `.hp` files
+ --> main.hp:3:1
   |
 3 | import ./empty
   | ^^^^^^^^^^^^^^
 
 error[E0261]: `my-lib` cannot be the name of a module
- --> main.wh:4:1
+ --> main.hp:4:1
   |
 4 | import ./my-lib
   | ^^^^^^^^^^^^^^^
   = help: a module is named after its file or folder, so that must be a name: letters, digits and `_`, not starting with a digit
 
 error[E0261]: two imports are named `util`
- --> main.wh:6:1
+ --> main.hp:6:1
   |
 6 | import ./two/util
   | ^^^^^^^^^^^^^^^^^

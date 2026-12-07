@@ -1,4 +1,4 @@
-//! Text output for `whope inspect`.
+//! Text output for `harpia inspect`.
 
 use std::fmt::Write;
 

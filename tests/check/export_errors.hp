@@ -1,5 +1,5 @@
 // One mistake for each way a function exported to C can go wrong.
-extern "c" fn whope_free(p: *c_void) { }
+extern "c" fn harpia_free(p: *c_void) { }
 extern "c" fn takes_string(s: string) -> c_int { return 0 }
 extern "c" fn returns_list() -> []int { return [1] }
 extern "c" fn takes_int(n: int) { }

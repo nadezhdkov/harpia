@@ -1,128 +1,128 @@
 error[E0330]: cannot tell the type of the parameter `x`
-  --> tests/check/lambdas_errors.wh:16:22
+  --> tests/check/lambdas_errors.hp:16:22
    |
 16 |     let no_context = x => x + 1
    |                      ^
    = help: write it, `(x: int) => ...`, or give the lambda a place with a function type: `let f: fn(int) -> int = ...`
 
 error[E0331]: this lambda takes 2 parameters, but `fn(int) -> int` takes 1
-  --> tests/check/lambdas_errors.wh:17:39
+  --> tests/check/lambdas_errors.hp:17:39
    |
 17 |     let wrong_count: fn(int) -> int = (a, b) => a + b
    |                                       ^^^^^^^^^^^^^^^
 
 error[E0202]: the parameter `s` is `string`, but `fn(int) -> int` takes a `int` there
-  --> tests/check/lambdas_errors.wh:18:40
+  --> tests/check/lambdas_errors.hp:18:40
    |
 18 |     let wrong_param: fn(int) -> int = (s: string) => 1
    |                                        ^
 
 error[E0202]: the return value should be `int`, but this is `string`
-  --> tests/check/lambdas_errors.wh:19:42
+  --> tests/check/lambdas_errors.hp:19:42
    |
 19 |     let wrong_ret: fn(int) -> int = x => "text"
    |                                          ^^^^^^
 
 error[E0331]: this lambda takes 1 parameter, but `fn(int, int) -> int` takes 2
-  --> tests/check/lambdas_errors.wh:20:15
+  --> tests/check/lambdas_errors.hp:20:15
    |
 20 |     takes_two(x => x)
    |               ^^^^^^
 
 error[E0202]: the argument `f` should be `fn(int) -> int`, but this is `int`
-  --> tests/check/lambdas_errors.wh:21:11
+  --> tests/check/lambdas_errors.hp:21:11
    |
 21 |     apply(5, 1)
    |           ^
 
 error[E0205]: `apply` takes 2 arguments, but more were given
-  --> tests/check/lambdas_errors.wh:22:22
+  --> tests/check/lambdas_errors.hp:22:22
    |
 22 |     apply(x => x, 1, 2)
    |                      ^
 
 error[E0206]: cannot change `n`, a variable the lambda captured
-  --> tests/check/lambdas_errors.wh:26:24
+  --> tests/check/lambdas_errors.hp:26:24
    |
 26 |     let bump = () => { n += 1 }
    |                        ^
    = help: a lambda keeps a copy of the variables it uses; to share a change, keep `n` in a class or a list
 
 error[E0206]: cannot change `n`, a variable the lambda captured
-  --> tests/check/lambdas_errors.wh:27:28
+  --> tests/check/lambdas_errors.hp:27:28
    |
 27 |     let reassign = () => { n = 5 }
    |                            ^
    = help: a lambda keeps a copy of the variables it uses; to share a change, keep `n` in a class or a list
 
 error[E0330]: cannot tell the type of the parameter `x`
-  --> tests/check/lambdas_errors.wh:31:13
+  --> tests/check/lambdas_errors.hp:31:13
    |
 31 |     let f = x => x
    |             ^
    = help: write it, `(x: int) => ...`, or give the lambda a place with a function type: `let f: fn(int) -> int = ...`
 
 error[E0202]: `print` cannot show a `fn(int) -> int`
-  --> tests/check/lambdas_errors.wh:33:11
+  --> tests/check/lambdas_errors.hp:33:11
    |
 33 |     print(g)
    |           ^
 
 error[E0201]: cannot compare `fn(int) -> int` with `fn(int) -> int`
-  --> tests/check/lambdas_errors.wh:34:11
+  --> tests/check/lambdas_errors.hp:34:11
    |
 34 |     print(g == g)
    |           ^^^^^^
 
 error[E0209]: this cannot be called: it is a `int`
-  --> tests/check/lambdas_errors.wh:36:5
+  --> tests/check/lambdas_errors.hp:36:5
    |
 36 |     not_callable(1)
    |     ^^^^^^^^^^^^
    = help: only functions, lambdas and values of a function type can be called
 
 error[E0205]: `fn(int) -> int` takes 1 argument, but 2 were given
-  --> tests/check/lambdas_errors.wh:37:5
+  --> tests/check/lambdas_errors.hp:37:5
    |
 37 |     g(1, 2)
    |     ^^^^^^^
 
 error[E0202]: argument 1 should be `int`, but this is `string`
-  --> tests/check/lambdas_errors.wh:38:7
+  --> tests/check/lambdas_errors.hp:38:7
    |
 38 |     g("s")
    |       ^^^
 
 error[E0215]: a function value takes its arguments by position, not `x:`
-  --> tests/check/lambdas_errors.wh:39:7
+  --> tests/check/lambdas_errors.hp:39:7
    |
 39 |     g(x: 1)
    |       ^
    = help: the names of the parameters are not part of a function type
 
 error[E0332]: `recur` cannot be used in a lambda
-  --> tests/check/lambdas_errors.wh:40:27
+  --> tests/check/lambdas_errors.hp:40:27
    |
 40 |     let rec = (n: int) => recur(n)
    |                           ^^^^^^^^
    = help: a lambda has no name to start again; write a function
 
 error[E0209]: `print` is a function
-  --> tests/check/lambdas_errors.wh:41:29
+  --> tests/check/lambdas_errors.hp:41:29
    |
 41 |     let a: fn(int) -> int = print
    |                             ^^^^^
    = help: call it with `print(...)`
 
 error[E0209]: `Counter` is a struct, not a value
-  --> tests/check/lambdas_errors.wh:42:29
+  --> tests/check/lambdas_errors.hp:42:29
    |
 42 |     let b: fn(int) -> int = Counter.bump
    |                             ^^^^^^^
    = help: create one with `Counter(field: value, ...)`
 
 error[E0202]: the return value should be `int`, but this is `string`
-  --> tests/check/lambdas_errors.wh:43:52
+  --> tests/check/lambdas_errors.hp:43:52
    |
 43 |     let wrong_return: fn() -> int = () => { return "no" }
    |                                                    ^^^^

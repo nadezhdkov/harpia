@@ -1,6 +1,6 @@
 # Roadmap
 
-whope is built in phases. A phase, or a part of one, is one pull request (see
+Harpia is built in phases. A phase, or a part of one, is one pull request (see
 [how we work](development/workflow.md)). Each part leaves the compiler working and tested, and anything the compiler
 does not support yet is reported as `E0299`, naming the phase that adds it.
 
@@ -11,11 +11,11 @@ split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](de
 ## Where we are
 
 **Phase 6 is done**: string methods, modules with `std.math`, `std.io` with `std.fs`, string indexing with formats,
-and durations with `std.time`. Structured recursion: `recur` (R1) and `whope inspect --recursion` (R2) are done;
-R3 (`@tailrec`) waits for attributes in phase 10. **Phase 7, the tools, has started**: `whope test` (7a) and
-`whope fmt` (7b), the manifest with `whope new` / `init` (7c), importing files (7c2) and the language server (7d,
+and durations with `std.time`. Structured recursion: `recur` (R1) and `harpia inspect --recursion` (R2) are done;
+R3 (`@tailrec`) waits for attributes in phase 10. **Phase 7, the tools, has started**: `harpia test` (7a) and
+`harpia fmt` (7b), the manifest with `harpia new` / `init` (7c), importing files (7c2) and the language server (7d,
 7e) are done: **phase 7 is complete**. **Phase 8, interop, has started**: calling C (8a) and exporting
-whope functions to C (8b) are done; bindings (`whope bind`) are next. The **secrets** track has started: the type
+Harpia functions to C (8b) are done; bindings (`harpia bind`) are next. The **secrets** track has started: the type
 and `std.secrets` (S1) are done.
 
 ## Phases
@@ -74,24 +74,24 @@ not scheduled yet.
 
 | Part | Content | Status |
 | ---- | ------- | ------ |
-| 7a | `whope test`: `@test fn`, `assert`, `assert_eq`, each test in a process of its own | done |
-| 7b | `whope fmt` and `whope fmt --check`, keeping comments | done |
-| 7c | `whope.toml`, `whope new` / `init`, and the commands on the project when given no file | done |
+| 7a | `harpia test`: `@test fn`, `assert`, `assert_eq`, each test in a process of its own | done |
+| 7b | `harpia fmt` and `harpia fmt --check`, keeping comments | done |
+| 7c | `harpia.toml`, `harpia new` / `init`, and the commands on the project when given no file | done |
 | 7c2 | projects of several files: `import ./api`, qualified (`api.fetch`, `api.Client`); a folder is a module | done |
-| 7d | language server `whope lsp`: errors as you type, hover with types, go to definition | done |
-| 7e | language server: formatting (`whope fmt` on the open file), completion, hover and definition for members | done |
+| 7d | language server `harpia lsp`: errors as you type, hover with types, go to definition | done |
+| 7e | language server: formatting (`harpia fmt` on the open file), completion, hover and definition for members | done |
 
 ### Phase 8: interop
 
 | Part | Content | Status |
 | ---- | ------- | ------ |
 | 8a | calling C: `extern "c" fn`, C types and pointers, `unsafe`, strings lent to C, `[link]` | done |
-| 8b | exporting: `extern "c" fn` with a body, `whope build --lib` for a `.a` / `.so`, a generated `.h`, `c_new_string` | done |
+| 8b | exporting: `extern "c" fn` with a body, `harpia build --lib` for a `.a` / `.so`, a generated `.h`, `c_new_string` | done |
 
-Bindings for other languages (`whope bind`) come after, as the design says.
+Bindings for other languages (`harpia bind`) come after, as the design says.
 
 Known limits of 8a and 8b: no pointer arithmetic or dereference, no pointers to structs, no varargs, no callbacks (a
-whope function given to C), no C `struct`s, and nothing but C types across the boundary in either direction: a list or
+Harpia function given to C), no C `struct`s, and nothing but C types across the boundary in either direction: a list or
 a struct needs a contract of its own.
 
 Known limits of 7b, to be lifted later: lines are not wrapped at 100 columns (the formatter keeps the author's line
@@ -104,7 +104,7 @@ A separate track, planned for after phase 6 ([decision 0006](decisions/0006-stru
 | Part | Content | Status |
 | ---- | ------- | ------ |
 | R1 | `recur(...)`: restart the current function with new arguments, as a checked loop in the generated C | done |
-| R2 | `whope inspect <file> --recursion`: recursion kind, tail position, pending operations | done |
+| R2 | `harpia inspect <file> --recursion`: recursion kind, tail position, pending operations | done |
 | R3 | `@tailrec`, with attributes (phase 10) | planned |
 
 `@pure`, `@memoize`, `@stackless`, `@bottom_up`, `@parallel` and `rec` are not planned; the decision says why.
@@ -117,9 +117,9 @@ printed or written by accident.
 | Part | Content | Status |
 | ---- | ------- | ------ |
 | S1 | `Secret[string]` and `std.secrets` (environment variables): no printing, interpolation or `==`, `.expose()`, wiped on release | done |
-| S2 | `whope secrets` CLI, an encrypted vault (`age`), `whope run --env <name>`; after the manifest (phase 7) | planned |
+| S2 | `harpia secrets` CLI, an encrypted vault (`age`), `harpia run --env <name>`; after the manifest (phase 7) | planned |
 | S3 | `@secret` and `@env` on struct fields, generating `load()`; with attributes (phase 10) | planned |
-| S4 | `whope secrets scan` and a lint for literals that look like keys; with the tools (phase 7) | planned |
+| S4 | `harpia secrets scan` and a lint for literals that look like keys; with the tools (phase 7) | planned |
 
 Teams, rotation, audit, OS keyrings and cloud providers are not planned; the decision says why.
 
@@ -128,7 +128,7 @@ Teams, rotation, audit, OS keyrings and cloud providers are not planned; the dec
 Who the language is for and why is in [decision 0015](decisions/0015-positioning.md): libraries with a C ABI first,
 then tools and services. The order of the work, each item its own pull request:
 
-1. The C boundary: callbacks from C into whope, and structs across it.
+1. The C boundary: callbacks from C into Harpia, and structs across it.
 2. `std.json` and a base for HTTP (client, then server).
 3. Concurrency (phase 9).
 4. Packages: `[dependencies]` and a lock file.
@@ -148,7 +148,7 @@ scheduled yet.
 - Tuples, `char` and the sized number types (`i32`, `u8`, `f32`, ...).
 - Destructuring: `let (a, b) = ...`, `let ... else`, patterns in `for`, assigning several values at
   once, tuple patterns and names in `|` patterns.
-- Dependencies on other packages (`[dependencies]` in `whope.toml`) and a lock file.
+- Dependencies on other packages (`[dependencies]` in `harpia.toml`) and a lock file.
 - Generic methods, generic classes, generic interfaces and default methods in interfaces.
 - `init` and `deinit` outside classes.
 - Reading numbers from text (`int("42")`), Unicode-aware `upper` and `lower`.

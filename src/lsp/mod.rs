@@ -1,4 +1,4 @@
-//! The language server: `whope lsp` speaks the Language Server Protocol on stdin and stdout.
+//! The language server: `harpia lsp` speaks the Language Server Protocol on stdin and stdout.
 //!
 //! It shows the errors of the program as the file is typed, the type or signature of a name on hover, and goes to
 //! where a name is declared. The text of every file an editor has open is the text the program is read from; the
@@ -117,7 +117,7 @@ impl Server {
                         "documentFormattingProvider": true,
                         "completionProvider": {"triggerCharacters": ["."]},
                     },
-                    "serverInfo": {"name": "whope", "version": env!("CARGO_PKG_VERSION")},
+                    "serverInfo": {"name": "harpia", "version": env!("CARGO_PKG_VERSION")},
                 });
                 self.reply(id, result);
             }
@@ -227,7 +227,7 @@ impl Server {
                 "range": range_of(&analysis, diagnostic.span.start, diagnostic.span.end),
                 "severity": 1,
                 "code": diagnostic.code,
-                "source": "whope",
+                "source": "harpia",
                 "message": message,
             }));
         }
@@ -307,7 +307,7 @@ impl Server {
         let (analysis, offset) = self.locate(params)?;
         let found = analysis.find(offset)?;
         Some(json!({
-            "contents": {"kind": "markdown", "value": format!("```whope\n{}\n```", found.detail)},
+            "contents": {"kind": "markdown", "value": format!("```harpia\n{}\n```", found.detail)},
             "range": range_of(analysis, found.span.start, found.span.end),
         }))
     }
@@ -353,7 +353,7 @@ impl Server {
         Some(json!({"isIncomplete": false, "items": items}))
     }
 
-    /// The edit that formats the whole file, as `whope fmt` would; none when it is formatted or cannot be.
+    /// The edit that formats the whole file, as `harpia fmt` would; none when it is formatted or cannot be.
     fn formatting(&self, params: &Value) -> Option<Value> {
         let path = path_of(params["textDocument"]["uri"].as_str()?)?;
         let text = self.docs.get(&path)?;
@@ -473,7 +473,7 @@ fn path_of(uri: &str) -> Option<PathBuf> {
         i += 1;
     }
     let mut path = String::from_utf8(bytes).ok()?;
-    // `/C:/dir/file.wh` on Windows.
+    // `/C:/dir/file.hp` on Windows.
     let b = path.as_bytes();
     if b.len() >= 3 && b[0] == b'/' && b[2] == b':' && b[1].is_ascii_alphabetic() {
         path.remove(0);
@@ -524,10 +524,10 @@ mod tests {
 
     #[test]
     fn uris_and_paths_go_both_ways() {
-        let path = path_of("file:///tmp/my%20dir/a%C3%A3.wh").unwrap();
-        assert_eq!(path, PathBuf::from("/tmp/my dir/aã.wh"));
-        assert_eq!(uri_of(&path), "file:///tmp/my%20dir/a%C3%A3.wh");
-        assert!(path_of("http://example.com/a.wh").is_none());
+        let path = path_of("file:///tmp/my%20dir/a%C3%A3.hp").unwrap();
+        assert_eq!(path, PathBuf::from("/tmp/my dir/aã.hp"));
+        assert_eq!(uri_of(&path), "file:///tmp/my%20dir/a%C3%A3.hp");
+        assert!(path_of("http://example.com/a.hp").is_none());
         // A `%` that is not an escape is kept.
         assert_eq!(
             path_of("file:///tmp/100%").unwrap(),

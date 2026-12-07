@@ -1,9 +1,9 @@
 # Testing
 
 - `cargo test` runs the unit tests and the golden tests (`tests/golden.rs`).
-- `tests/lexer`, `tests/parser`, `tests/check` hold `.wh` inputs with expected output next to them;
+- `tests/lexer`, `tests/parser`, `tests/check` hold `.hp` inputs with expected output next to them;
   `tests/run` holds programs with their expected output (`.out`) and input (`.in`).
-- Regenerate expected files only after an intended change: `WHOPE_BLESS=1 cargo test --test golden`, then read
+- Regenerate expected files only after an intended change: `HARPIA_BLESS=1 cargo test --test golden`, then read
   `git diff tests/` before committing.
 - Every feature needs: a check test for the program that works, a check test for its mistakes (one per error code)
   and a run test that compiles and executes it.

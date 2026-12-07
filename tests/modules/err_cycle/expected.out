@@ -1,6 +1,6 @@
 --- stderr
-error[E0260]: import cycle: a.wh -> b.wh -> c.wh -> a.wh
- --> c.wh:1:1
+error[E0260]: import cycle: a.hp -> b.hp -> c.hp -> a.hp
+ --> c.hp:1:1
   |
 1 | import ./a
   | ^^^^^^^^^^

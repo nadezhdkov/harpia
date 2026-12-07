@@ -1,4 +1,4 @@
-//! The formatter behind `whope fmt`.
+//! The formatter behind `harpia fmt`.
 //!
 //! It works on tokens, not on the syntax tree: the tree forgets comments, parentheses, escapes and number
 //! separators, and a formatter must not. Every token is written back as it appears in the source. What the

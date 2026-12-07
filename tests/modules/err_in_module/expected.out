@@ -1,19 +1,19 @@
 --- stderr
 error[E0202]: the value should be `string`, but this is `int`
- --> main.wh:4:21
+ --> main.hp:4:21
   |
 4 |     let x: string = maths.double(2)
   |                     ^^^^^^^^^^^^^^^
   = help: convert it with `string(x)`, or use interpolation: "{x}"
 
 error[E0202]: the argument `n` should be `int`, but this is `string`
- --> main.wh:5:24
+ --> main.hp:5:24
   |
 5 |     print(maths.double("two"))
   |                        ^^^^^
 
 error[E0202]: the value should be `int`, but this is `string`
- --> lib/maths.wh:2:23
+ --> lib/maths.hp:2:23
   |
 2 |     let unused: int = "text"
   |                       ^^^^^^

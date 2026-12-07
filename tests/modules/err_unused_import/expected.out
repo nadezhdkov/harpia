@@ -1,6 +1,6 @@
 --- stderr
 error[E0334]: the import `util` is never used
- --> main.wh:1:1
+ --> main.hp:1:1
   |
 1 | import ./util
   | ^^^^^^^^^^^^^

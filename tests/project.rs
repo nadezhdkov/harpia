@@ -1,14 +1,14 @@
-//! The project commands, run through the `whope` binary in a temporary folder: `new`, `init`, and the commands
+//! The project commands, run through the `harpia` binary in a temporary folder: `new`, `init`, and the commands
 //! that work on the project when given no file.
 
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use whope::driver::{self, WorkDir};
+use harpia::driver::{self, WorkDir};
 
-fn whope(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_whope"))
+fn harpia(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_harpia"))
         .args(args)
         .current_dir(dir)
         .output()
@@ -32,26 +32,26 @@ fn work() -> WorkDir {
 #[test]
 fn new_creates_a_project_that_checks_and_is_formatted() {
     let work = work();
-    let out = whope(&work.path, &["new", "hello-app"]);
+    let out = harpia(&work.path, &["new", "hello-app"]);
     assert!(out.status.success(), "{}", stderr(&out));
     let project = work.path.join("hello-app");
-    for file in ["whope.toml", "main.wh", ".gitignore"] {
+    for file in ["harpia.toml", "main.hp", ".gitignore"] {
         assert!(project.join(file).is_file(), "{file} was not created");
     }
-    assert!(stderr(&whope(&project, &["check"])).is_empty());
-    let fmt = whope(&project, &["fmt", "--check"]);
+    assert!(stderr(&harpia(&project, &["check"])).is_empty());
+    let fmt = harpia(&project, &["fmt", "--check"]);
     assert!(fmt.status.success(), "{}{}", stdout(&fmt), stderr(&fmt));
 }
 
 #[test]
 fn new_refuses_a_bad_name_and_an_existing_folder() {
     let work = work();
-    let out = whope(&work.path, &["new", "My App"]);
+    let out = harpia(&work.path, &["new", "My App"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(stderr(&out).contains("not a valid package name"));
 
     fs::create_dir(work.path.join("taken")).unwrap();
-    let out = whope(&work.path, &["new", "taken"]);
+    let out = harpia(&work.path, &["new", "taken"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("already exists"));
 }
@@ -62,24 +62,24 @@ fn init_uses_the_folder_name_and_keeps_existing_files() {
     let folder = work.path.join("tool");
     fs::create_dir(&folder).unwrap();
     fs::write(
-        folder.join("main.wh"),
+        folder.join("main.hp"),
         "fn main() {\n    print(\"mine\")\n}\n",
     )
     .unwrap();
 
-    let out = whope(&folder, &["init"]);
+    let out = harpia(&folder, &["init"]);
     assert!(out.status.success(), "{}", stderr(&out));
-    let manifest = fs::read_to_string(folder.join("whope.toml")).unwrap();
+    let manifest = fs::read_to_string(folder.join("harpia.toml")).unwrap();
     assert!(manifest.contains("name = \"tool\""), "{manifest}");
     assert!(
-        fs::read_to_string(folder.join("main.wh"))
+        fs::read_to_string(folder.join("main.hp"))
             .unwrap()
             .contains("mine")
     );
 
-    let again = whope(&folder, &["init"]);
+    let again = harpia(&folder, &["init"]);
     assert_eq!(again.status.code(), Some(1));
-    assert!(stderr(&again).contains("already has a whope.toml"));
+    assert!(stderr(&again).contains("already has a harpia.toml"));
 }
 
 #[test]
@@ -87,11 +87,11 @@ fn init_needs_a_valid_name() {
     let work = work();
     let folder = work.path.join("My Folder");
     fs::create_dir(&folder).unwrap();
-    let out = whope(&folder, &["init"]);
+    let out = harpia(&folder, &["init"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(stderr(&out).contains("--name"));
 
-    let named = whope(&folder, &["init", "--name", "tool"]);
+    let named = harpia(&folder, &["init", "--name", "tool"]);
     assert!(named.status.success(), "{}", stderr(&named));
 }
 
@@ -102,16 +102,16 @@ fn commands_find_the_project_from_a_subfolder() {
         return;
     }
     let work = work();
-    assert!(whope(&work.path, &["new", "demo"]).status.success());
+    assert!(harpia(&work.path, &["new", "demo"]).status.success());
     let project = work.path.join("demo");
     let deep = project.join("src").join("deep");
     fs::create_dir_all(&deep).unwrap();
 
-    let run = whope(&deep, &["run"]);
+    let run = harpia(&deep, &["run"]);
     assert!(run.status.success(), "{}", stderr(&run));
     assert_eq!(stdout(&run), "Hello from demo!\n");
 
-    let build = whope(&deep, &["build"]);
+    let build = harpia(&deep, &["build"]);
     assert!(build.status.success(), "{}", stderr(&build));
     let exe = project
         .join("target")
@@ -123,7 +123,7 @@ fn commands_find_the_project_from_a_subfolder() {
         "Hello from demo!\n"
     );
 
-    let test = whope(&deep, &["test"]);
+    let test = harpia(&deep, &["test"]);
     assert!(test.status.success(), "{}", stderr(&test));
     assert!(stdout(&test).contains("0 passed; 0 failed"));
 }
@@ -131,14 +131,14 @@ fn commands_find_the_project_from_a_subfolder() {
 #[test]
 fn a_named_file_still_works_inside_a_project() {
     let work = work();
-    assert!(whope(&work.path, &["new", "demo"]).status.success());
+    assert!(harpia(&work.path, &["new", "demo"]).status.success());
     let project = work.path.join("demo");
     fs::write(
-        project.join("other.wh"),
+        project.join("other.hp"),
         "fn main() {\n    let x: int = \"no\"\n}\n",
     )
     .unwrap();
-    let out = whope(&project, &["check", "other.wh"]);
+    let out = harpia(&project, &["check", "other.hp"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("E0202"));
 }
@@ -147,14 +147,14 @@ fn a_named_file_still_works_inside_a_project() {
 fn without_a_manifest_the_commands_say_so() {
     let work = work();
     for command in ["run", "build", "check", "test", "fmt"] {
-        let out = whope(&work.path, &[command]);
+        let out = harpia(&work.path, &[command]);
         assert_eq!(out.status.code(), Some(1), "{command}");
         let message = stderr(&out);
         assert!(
-            message.contains("there is no `whope.toml`"),
+            message.contains("there is no `harpia.toml`"),
             "{command}: {message}"
         );
-        assert!(message.contains("whope new"), "{command}: {message}");
+        assert!(message.contains("harpia new"), "{command}: {message}");
     }
 }
 
@@ -162,29 +162,29 @@ fn without_a_manifest_the_commands_say_so() {
 fn a_bad_manifest_is_reported_with_its_code() {
     let work = work();
     fs::write(
-        work.path.join("whope.toml"),
+        work.path.join("harpia.toml"),
         "[package]\nname = \"Bad Name\"\nversion = \"0.1.0\"\n",
     )
     .unwrap();
-    let out = whope(&work.path, &["check"]);
+    let out = harpia(&work.path, &["check"]);
     assert_eq!(out.status.code(), Some(1));
     let message = stderr(&out);
     assert!(message.contains("error[E0302]"), "{message}");
-    assert!(message.contains("whope.toml:2:8"), "{message}");
+    assert!(message.contains("harpia.toml:2:8"), "{message}");
 }
 
 #[test]
 fn a_project_without_an_entry_file_says_so() {
     let work = work();
     fs::write(
-        work.path.join("whope.toml"),
+        work.path.join("harpia.toml"),
         "[package]\nname = \"empty\"\nversion = \"0.1.0\"\n",
     )
     .unwrap();
-    let out = whope(&work.path, &["check"]);
+    let out = harpia(&work.path, &["check"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        stderr(&out).contains("has no `main.wh`"),
+        stderr(&out).contains("has no `main.hp`"),
         "{}",
         stderr(&out)
     );
@@ -193,48 +193,48 @@ fn a_project_without_an_entry_file_says_so() {
 #[test]
 fn fmt_formats_the_whole_project_and_leaves_the_output_folder_alone() {
     let work = work();
-    assert!(whope(&work.path, &["new", "demo"]).status.success());
+    assert!(harpia(&work.path, &["new", "demo"]).status.success());
     let project = work.path.join("demo");
     fs::create_dir_all(project.join("lib")).unwrap();
     fs::create_dir_all(project.join("target")).unwrap();
     let messy = "fn   helper( ){\nprint(  1 )\n}\n";
-    fs::write(project.join("lib").join("util.wh"), messy).unwrap();
-    fs::write(project.join("target").join("generated.wh"), messy).unwrap();
+    fs::write(project.join("lib").join("util.hp"), messy).unwrap();
+    fs::write(project.join("target").join("generated.hp"), messy).unwrap();
 
-    let check = whope(&project, &["fmt", "--check"]);
+    let check = harpia(&project, &["fmt", "--check"]);
     assert_eq!(check.status.code(), Some(1));
     assert!(
-        stdout(&check).contains("util.wh: not formatted"),
+        stdout(&check).contains("util.hp: not formatted"),
         "{}",
         stdout(&check)
     );
     assert!(
-        !stdout(&check).contains("generated.wh"),
+        !stdout(&check).contains("generated.hp"),
         "{}",
         stdout(&check)
     );
 
-    assert!(whope(&project, &["fmt"]).status.success());
+    assert!(harpia(&project, &["fmt"]).status.success());
     assert_eq!(
-        fs::read_to_string(project.join("lib").join("util.wh")).unwrap(),
+        fs::read_to_string(project.join("lib").join("util.hp")).unwrap(),
         "fn helper() {\n    print(1)\n}\n"
     );
     assert_eq!(
-        fs::read_to_string(project.join("target").join("generated.wh")).unwrap(),
+        fs::read_to_string(project.join("target").join("generated.hp")).unwrap(),
         messy
     );
-    assert!(whope(&project, &["fmt", "--check"]).status.success());
+    assert!(harpia(&project, &["fmt", "--check"]).status.success());
 }
 
 #[test]
 fn fmt_takes_folders() {
     let work = work();
     fs::create_dir_all(work.path.join("a").join("b")).unwrap();
-    fs::write(work.path.join("a").join("b").join("x.wh"), "fn f(){}\n").unwrap();
-    let out = whope(&work.path, &["fmt", "a"]);
+    fs::write(work.path.join("a").join("b").join("x.hp"), "fn f(){}\n").unwrap();
+    let out = harpia(&work.path, &["fmt", "a"]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(
-        fs::read_to_string(work.path.join("a").join("b").join("x.wh")).unwrap(),
+        fs::read_to_string(work.path.join("a").join("b").join("x.hp")).unwrap(),
         "fn f() {}\n"
     );
 }

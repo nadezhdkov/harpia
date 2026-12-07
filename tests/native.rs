@@ -1,16 +1,16 @@
 //! Programs that call C (`extern "c" fn`): the libraries a project links, and the C that is generated.
 //!
-//! The C functions of the C library and the maths library are covered by the golden tests (`tests/run/extern_c.wh`);
+//! The C functions of the C library and the maths library are covered by the golden tests (`tests/run/extern_c.hp`);
 //! here the C library is one of the project's own, built by the C compiler of the machine.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use whope::driver::{self, WorkDir};
+use harpia::driver::{self, WorkDir};
 
-fn whope(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_whope"))
+fn harpia(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_harpia"))
         .args(args)
         .current_dir(dir)
         .output()
@@ -21,10 +21,10 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// The flags the library was built with (`$WHOPE_CFLAGS`, the sanitizers in CI): the C program that uses it needs
+/// The flags the library was built with (`$HARPIA_CFLAGS`, the sanitizers in CI): the C program that uses it needs
 /// them to link.
 fn cflags() -> Vec<String> {
-    std::env::var("WHOPE_CFLAGS")
+    std::env::var("HARPIA_CFLAGS")
         .map(|flags| flags.split_whitespace().map(str::to_string).collect())
         .unwrap_or_default()
 }
@@ -76,11 +76,11 @@ fn project_with_library(manifest_link: &str) -> Option<(WorkDir, PathBuf)> {
         .ok()?;
     assert!(archived.status.success(), "{}", text(&archived.stderr));
     fs::write(
-        root.join("whope.toml"),
+        root.join("harpia.toml"),
         format!("[package]\nname = \"native\"\nversion = \"0.1.0\"\n\n{manifest_link}"),
     )
     .unwrap();
-    fs::write(root.join("main.wh"), MAIN_WH).unwrap();
+    fs::write(root.join("main.hp"), MAIN_WH).unwrap();
     Some((work, root))
 }
 
@@ -92,16 +92,16 @@ fn a_project_links_a_library_of_its_own() {
         eprintln!("skipping: no C compiler or `ar`, or Windows");
         return;
     };
-    let run = whope(&root, &["run"]);
+    let run = harpia(&root, &["run"]);
     assert!(run.status.success(), "{}", text(&run.stderr));
     assert_eq!(text(&run.stdout), "5\nnative\n3\n");
 
     // From a folder below the project, the library is found from the project's root.
     fs::create_dir_all(root.join("src")).unwrap();
-    let run = whope(&root.join("src"), &["run"]);
+    let run = harpia(&root.join("src"), &["run"]);
     assert!(run.status.success(), "{}", text(&run.stderr));
 
-    let build = whope(&root, &["build"]);
+    let build = harpia(&root, &["build"]);
     assert!(build.status.success(), "{}", text(&build.stderr));
     let exe = root.join("target").join("native");
     let ran = Command::new(exe).output().unwrap();
@@ -115,10 +115,10 @@ fn a_file_outside_a_project_takes_its_libraries_from_the_environment() {
         return;
     };
     // Without the library the link fails, and says where libraries are asked for.
-    let lonely = root.join("vendor").join("lonely.wh");
+    let lonely = root.join("vendor").join("lonely.hp");
     fs::write(&lonely, MAIN_WH).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_whope"))
-        .args(["run", "lonely.wh"])
+    let out = Command::new(env!("CARGO_BIN_EXE_harpia"))
+        .args(["run", "lonely.hp"])
         .current_dir(root.join("vendor"))
         .output()
         .unwrap();
@@ -131,12 +131,12 @@ fn a_file_outside_a_project_takes_its_libraries_from_the_environment() {
 
     // The manifest of the project above applies to it, so use a copy outside the project.
     let outside = WorkDir::new().ok().unwrap();
-    fs::write(outside.path.join("lonely.wh"), MAIN_WH).unwrap();
+    fs::write(outside.path.join("lonely.hp"), MAIN_WH).unwrap();
     let libs = root.join("vendor").display().to_string();
-    let out = Command::new(env!("CARGO_BIN_EXE_whope"))
-        .args(["run", "lonely.wh"])
+    let out = Command::new(env!("CARGO_BIN_EXE_harpia"))
+        .args(["run", "lonely.hp"])
         .current_dir(&outside.path)
-        .env("WHOPE_LDFLAGS", format!("-L{libs} -lgreet"))
+        .env("HARPIA_LDFLAGS", format!("-L{libs} -lgreet"))
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", text(&out.stderr));
@@ -151,23 +151,23 @@ fn a_missing_library_says_where_libraries_are_asked_for() {
     let root = work.path.join("demo");
     fs::create_dir_all(&root).unwrap();
     fs::write(
-        root.join("whope.toml"),
-        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[link]\nlibs = [\"whope_no_such_library\"]\n",
+        root.join("harpia.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[link]\nlibs = [\"harpia_no_such_library\"]\n",
     )
     .unwrap();
     fs::write(
-        root.join("main.wh"),
+        root.join("main.hp"),
         "extern \"c\" fn abs(n: c_int) -> c_int\n\nfn main() {\n    unsafe {\n        print(int(abs(-1)))\n    }\n}\n",
     )
     .unwrap();
     if driver::c_compiler().is_none() {
         return;
     }
-    let out = whope(&root, &["run"]);
+    let out = harpia(&root, &["run"]);
     assert!(!out.status.success());
     let message = text(&out.stderr);
     assert!(message.contains("[link]"), "{message}");
-    assert!(message.contains("whope_no_such_library"), "{message}");
+    assert!(message.contains("harpia_no_such_library"), "{message}");
 }
 
 #[test]
@@ -176,34 +176,34 @@ fn the_generated_c_has_a_unit_for_the_c_functions() {
         .ok()
         .expect("cannot create a temporary directory");
     fs::write(
-        work.path.join("a.wh"),
+        work.path.join("a.hp"),
         "extern \"c\" fn abs(n: c_int) -> c_int\nextern \"c\" fn getenv(name: *c_char) -> *c_char\n\nfn main() {\n    unsafe {\n        print(int(abs(-1)))\n        print(is_null(getenv(\"A\")))\n    }\n}\n",
     )
     .unwrap();
-    let out = whope(&work.path, &["inspect", "a.wh", "--emit-c"]);
+    let out = harpia(&work.path, &["inspect", "a.hp", "--emit-c"]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     let c = text(&out.stdout);
     // The C functions are declared as the program wrote them, in the unit that includes no system header...
     assert!(
-        c.starts_with("#ifdef WHOPE_EXTERN_UNIT\n"),
+        c.starts_with("#ifdef HARPIA_EXTERN_UNIT\n"),
         "{}",
         &c[..200.min(c.len())]
     );
     assert!(c.contains("extern int abs(int);"), "{c}");
     assert!(c.contains("extern char * getenv(char *);"), "{c}");
     assert!(
-        c.contains("int wh_fn_abs(int p0) { return abs(p0); }"),
+        c.contains("int hp_fn_abs(int p0) { return abs(p0); }"),
         "{c}"
     );
     // ...and the program calls the wrappers, whose names clash with nothing.
-    assert!(c.contains("wh_fn_abs(("), "{c}");
+    assert!(c.contains("hp_fn_abs(("), "{c}");
     // A string lent to C is a counted copy, released when the statement ends.
-    assert!(c.contains("wh_lend_cstr(WH_STR(\"A\"))"), "{c}");
+    assert!(c.contains("hp_lend_cstr(HP_STR(\"A\"))"), "{c}");
 
     // A program that calls no C has no such unit.
-    fs::write(work.path.join("b.wh"), "fn main() {\n    print(1)\n}\n").unwrap();
-    let out = whope(&work.path, &["inspect", "b.wh", "--emit-c"]);
-    assert!(!text(&out.stdout).contains("WHOPE_EXTERN_UNIT"));
+    fs::write(work.path.join("b.hp"), "fn main() {\n    print(1)\n}\n").unwrap();
+    let out = harpia(&work.path, &["inspect", "b.hp", "--emit-c"]);
+    assert!(!text(&out.stdout).contains("HARPIA_EXTERN_UNIT"));
 }
 
 #[test]
@@ -212,19 +212,19 @@ fn the_tools_know_extern_functions() {
         .ok()
         .expect("cannot create a temporary directory");
     let source = "extern \"c\" fn abs(n: c_int) -> c_int\n\nfn main() {\n    unsafe {\n        print(int(abs(-1)))\n    }\n}\n";
-    fs::write(work.path.join("a.wh"), source).unwrap();
-    // `whope fmt --check` accepts it, and `whope check` needs no C compiler.
+    fs::write(work.path.join("a.hp"), source).unwrap();
+    // `harpia fmt --check` accepts it, and `harpia check` needs no C compiler.
     assert!(
-        whope(&work.path, &["fmt", "--check", "a.wh"])
+        harpia(&work.path, &["fmt", "--check", "a.hp"])
             .status
             .success()
     );
-    assert!(whope(&work.path, &["check", "a.wh"]).status.success());
-    let hir = whope(&work.path, &["inspect", "a.wh", "--hir"]);
+    assert!(harpia(&work.path, &["check", "a.hp"]).status.success());
+    let hir = harpia(&work.path, &["inspect", "a.hp", "--hir"]);
     assert!(hir.status.success(), "{}", text(&hir.stderr));
 }
 
-// ---- Exporting (phase 8b): whope functions that C calls ----
+// ---- Exporting (phase 8b): Harpia functions that C calls ----
 
 const API_WH: &str = "// A library for C.\n\
 extern \"c\" fn api_add(a: c_int, b: c_int) -> c_int {\n\
@@ -249,17 +249,17 @@ int main(void) {\n\
     printf(\"%d\\n\", api_add(2, 3));\n\
     char *s = api_greet(\"C\");\n\
     printf(\"%s\\n\", s);\n\
-    whope_free(s);\n\
+    harpia_free(s);\n\
     printf(\"%zu\\n\", api_words(\"a b c d\"));\n\
     return 0;\n\
 }\n";
 
-/// A folder with `api.wh` and the C program that uses it.
+/// A folder with `api.hp` and the C program that uses it.
 fn export_folder() -> (WorkDir, PathBuf) {
     let work = WorkDir::new().ok().unwrap();
     let dir = work.path.join("lib");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("api.wh"), API_WH).unwrap();
+    fs::write(dir.join("api.hp"), API_WH).unwrap();
     fs::write(dir.join("use.c"), USE_C).unwrap();
     (work, dir)
 }
@@ -273,7 +273,7 @@ fn a_library_is_built_with_its_header_and_called_from_c() {
     let (_work, dir) = export_folder();
 
     // Static: the library, the header, and nothing else is needed but the C and maths libraries.
-    let built = whope(&dir, &["build", "--lib", "api.wh"]);
+    let built = harpia(&dir, &["build", "--lib", "api.hp"]);
     assert!(built.status.success(), "{}", text(&built.stderr));
     assert!(dir.join("libapi.a").exists());
     let header = fs::read_to_string(dir.join("api.h")).unwrap();
@@ -281,8 +281,8 @@ fn a_library_is_built_with_its_header_and_called_from_c() {
         "int api_add(int a, int b);",
         "char * api_greet(char * name);",
         "size_t api_words(char * text);",
-        "void whope_free(void *pointer);",
-        "#ifndef WHOPE_API_H",
+        "void harpia_free(void *pointer);",
+        "#ifndef HARPIA_API_H",
         "extern \"C\" {",
     ] {
         assert!(header.contains(line), "missing `{line}` in\n{header}");
@@ -301,7 +301,7 @@ fn a_library_is_built_with_its_header_and_called_from_c() {
     assert_eq!(text(&ran.stdout), "5\nhello, C!\n4\n");
 
     // Shared.
-    let shared = whope(&dir, &["build", "--lib", "--shared", "api.wh"]);
+    let shared = harpia(&dir, &["build", "--lib", "--shared", "api.hp"]);
     assert!(shared.status.success(), "{}", text(&shared.stderr));
     let name = driver::LibKind::Shared.file_name("api");
     assert!(dir.join(&name).exists(), "no {name}");
@@ -328,24 +328,24 @@ fn a_project_builds_its_library_into_target() {
     let root = work.path.join("mylib");
     fs::create_dir_all(&root).unwrap();
     fs::write(
-        root.join("whope.toml"),
+        root.join("harpia.toml"),
         "[package]\nname = \"mylib\"\nversion = \"0.1.0\"\n",
     )
     .unwrap();
-    fs::write(root.join("main.wh"), API_WH).unwrap();
+    fs::write(root.join("main.hp"), API_WH).unwrap();
     fs::create_dir_all(root.join("src")).unwrap();
-    let built = whope(&root.join("src"), &["build", "--lib"]);
+    let built = harpia(&root.join("src"), &["build", "--lib"]);
     assert!(built.status.success(), "{}", text(&built.stderr));
     assert!(root.join("target").join("libmylib.a").exists());
     let header = fs::read_to_string(root.join("target").join("mylib.h")).unwrap();
-    assert!(header.contains("#ifndef WHOPE_MYLIB_H"), "{header}");
+    assert!(header.contains("#ifndef HARPIA_MYLIB_H"), "{header}");
 }
 
 #[test]
 fn a_library_must_export_something() {
     let work = WorkDir::new().ok().unwrap();
-    fs::write(work.path.join("empty.wh"), "fn main() { print(1) }\n").unwrap();
-    let built = whope(&work.path, &["build", "--lib", "empty.wh"]);
+    fs::write(work.path.join("empty.hp"), "fn main() { print(1) }\n").unwrap();
+    let built = harpia(&work.path, &["build", "--lib", "empty.hp"]);
     assert!(!built.status.success());
     let stderr = text(&built.stderr);
     assert!(stderr.contains("E0314"), "{stderr}");
@@ -355,23 +355,23 @@ fn a_library_must_export_something() {
 #[test]
 fn a_library_has_no_main_to_run() {
     let work = WorkDir::new().ok().unwrap();
-    fs::write(work.path.join("api.wh"), API_WH).unwrap();
+    fs::write(work.path.join("api.hp"), API_WH).unwrap();
     // It checks: the file is a library.
-    let checked = whope(&work.path, &["check", "api.wh"]);
+    let checked = harpia(&work.path, &["check", "api.hp"]);
     assert!(checked.status.success(), "{}", text(&checked.stderr));
     // It does not run, and the error says what to do.
-    let run = whope(&work.path, &["run", "api.wh"]);
+    let run = harpia(&work.path, &["run", "api.hp"]);
     assert!(!run.status.success());
     let stderr = text(&run.stderr);
     assert!(stderr.contains("E0212"), "{stderr}");
-    assert!(stderr.contains("whope build --lib"), "{stderr}");
+    assert!(stderr.contains("harpia build --lib"), "{stderr}");
 }
 
 #[test]
 fn the_library_flags_need_a_library() {
     let work = WorkDir::new().ok().unwrap();
-    fs::write(work.path.join("api.wh"), API_WH).unwrap();
-    let built = whope(&work.path, &["build", "--shared", "api.wh"]);
+    fs::write(work.path.join("api.hp"), API_WH).unwrap();
+    let built = harpia(&work.path, &["build", "--shared", "api.hp"]);
     assert_eq!(built.status.code(), Some(2));
     assert!(text(&built.stderr).contains("go with `--lib`"));
 }
@@ -380,21 +380,21 @@ fn the_library_flags_need_a_library() {
 fn the_exports_are_in_the_unit_without_system_headers() {
     let work = WorkDir::new().ok().unwrap();
     fs::write(
-        work.path.join("api.wh"),
+        work.path.join("api.hp"),
         format!("{API_WH}\nfn main() {{}}\n"),
     )
     .unwrap();
-    let out = whope(&work.path, &["inspect", "api.wh", "--emit-c"]);
+    let out = harpia(&work.path, &["inspect", "api.hp", "--emit-c"]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     let c = text(&out.stdout);
     let unit = c.split("#else").next().unwrap();
-    assert!(unit.starts_with("#ifdef WHOPE_EXTERN_UNIT"), "{unit}");
+    assert!(unit.starts_with("#ifdef HARPIA_EXTERN_UNIT"), "{unit}");
     assert!(
         unit.contains(
-            "int api_add(int p0, int p1) { wh_lib_ready(); return wh_fn_api_add(p0, p1); }"
+            "int api_add(int p0, int p1) { hp_lib_ready(); return hp_fn_api_add(p0, p1); }"
         )
     );
-    assert!(unit.contains("void whope_free(void *p) { free(p); }"));
+    assert!(unit.contains("void harpia_free(void *p) { free(p); }"));
     assert!(!unit.contains("#include <stdio.h>"), "{unit}");
 }
 
@@ -409,11 +409,11 @@ const WIPE_C: &str = r#"
 #include <stdlib.h>
 static void spy_free(void *p);
 #define free(p) spy_free(p)
-#include "whope_rt.h"
+#include "harpia_rt.h"
 #undef free
 static int secrets_freed = 0, secrets_clean = 0, plain_freed = 0;
 static void spy_free(void *p) {
-    wh_hdr *h = p;
+    hp_hdr *h = p;
     if (h->wipe) {
         const unsigned char *data = (const unsigned char *)(h + 1);
         int clean = 1;
@@ -427,22 +427,22 @@ static void spy_free(void *p) {
 }
 int main(void) {
     /* One owner: wiped when released. */
-    wh_str a = wh_secrets_wrap(WH_STR("hunter2"));
-    wh_str_release(a);
+    hp_str a = hp_secrets_wrap(HP_STR("hunter2"));
+    hp_str_release(a);
     /* Two owners: nothing is freed, nor wiped, until the last lets go. */
-    wh_str b = wh_secrets_wrap(WH_STR("another secret"));
-    wh_str_retain(b);
-    wh_str_release(b);
+    hp_str b = hp_secrets_wrap(HP_STR("another secret"));
+    hp_str_retain(b);
+    hp_str_release(b);
     printf("after one release: %d\n", secrets_freed);
-    wh_str_release(b);
+    hp_str_release(b);
     /* An ordinary string is not touched. */
-    wh_str c = wh_str_new(5);
-    wh_str_release(c);
+    hp_str c = hp_str_new(5);
+    hp_str_release(c);
     /* Equal lengths take the compare path; different lengths are not equal. */
-    wh_str x = wh_secrets_wrap(WH_STR("abc")), y = wh_secrets_wrap(WH_STR("abd"));
-    printf("equal: %d %d %d\n", wh_secrets_equal(x, x), wh_secrets_equal(x, y), wh_secrets_equal(x, WH_STR("ab")));
-    wh_str_release(x);
-    wh_str_release(y);
+    hp_str x = hp_secrets_wrap(HP_STR("abc")), y = hp_secrets_wrap(HP_STR("abd"));
+    printf("equal: %d %d %d\n", hp_secrets_equal(x, x), hp_secrets_equal(x, y), hp_secrets_equal(x, HP_STR("ab")));
+    hp_str_release(x);
+    hp_str_release(y);
     printf("secrets freed %d, clean %d, plain %d\n", secrets_freed, secrets_clean, plain_freed);
     return 0;
 }

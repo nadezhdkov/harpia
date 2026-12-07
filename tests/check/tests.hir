@@ -6,7 +6,7 @@ Fn adds()
   If:void
     Cond(not:bool(==:bool(call add:int(1, 2), 3)))
     Then
-      assert_failed(interpolate("add(1, 2) == 3", "\n  --> tests/check/tests.wh:6:5"))
+      assert_failed(interpolate("add(1, 2) == 3", "\n  --> tests/check/tests.hp:6:5"))
   Block:void
     Let _left: int(call add:int(2, 2))
     Let _right: int(4)
@@ -20,7 +20,7 @@ Fn adds()
             _left
             "\n  right: "
             _right
-            "\n  --> tests/check/tests.wh:7:5"
+            "\n  --> tests/check/tests.hp:7:5"
 
 @test
 Fn can_fail() -> !void
@@ -37,7 +37,7 @@ Fn can_fail() -> !void
             _left
             "\n  right: "
             _right
-            "\n  --> tests/check/tests.wh:12:5"
+            "\n  --> tests/check/tests.hp:12:5"
 
 Fn main()
   print(call add:int(1, 1), sep(" "), end("\n"))

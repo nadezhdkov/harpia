@@ -1,4 +1,4 @@
-// The kinds of recursion `whope inspect --recursion` tells apart.
+// The kinds of recursion `harpia inspect --recursion` tells apart.
 
 // Linear, not tail recursive: the multiplication waits for the call.
 fn factorial(n: int) -> int {

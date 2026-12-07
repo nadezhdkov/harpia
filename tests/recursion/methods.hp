@@ -1,4 +1,4 @@
-// Methods, objects and interfaces in `whope inspect --recursion`.
+// Methods, objects and interfaces in `harpia inspect --recursion`.
 
 class Node {
     value: int

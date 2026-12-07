@@ -69,7 +69,7 @@ pub enum Type {
     Error,
 }
 
-/// The types C has and whope names with a `c_` prefix.
+/// The types C has and Harpia names with a `c_` prefix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CType {
     /// Only behind a pointer: `*c_void`.
@@ -105,7 +105,7 @@ impl CType {
         CType::Double,
     ];
 
-    /// The name in whope.
+    /// The name in harpia.
     pub fn name(self) -> &'static str {
         match self {
             CType::Void => "c_void",
@@ -720,13 +720,13 @@ pub enum Builtin {
     /// `e.message` of an `Error`.
     ErrorMessage(Box<Expr>),
     /// A method of `string` (and `join` of a `[]string`), run by the runtime function
-    /// `wh_str_<op>`: `recv` first, then `args`.
+    /// `hp_str_<op>`: `recv` first, then `args`.
     StrOp {
         op: &'static str,
         recv: Box<Expr>,
         args: Vec<Expr>,
     },
-    /// A function of the standard library, run by the runtime function `wh_<name>`.
+    /// A function of the standard library, run by the runtime function `hp_<name>`.
     Std {
         name: &'static str,
         args: Vec<Expr>,

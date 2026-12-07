@@ -1,19 +1,19 @@
-//! Golden tests: each `.wh` file has a file next to it with the expected output.
+//! Golden tests: each `.hp` file has a file next to it with the expected output.
 //!
-//! - `tests/lexer/*.tokens`: `whope inspect --tokens`, errors included;
-//! - `tests/parser/*.ast`: `whope inspect --ast`;
-//! - `tests/check/*.hir`: `whope inspect --hir`, the checked program or its errors;
-//! - `tests/recursion/*.rec`: `whope inspect --recursion`, the recursion report or the errors;
-//! - `tests/project/*.out`: what `whope.toml` files (`*.toml`) make of the manifest reader;
-//! - `tests/fmt/*.out`: what `whope fmt` makes of the file, or its errors;
-//! - `tests/test/*.out`: what `whope test` prints for the file's `@test` functions;
+//! - `tests/lexer/*.tokens`: `harpia inspect --tokens`, errors included;
+//! - `tests/parser/*.ast`: `harpia inspect --ast`;
+//! - `tests/check/*.hir`: `harpia inspect --hir`, the checked program or its errors;
+//! - `tests/recursion/*.rec`: `harpia inspect --recursion`, the recursion report or the errors;
+//! - `tests/project/*.out`: what `harpia.toml` files (`*.toml`) make of the manifest reader;
+//! - `tests/fmt/*.out`: what `harpia fmt` makes of the file, or its errors;
+//! - `tests/test/*.out`: what `harpia test` prints for the file's `@test` functions;
 //! - `tests/run/*.out`: what the compiled program prints. When it fails, the
 //!   file also holds its error output and exit code. A `.in` file next to the
 //!   program is its standard input. Programs run in a temporary directory.
 //!
 //! After an intended change, regenerate them with:
 //!
-//!     WHOPE_BLESS=1 cargo test --test golden
+//!     HARPIA_BLESS=1 cargo test --test golden
 //!
 //! and review the diff before committing.
 
@@ -24,20 +24,20 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use whope::driver::{self, WorkDir};
-use whope::formatter::{self, FormatError};
-use whope::inspect::{self, Stage};
-use whope::parser;
-use whope::project;
-use whope::sema::Purpose;
-use whope::span::SourceFile;
+use harpia::driver::{self, WorkDir};
+use harpia::formatter::{self, FormatError};
+use harpia::inspect::{self, Stage};
+use harpia::parser;
+use harpia::project;
+use harpia::sema::Purpose;
+use harpia::span::SourceFile;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn wh_files(dir: &Path) -> Vec<PathBuf> {
-    files_with(dir, "wh")
+fn hp_files(dir: &Path) -> Vec<PathBuf> {
+    files_with(dir, "hp")
 }
 
 fn files_with(dir: &Path, extension: &str) -> Vec<PathBuf> {
@@ -66,12 +66,12 @@ fn check_golden(dir: &str, extension: &str, stage: Stage) {
 }
 
 fn compare_golden(dir: &str, extension: &str, produce: impl Fn(&Path) -> String) {
-    compare_golden_of(dir, "wh", extension, produce);
+    compare_golden_of(dir, "hp", extension, produce);
 }
 
-/// Like `compare_golden`, for inputs that are not `.wh` files.
+/// Like `compare_golden`, for inputs that are not `.hp` files.
 fn compare_golden_of(dir: &str, input: &str, extension: &str, produce: impl Fn(&Path) -> String) {
-    let bless = env::var_os("WHOPE_BLESS").is_some();
+    let bless = env::var_os("HARPIA_BLESS").is_some();
     let files = files_with(&root().join(dir), input);
     assert!(!files.is_empty(), "no golden inputs found in {dir}");
 
@@ -87,7 +87,7 @@ fn compare_golden_of(dir: &str, input: &str, extension: &str, produce: impl Fn(&
             Ok(expected) if expected == actual => {}
             Ok(expected) => failures.push(first_difference(&path, &expected, &actual)),
             Err(_) => failures.push(format!(
-                "{}: missing {} (run with WHOPE_BLESS=1 to create it)",
+                "{}: missing {} (run with HARPIA_BLESS=1 to create it)",
                 path.display(),
                 expected_path.display()
             )),
@@ -193,7 +193,7 @@ fn run_golden_files() {
     });
 }
 
-/// Runs the `@test` functions of each file, as `whope test` does, and records its report.
+/// Runs the `@test` functions of each file, as `harpia test` does, and records its report.
 #[test]
 fn test_golden_files() {
     if driver::c_compiler().is_none() {
@@ -215,7 +215,7 @@ fn test_golden_files() {
 /// Every example program is written in the language as it is today, so it checks without errors.
 #[test]
 fn examples_check_without_errors() {
-    for path in wh_files(&root().join("examples")) {
+    for path in hp_files(&root().join("examples")) {
         let file = load(&path);
         if let Err(diagnostics) = driver::check(&file) {
             let errors: Vec<String> = diagnostics.iter().map(|d| d.render(&file)).collect();
@@ -226,7 +226,7 @@ fn examples_check_without_errors() {
 
 #[test]
 fn examples_parse_without_errors() {
-    for path in wh_files(&root().join("examples")) {
+    for path in hp_files(&root().join("examples")) {
         let file = load(&path);
         let result = parser::parse(&file.text);
         let errors: Vec<String> = result.diagnostics.iter().map(|d| d.render(&file)).collect();
@@ -248,7 +248,7 @@ fn formatting_is_stable() {
         "tests/run",
         "examples",
     ] {
-        inputs.extend(wh_files(&root().join(dir)));
+        inputs.extend(hp_files(&root().join(dir)));
     }
     for path in inputs {
         let text = fs::read_to_string(&path).unwrap();
@@ -264,16 +264,16 @@ fn formatting_is_stable() {
     }
 }
 
-/// The examples are what people read first, so they are written the way `whope fmt` writes them.
+/// The examples are what people read first, so they are written the way `harpia fmt` writes them.
 #[test]
 fn examples_are_formatted() {
-    for path in wh_files(&root().join("examples")) {
+    for path in hp_files(&root().join("examples")) {
         let text = fs::read_to_string(&path).unwrap();
         let formatted = formatter::format(&text).ok().unwrap();
         assert_eq!(
             text,
             formatted,
-            "{} is not formatted: run `whope fmt`",
+            "{} is not formatted: run `harpia fmt`",
             path.display()
         );
     }
@@ -284,12 +284,12 @@ fn examples_are_formatted() {
 /// what is left checks, the recursion report must not panic either.
 #[test]
 fn compiler_survives_every_truncation() {
-    let mut inputs = wh_files(&root().join("tests/parser"));
-    inputs.extend(wh_files(&root().join("tests/check")));
-    inputs.extend(wh_files(&root().join("tests/recursion")));
-    inputs.extend(wh_files(&root().join("tests/test")));
-    inputs.extend(wh_files(&root().join("tests/run")));
-    inputs.extend(wh_files(&root().join("examples")));
+    let mut inputs = hp_files(&root().join("tests/parser"));
+    inputs.extend(hp_files(&root().join("tests/check")));
+    inputs.extend(hp_files(&root().join("tests/recursion")));
+    inputs.extend(hp_files(&root().join("tests/test")));
+    inputs.extend(hp_files(&root().join("tests/run")));
+    inputs.extend(hp_files(&root().join("examples")));
     for path in inputs {
         let text = fs::read_to_string(&path).unwrap();
         for (end, _) in text.char_indices() {
@@ -297,8 +297,8 @@ fn compiler_survives_every_truncation() {
             if parsed.diagnostics.is_empty() {
                 let _ = formatter::format(&text[..end]);
             }
-            if let Some(program) = whope::sema::check(&parsed.program).program {
-                let _ = whope::recursion::report(&program, &SourceFile::new("t.wh", &text[..end]));
+            if let Some(program) = harpia::sema::check(&parsed.program).program {
+                let _ = harpia::recursion::report(&program, &SourceFile::new("t.hp", &text[..end]));
             }
         }
     }
@@ -308,16 +308,16 @@ fn compiler_survives_every_truncation() {
 /// without panicking.
 #[test]
 fn checked_programs_emit_c() {
-    let mut inputs = wh_files(&root().join("tests/check"));
-    inputs.extend(wh_files(&root().join("tests/run")));
-    inputs.extend(wh_files(&root().join("tests/test")));
-    inputs.extend(wh_files(&root().join("examples")));
+    let mut inputs = hp_files(&root().join("tests/check"));
+    inputs.extend(hp_files(&root().join("tests/run")));
+    inputs.extend(hp_files(&root().join("tests/test")));
+    inputs.extend(hp_files(&root().join("examples")));
     for path in inputs {
         let file = load(&path);
         let _ = driver::compile_to_c(&file);
         let _ = inspect::report(&file, Stage::Recursion);
         if let Ok(program) = driver::check_for(&file, Purpose::Test) {
-            let _ = whope::cgen::emit_tests(&program);
+            let _ = harpia::cgen::emit_tests(&program);
         }
     }
 }

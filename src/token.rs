@@ -91,7 +91,7 @@ macro_rules! puncts {
                 }
             }
 
-            /// The name shown by `whope inspect --tokens`.
+            /// The name shown by `harpia inspect --tokens`.
             pub fn name(self) -> &'static str {
                 match self {
                     $(Punct::$variant => $name),*

@@ -1,4 +1,4 @@
-//! The language server (`whope lsp`), driven the way an editor drives it: JSON-RPC messages with
+//! The language server (`harpia lsp`), driven the way an editor drives it: JSON-RPC messages with
 //! `Content-Length` headers on its stdin and stdout.
 
 use std::fs;
@@ -9,8 +9,8 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
+use harpia::driver::WorkDir;
 use serde_json::{Value, json};
-use whope::driver::WorkDir;
 
 struct Client {
     child: Child,
@@ -21,7 +21,7 @@ struct Client {
 
 impl Client {
     fn start() -> Client {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_whope"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_harpia"))
             .arg("lsp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -121,7 +121,7 @@ impl Client {
     fn open(&mut self, uri: &str, text: &str) {
         self.notify(
             "textDocument/didOpen",
-            json!({"textDocument": {"uri": uri, "languageId": "whope", "version": 1, "text": text}}),
+            json!({"textDocument": {"uri": uri, "languageId": "harpia", "version": 1, "text": text}}),
         );
     }
 
@@ -147,7 +147,7 @@ impl Client {
 }
 
 fn uri(path: &Path) -> String {
-    whope::lsp::uri_of(path)
+    harpia::lsp::uri_of(path)
 }
 
 fn folder() -> (WorkDir, PathBuf) {
@@ -184,7 +184,7 @@ fn it_says_what_it_can_do() {
 #[test]
 fn errors_come_as_the_file_is_typed_and_go_when_it_is_fixed() {
     let (_work, dir) = folder();
-    let file = dir.join("a.wh");
+    let file = dir.join("a.hp");
     fs::write(&file, "").unwrap();
     let uri = uri(&file);
     let mut client = Client::start();
@@ -195,7 +195,7 @@ fn errors_come_as_the_file_is_typed_and_go_when_it_is_fixed() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0]["code"], "E0202");
     assert_eq!(errors[0]["severity"], 1);
-    assert_eq!(errors[0]["source"], "whope");
+    assert_eq!(errors[0]["source"], "harpia");
     assert_eq!(
         errors[0]["range"]["start"],
         json!({"line": 1, "character": 20})
@@ -217,7 +217,7 @@ fn errors_come_as_the_file_is_typed_and_go_when_it_is_fixed() {
 #[test]
 fn hover_says_the_type_of_a_variable_and_the_signature_of_a_function() {
     let (_work, dir) = folder();
-    let file = dir.join("a.wh");
+    let file = dir.join("a.hp");
     fs::write(&file, PROGRAM).unwrap();
     let uri = uri(&file);
     let mut client = Client::start();
@@ -227,7 +227,7 @@ fn hover_says_the_type_of_a_variable_and_the_signature_of_a_function() {
 
     // `total` in `print(total)`, and where it is declared.
     let hover = client.at("textDocument/hover", &uri, 6, 11);
-    assert_eq!(hover["contents"]["value"], "```whope\nlet total: int\n```");
+    assert_eq!(hover["contents"]["value"], "```harpia\nlet total: int\n```");
     assert_eq!(hover["range"]["start"], json!({"line": 6, "character": 10}));
     let def = client.at("textDocument/definition", &uri, 6, 11);
     assert_eq!(def["uri"], json!(uri));
@@ -235,13 +235,13 @@ fn hover_says_the_type_of_a_variable_and_the_signature_of_a_function() {
 
     // A parameter, in the body of the function.
     let hover = client.at("textDocument/hover", &uri, 1, 11);
-    assert_eq!(hover["contents"]["value"], "```whope\nparam a: int\n```");
+    assert_eq!(hover["contents"]["value"], "```harpia\nparam a: int\n```");
 
     // `add` in the call: its signature, and the function it is.
     let hover = client.at("textDocument/hover", &uri, 5, 17);
     assert_eq!(
         hover["contents"]["value"],
-        "```whope\nfn add(a: int, b: int) -> int\n```"
+        "```harpia\nfn add(a: int, b: int) -> int\n```"
     );
     let def = client.at("textDocument/definition", &uri, 5, 17);
     assert_eq!(def["range"]["start"], json!({"line": 0, "character": 3}));
@@ -260,7 +260,7 @@ fn hover_says_the_type_of_a_variable_and_the_signature_of_a_function() {
 #[test]
 fn a_variable_keeps_its_type_when_the_file_has_errors() {
     let (_work, dir) = folder();
-    let file = dir.join("a.wh");
+    let file = dir.join("a.hp");
     fs::write(&file, "").unwrap();
     let uri = uri(&file);
     let mut client = Client::start();
@@ -271,7 +271,7 @@ fn a_variable_keeps_its_type_when_the_file_has_errors() {
     let hover = client.at("textDocument/hover", &uri, 3, 11);
     assert_eq!(
         hover["contents"]["value"],
-        "```whope\nlet name: string\n```"
+        "```harpia\nlet name: string\n```"
     );
     assert_eq!(client.finish(), 0);
 }
@@ -279,7 +279,7 @@ fn a_variable_keeps_its_type_when_the_file_has_errors() {
 #[test]
 fn columns_count_utf16_units() {
     let (_work, dir) = folder();
-    let file = dir.join("a.wh");
+    let file = dir.join("a.hp");
     fs::write(&file, "").unwrap();
     let uri = uri(&file);
     let mut client = Client::start();
@@ -289,7 +289,7 @@ fn columns_count_utf16_units() {
     client.open(&uri, text);
     client.diagnostics(&uri);
     let hover = client.at("textDocument/hover", &uri, 2, 11);
-    assert_eq!(hover["contents"]["value"], "```whope\nlet value: int\n```");
+    assert_eq!(hover["contents"]["value"], "```harpia\nlet value: int\n```");
     let def = client.at("textDocument/definition", &uri, 2, 11);
     assert_eq!(def["range"]["start"], json!({"line": 1, "character": 22}));
     assert_eq!(client.finish(), 0);
@@ -300,17 +300,17 @@ fn project() -> (WorkDir, PathBuf) {
     let root = dir.join("demo");
     fs::create_dir_all(root.join("api")).unwrap();
     fs::write(
-        root.join("whope.toml"),
+        root.join("harpia.toml"),
         "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
     )
     .unwrap();
     fs::write(
-        root.join("api").join("client.wh"),
+        root.join("api").join("client.hp"),
         "pub fn fetch(id: int) -> string = \"item {id}\"\n\npub struct Item {\n    id: int\n}\n",
     )
     .unwrap();
     fs::write(
-        root.join("main.wh"),
+        root.join("main.hp"),
         "import ./api\n\nfn main() {\n    print(api.fetch(3))\n}\n",
     )
     .unwrap();
@@ -320,8 +320,8 @@ fn project() -> (WorkDir, PathBuf) {
 #[test]
 fn it_follows_imports_in_a_project() {
     let (_work, root) = project();
-    let main = root.join("main.wh");
-    let client_file = root.join("api").join("client.wh");
+    let main = root.join("main.hp");
+    let client_file = root.join("api").join("client.hp");
     let main_uri = uri(&main);
     let mut client = Client::start();
     client.initialize();
@@ -332,7 +332,7 @@ fn it_follows_imports_in_a_project() {
     let hover = client.at("textDocument/hover", &main_uri, 3, 15);
     assert_eq!(
         hover["contents"]["value"],
-        "```whope\nfn fetch(id: int) -> string\n```"
+        "```harpia\nfn fetch(id: int) -> string\n```"
     );
     let def = client.at("textDocument/definition", &main_uri, 3, 15);
     assert_eq!(def["uri"], json!(uri(&client_file)));
@@ -361,7 +361,7 @@ fn it_follows_imports_in_a_project() {
 #[test]
 fn an_import_that_is_not_found_is_an_error_at_the_import() {
     let (_work, root) = project();
-    let main = root.join("main.wh");
+    let main = root.join("main.hp");
     let main_uri = uri(&main);
     let mut client = Client::start();
     client.initialize();
@@ -379,7 +379,7 @@ fn an_import_that_is_not_found_is_an_error_at_the_import() {
 #[test]
 fn closing_a_file_clears_its_errors() {
     let (_work, dir) = folder();
-    let file = dir.join("a.wh");
+    let file = dir.join("a.hp");
     fs::write(&file, "").unwrap();
     let uri = uri(&file);
     let mut client = Client::start();
@@ -422,10 +422,10 @@ fn exit_without_shutdown_is_a_failure() {
 fn analysis_survives_every_truncation() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/modules");
     for case in ["scopes", "basic", "err_access"] {
-        let path = root.join(case).join("main.wh");
+        let path = root.join(case).join("main.hp");
         let text = fs::read_to_string(&path).unwrap();
         for (end, _) in text.char_indices() {
-            let analysis = whope::lsp::Analysis::new(
+            let analysis = harpia::lsp::Analysis::new(
                 &path.display().to_string(),
                 text[..end].to_string(),
                 Default::default(),
@@ -439,9 +439,9 @@ fn analysis_survives_every_truncation() {
 
 #[test]
 fn every_place_of_a_program_can_be_asked_about() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/modules/scopes/main.wh");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/modules/scopes/main.hp");
     let text = fs::read_to_string(&path).unwrap();
-    let analysis = whope::lsp::Analysis::new(
+    let analysis = harpia::lsp::Analysis::new(
         &path.display().to_string(),
         text.clone(),
         Default::default(),
@@ -511,7 +511,7 @@ fn complete(client: &mut Client, uri: &str, text: &str) -> Value {
 }
 
 fn file_in(dir: &Path) -> String {
-    let file = dir.join("a.wh");
+    let file = dir.join("a.hp");
     fs::write(&file, "").unwrap();
     uri(&file)
 }
@@ -619,7 +619,7 @@ fn it_completes_the_names_in_scope() {
 #[test]
 fn it_completes_the_members_of_modules() {
     let (_work, root) = project();
-    let main = root.join("main.wh");
+    let main = root.join("main.hp");
     let main_uri = uri(&main);
     let mut client = Client::start();
     client.initialize();
@@ -667,7 +667,7 @@ fn hover_and_definition_know_fields_methods_and_variants() {
 
     // `x` in `print(p.x)`.
     let hover = client.at("textDocument/hover", &uri, 17, 12);
-    assert_eq!(hover["contents"]["value"], "```whope\nx: int\n```");
+    assert_eq!(hover["contents"]["value"], "```harpia\nx: int\n```");
     let def = client.at("textDocument/definition", &uri, 17, 12);
     assert_eq!(def["range"]["start"], json!({"line": 1, "character": 4}));
 
@@ -675,7 +675,7 @@ fn hover_and_definition_know_fields_methods_and_variants() {
     let hover = client.at("textDocument/hover", &uri, 18, 12);
     assert_eq!(
         hover["contents"]["value"],
-        "```whope\nfn norm() -> int\n```"
+        "```harpia\nfn norm() -> int\n```"
     );
     let def = client.at("textDocument/definition", &uri, 18, 12);
     assert_eq!(def["range"]["start"], json!({"line": 4, "character": 7}));
@@ -684,7 +684,7 @@ fn hover_and_definition_know_fields_methods_and_variants() {
     let hover = client.at("textDocument/hover", &uri, 16, 20);
     assert_eq!(
         hover["contents"]["value"],
-        "```whope\nCircle(radius: float)\n```"
+        "```harpia\nCircle(radius: float)\n```"
     );
     let def = client.at("textDocument/definition", &uri, 16, 20);
     assert_eq!(def["range"]["start"], json!({"line": 8, "character": 4}));
@@ -732,12 +732,12 @@ fn formatting_is_one_edit_that_formats_the_file() {
 #[test]
 fn completion_survives_every_truncation() {
     let (_work, dir) = folder();
-    let path = dir.join("a.wh");
+    let path = dir.join("a.hp");
     for (end, _) in TYPES.char_indices() {
         let text = format!("{}__w{}", &TYPES[..end], &TYPES[end..]);
         fs::write(&path, &text).unwrap();
         let analysis =
-            whope::lsp::Analysis::new(&path.display().to_string(), text, Default::default());
+            harpia::lsp::Analysis::new(&path.display().to_string(), text, Default::default());
         let _ = analysis.complete(end);
         let _ = analysis.complete(end + 3);
         let _ = analysis.find(end);

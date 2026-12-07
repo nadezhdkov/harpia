@@ -1,6 +1,6 @@
-//! Projects: the `whope.toml` manifest, finding the project a command runs in, and creating one.
+//! Projects: the `harpia.toml` manifest, finding the project a command runs in, and creating one.
 //!
-//! A project is a folder with a `whope.toml` and a `main.wh`. Commands that take a file also work with no
+//! A project is a folder with a `harpia.toml` and a `main.hp`. Commands that take a file also work with no
 //! file inside a project, and then use the entry file.
 
 use std::fs;
@@ -14,10 +14,10 @@ use crate::diagnostic::Diagnostic;
 use crate::span::{SourceFile, Span};
 
 /// The manifest's file name.
-pub const MANIFEST: &str = "whope.toml";
+pub const MANIFEST: &str = "harpia.toml";
 /// The entry file of a project, next to its manifest.
-pub const ENTRY: &str = "main.wh";
-/// Where `whope build` puts the executable of a project.
+pub const ENTRY: &str = "main.hp";
+/// Where `harpia build` puts the executable of a project.
 pub const OUTPUT_DIR: &str = "target";
 
 #[derive(Debug, PartialEq)]
@@ -25,7 +25,7 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     /// The version of the language the project is written for; checked for its shape only.
-    pub whope: Option<String>,
+    pub harpia: Option<String>,
     /// The C libraries to link (`[link]`).
     pub link: Link,
 }
@@ -60,7 +60,7 @@ struct RawLink {
 struct RawPackage {
     name: Spanned<String>,
     version: Spanned<String>,
-    whope: Option<Spanned<String>>,
+    harpia: Option<Spanned<String>>,
 }
 
 fn span_of<T>(value: &Spanned<T>) -> Span {
@@ -68,11 +68,11 @@ fn span_of<T>(value: &Spanned<T>) -> Span {
     Span::new(range.start, range.end)
 }
 
-/// Reads the text of a `whope.toml`. The errors point into `text`.
+/// Reads the text of a `harpia.toml`. The errors point into `text`.
 ///
 /// - E0301: the file is not TOML, has a key or table the manifest does not have, misses `[package]`, `name` or
 ///   `version`, or has a value of the wrong type.
-/// - E0302: a `name`, `version` or `whope` that is not written the way the manifest asks.
+/// - E0302: a `name`, `version` or `harpia` that is not written the way the manifest asks.
 /// - E0299: `[dependencies]` with something in it.
 pub fn parse_manifest(text: &str) -> Result<Manifest, Vec<Diagnostic>> {
     let raw: RawManifest = match toml::from_str(text) {
@@ -118,16 +118,16 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, Vec<Diagnostic>> {
             .with_help("write three numbers: `0.1.0`"),
         );
     }
-    if let Some(whope) = &package.whope
-        && !valid_language_version(whope.get_ref())
+    if let Some(harpia) = &package.harpia
+        && !valid_language_version(harpia.get_ref())
     {
         diagnostics.push(
             Diagnostic::error(
                 "E0302",
-                format!("`{}` is not a language version", whope.get_ref()),
-                span_of(whope),
+                format!("`{}` is not a language version", harpia.get_ref()),
+                span_of(harpia),
             )
-            .with_help("write the major and minor numbers: `whope = \"0.1\"`"),
+            .with_help("write the major and minor numbers: `harpia = \"0.1\"`"),
         );
     }
     if let Some(dependencies) = &raw.dependencies
@@ -179,7 +179,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, Vec<Diagnostic>> {
         link,
         name: package.name.into_inner(),
         version: package.version.into_inner(),
-        whope: package.whope.map(Spanned::into_inner),
+        harpia: package.harpia.map(Spanned::into_inner),
     })
 }
 
@@ -223,7 +223,7 @@ pub struct Project {
 }
 
 pub enum ProjectError {
-    /// No `whope.toml` in the folder or in any folder above it.
+    /// No `harpia.toml` in the folder or in any folder above it.
     NotFound(PathBuf),
     Unreadable(String),
     /// The manifest has errors, which point into this file.
@@ -231,7 +231,7 @@ pub enum ProjectError {
 }
 
 impl Project {
-    /// The project that contains `start`: the nearest folder, going up, with a `whope.toml`.
+    /// The project that contains `start`: the nearest folder, going up, with a `harpia.toml`.
     pub fn find(start: &Path) -> Result<Project, ProjectError> {
         let start = start.canonicalize().map_err(|err| {
             ProjectError::Unreadable(format!("cannot read `{}`: {err}", start.display()))
@@ -272,7 +272,7 @@ impl Project {
         self.root.join(ENTRY)
     }
 
-    /// Where `whope build` puts the executable.
+    /// Where `harpia build` puts the executable.
     pub fn output(&self) -> PathBuf {
         self.root
             .join(OUTPUT_DIR)
@@ -280,14 +280,14 @@ impl Project {
             .with_extension(std::env::consts::EXE_EXTENSION)
     }
 
-    /// Every `.wh` file of the project, sorted. The output folder and hidden folders are left out.
+    /// Every `.hp` file of the project, sorted. The output folder and hidden folders are left out.
     pub fn sources(&self) -> Vec<PathBuf> {
-        wh_files_in(&self.root)
+        hp_files_in(&self.root)
     }
 }
 
-/// Every `.wh` file in `dir` and below it, sorted, without `target` and folders that start with `.`.
-pub fn wh_files_in(dir: &Path) -> Vec<PathBuf> {
+/// Every `.hp` file in `dir` and below it, sorted, without `target` and folders that start with `.`.
+pub fn hp_files_in(dir: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     collect(dir, &mut files);
     files.sort();
@@ -306,7 +306,7 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
             if name != OUTPUT_DIR && !name.starts_with('.') {
                 collect(&path, files);
             }
-        } else if path.extension().is_some_and(|ext| ext == "wh") {
+        } else if path.extension().is_some_and(|ext| ext == "hp") {
             files.push(path);
         }
     }
@@ -323,13 +323,13 @@ fn entry_text(name: &str) -> String {
 
 const GITIGNORE: &str = "/target\n";
 
-/// Creates a project in `dir`, which must not exist (`whope new`).
+/// Creates a project in `dir`, which must not exist (`harpia new`).
 pub fn create(dir: &Path, name: &str) -> io::Result<()> {
     fs::create_dir(dir)?;
     initialize(dir, name)
 }
 
-/// Adds the manifest to `dir`, and an entry file when there is none (`whope init`). It never overwrites a file
+/// Adds the manifest to `dir`, and an entry file when there is none (`harpia init`). It never overwrites a file
 /// and refuses a folder that already has a manifest.
 pub fn initialize(dir: &Path, name: &str) -> io::Result<()> {
     let manifest = dir.join(MANIFEST);
@@ -368,12 +368,12 @@ mod tests {
     #[test]
     fn a_manifest_is_read() {
         let manifest = parse_manifest(
-            "[package]\nname = \"weather\"\nversion = \"0.2.0\"\nwhope = \"0.2\"\n\n[dependencies]\n",
+            "[package]\nname = \"weather\"\nversion = \"0.2.0\"\nharpia = \"0.2\"\n\n[dependencies]\n",
         )
         .unwrap();
         assert_eq!(manifest.name, "weather");
         assert_eq!(manifest.version, "0.2.0");
-        assert_eq!(manifest.whope.as_deref(), Some("0.2"));
+        assert_eq!(manifest.harpia.as_deref(), Some("0.2"));
     }
 
     #[test]
@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn value_errors_are_e0302() {
         assert_eq!(
-            codes("[package]\nname = \"My App\"\nversion = \"1\"\nwhope = \"x\"\n"),
+            codes("[package]\nname = \"My App\"\nversion = \"1\"\nharpia = \"x\"\n"),
             ["E0302", "E0302", "E0302"]
         );
     }

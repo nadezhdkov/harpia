@@ -5,16 +5,16 @@ Date: 2026-12-07. Status: accepted.
 ## Context
 
 Phase 7 of the roadmap is the tooling: a test runner, a formatter, the project manifest and lock file, and a
-language server. Each is a program of its own inside `whope`, and some need choices the language had not made: how
+language server. Each is a program of its own inside `harpia`, and some need choices the language had not made: how
 a test is written, and whether the compiler may have dependencies (it had none).
 
 ## Decision
 
 | Part | Content |
 | ---- | ------- |
-| 7a | `whope test`: `@test fn`, `assert`, `assert_eq`; each test in a process of its own |
-| 7b | `whope fmt` and `whope fmt --check`, keeping comments |
-| 7c | `whope.toml`, `whope new` / `init`, projects of several files (`import ./api`); split in two by [0010](0010-projects-and-imports.md) |
+| 7a | `harpia test`: `@test fn`, `assert`, `assert_eq`; each test in a process of its own |
+| 7b | `harpia fmt` and `harpia fmt --check`, keeping comments |
+| 7c | `harpia.toml`, `harpia new` / `init`, projects of several files (`import ./api`); split in two by [0010](0010-projects-and-imports.md) |
 | 7d | language server: errors as you type, hover with types, go to definition |
 
 Decisions of the owner:

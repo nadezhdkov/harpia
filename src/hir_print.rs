@@ -1,4 +1,4 @@
-//! Prints the HIR for `whope inspect --hir`.
+//! Prints the HIR for `harpia inspect --hir`.
 //!
 //! Names are resolved and every expression shows its type:
 //!

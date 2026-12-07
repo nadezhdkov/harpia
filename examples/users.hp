@@ -1,4 +1,4 @@
-// The whope way: missing values and failures are in the types, and tests sit next to the code.
+// The harpia way: missing values and failures are in the types, and tests sit next to the code.
 
 struct User {
     name: string

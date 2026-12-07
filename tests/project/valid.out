@@ -1,7 +1,7 @@
 Manifest {
     name: "weather",
     version: "0.2.0",
-    whope: Some(
+    harpia: Some(
         "0.2",
     ),
     link: Link {
