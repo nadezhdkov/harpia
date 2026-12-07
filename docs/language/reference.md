@@ -640,6 +640,41 @@ test result: ok. 2 passed; 0 failed; 0 filtered out
   values (strings in quotes), each computed once, in the order written. It takes `message:` too.
 - Both work in any program, not only in tests; a failure exits with code 101, like a panic.
 
+### Formatting
+
+`whope fmt <file.wh>...` rewrites each file in the one style the language has; `whope fmt --check <file.wh>...`
+changes nothing, lists the files that are not formatted and exits with 1 when there is one (for CI).
+
+```whope
+fn main(){
+let total=add( 1,2 )   // a trailing comment
+if total>2 {print( "big" )}
+}
+```
+
+```whope
+fn main() {
+    let total = add(1, 2) // a trailing comment
+    if total > 2 { print("big") }
+}
+```
+
+- 4 spaces for each `{`, `(` or `[` that ends its line; a line that continues a statement (a method chain, or the
+  line after an operator) is indented one more level.
+- One space around binary operators, `=`, `=>` and `->`, and after `,` and `:`; none inside brackets, before a
+  call, after a prefix operator (`-x`, `not` keeps its space), around `.` and `?.`, or in `xs[1:2]`.
+- A block on one line is written `{ stmt }`; an empty one `{}`. `**`, `..` and `..=` keep the spacing the author
+  used (`2**3` or `2 ** 3`, `0..n`).
+- At most one blank line in a row, and none right after an opening bracket or before a closing one. The file ends
+  with one line break. Line breaks are `\n`.
+- Comments stay: a trailing comment goes one space after the code, a comment on its own line takes the
+  indentation of the code that follows it. Strings, numbers and what is inside `{...}` of an interpolation are
+  written as they were.
+- The formatter keeps the author's line breaks: it never joins or splits lines, and does not wrap at 100 columns
+  yet. A file with a syntax error is reported (as `whope check` does) and left as it is. The formatter lexes its
+  own output and refuses to write it if the tokens are not the ones it read, so formatting never changes what a
+  program does.
+
 ## Statements and line breaks
 
 A line break ends a statement, except when:

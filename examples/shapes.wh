@@ -18,7 +18,7 @@ struct Vector2 {
 }
 
 fn area(shape: Shape) -> float = match shape {
-    Shape.Circle(r)  => math.PI * r * r
+    Shape.Circle(r) => math.PI * r * r
     Shape.Rect(w, h) => w * h
 }
 

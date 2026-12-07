@@ -1,0 +1,50 @@
+import std.math
+import std.io
+const LIMIT = 100
+@test
+fn add(a: int, b: int) -> int {
+    return a + b
+}
+
+struct Point {
+    x: float
+    y: float
+    pub fn dist() -> float { return math.sqrt(self.x * self.x + self.y * self.y) }
+}
+enum Shape {
+    Circle(r: float)
+    Square(side: float)
+}
+interface Named { fn name() -> string }
+fn area(s: Shape) -> float {
+    return match s {
+        Shape.Circle(r) => math.PI * r * r,
+        Shape.Square(side) => side * side,
+    }
+}
+fn find(id: int) -> ?string {
+    if id == 1 { return "ana" }
+    return none
+}
+fn main() {
+    var total = 0
+    for i in 0..10 {
+        total += i
+    }
+    let xs = [1, 2, 3]
+    let ys: []int = xs[1:]
+    let m = {"a": 1, "b": 2}
+    let name = find(1) ?? "nobody"
+    let d = 5s
+    print("total {total:.2} and {name}")
+    let sum = xs
+        .map(x => x * 2)
+        .filter(x => x > 2)
+    if let n = find(2) { print(n) } else { print("none") }
+    let r = -total + -(1)
+    let big = add(
+        1,
+        2,
+    )
+    defer print("bye")
+}

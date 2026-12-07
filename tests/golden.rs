@@ -4,6 +4,7 @@
 //! - `tests/parser/*.ast`: `whope inspect --ast`;
 //! - `tests/check/*.hir`: `whope inspect --hir`, the checked program or its errors;
 //! - `tests/recursion/*.rec`: `whope inspect --recursion`, the recursion report or the errors;
+//! - `tests/fmt/*.out`: what `whope fmt` makes of the file, or its errors;
 //! - `tests/test/*.out`: what `whope test` prints for the file's `@test` functions;
 //! - `tests/run/*.out`: what the compiled program prints. When it fails, the
 //!   file also holds its error output and exit code. A `.in` file next to the
@@ -22,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use whope::driver::{self, WorkDir};
+use whope::formatter::{self, FormatError};
 use whope::inspect::{self, Stage};
 use whope::parser;
 use whope::sema::Purpose;
@@ -100,6 +102,20 @@ fn check_golden_files() {
 #[test]
 fn recursion_golden_files() {
     check_golden("tests/recursion", "rec", Stage::Recursion);
+}
+
+#[test]
+fn fmt_golden_files() {
+    compare_golden("tests/fmt", "out", |path| {
+        let file = load(path);
+        match formatter::format(&file.text) {
+            Ok(text) => text,
+            Err(FormatError::Invalid(diagnostics)) => {
+                diagnostics.iter().map(|d| d.render(&file)).collect()
+            }
+            Err(FormatError::Internal(message)) => format!("internal error: {message}\n"),
+        }
+    });
 }
 
 /// Compiles each program with the C compiler, runs it and records its output.
@@ -188,6 +204,51 @@ fn examples_parse_without_errors() {
     }
 }
 
+/// The formatter never changes what a program means (it checks its own tokens, so `Ok` is the proof) and
+/// formatting twice is the same as formatting once, for every program in the repository.
+#[test]
+fn formatting_is_stable() {
+    let mut inputs = Vec::new();
+    for dir in [
+        "tests/fmt",
+        "tests/parser",
+        "tests/check",
+        "tests/recursion",
+        "tests/test",
+        "tests/run",
+        "examples",
+    ] {
+        inputs.extend(wh_files(&root().join(dir)));
+    }
+    for path in inputs {
+        let text = fs::read_to_string(&path).unwrap();
+        let once = match formatter::format(&text) {
+            Ok(once) => once,
+            // The programs that exist to show syntax errors are not formatted.
+            Err(FormatError::Invalid(_)) => continue,
+            Err(FormatError::Internal(message)) => panic!("{}: {message}", path.display()),
+        };
+        let twice = formatter::format(&once)
+            .unwrap_or_else(|_| panic!("{}: output does not parse", path.display()));
+        assert_eq!(once, twice, "{}: formatting is not stable", path.display());
+    }
+}
+
+/// The examples are what people read first, so they are written the way `whope fmt` writes them.
+#[test]
+fn examples_are_formatted() {
+    for path in wh_files(&root().join("examples")) {
+        let text = fs::read_to_string(&path).unwrap();
+        let formatted = formatter::format(&text).ok().unwrap();
+        assert_eq!(
+            text,
+            formatted,
+            "{} is not formatted: run `whope fmt`",
+            path.display()
+        );
+    }
+}
+
 /// Half-typed code is the normal state of a file in an editor: the parser and
 /// the checker must never panic or hang on it, wherever the text stops. When
 /// what is left checks, the recursion report must not panic either.
@@ -203,6 +264,9 @@ fn compiler_survives_every_truncation() {
         let text = fs::read_to_string(&path).unwrap();
         for (end, _) in text.char_indices() {
             let parsed = parser::parse(&text[..end]);
+            if parsed.diagnostics.is_empty() {
+                let _ = formatter::format(&text[..end]);
+            }
             if let Some(program) = whope::sema::check(&parsed.program).program {
                 let _ = whope::recursion::report(&program, &SourceFile::new("t.wh", &text[..end]));
             }

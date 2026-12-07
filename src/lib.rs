@@ -7,6 +7,7 @@ pub mod ast_print;
 pub mod cgen;
 pub mod diagnostic;
 pub mod driver;
+pub mod formatter;
 pub mod hir;
 pub mod hir_print;
 pub mod inspect;

@@ -7,6 +7,7 @@ use std::process::Command;
 
 use whope::diagnostic::Diagnostic;
 use whope::driver::{self, BuildError, WorkDir};
+use whope::formatter::{self, FormatError};
 use whope::inspect::{self, Stage};
 use whope::span::SourceFile;
 
@@ -18,6 +19,7 @@ usage:
     whope build <file.wh> [-o <output>]   compile a program to an executable
     whope check <file.wh>                 report errors without compiling
     whope test <file.wh> [filter]         run the `@test` functions (those whose name contains filter)
+    whope fmt [--check] <file.wh>...      format files in place (--check: list the unformatted ones, change nothing)
     whope inspect <file.wh> <stage>       print one compiler stage:
         --tokens    the tokens
         --ast       the syntax tree
@@ -46,6 +48,7 @@ fn main() -> ExitCode {
         Some("build") => build_command(&args[1..]),
         Some("check") => check_command(&args[1..]),
         Some("test") => test_command(&args[1..]),
+        Some("fmt") => fmt_command(&args[1..]),
         Some("inspect") => inspect_command(&args[1..]),
         Some("--version" | "-V") => {
             println!("whope {}", env!("CARGO_PKG_VERSION"));
@@ -183,6 +186,67 @@ fn test_command(args: &[String]) -> ExitCode {
             }
         }
         Err(error) => report_build_error(&file, error),
+    }
+}
+
+fn fmt_command(args: &[String]) -> ExitCode {
+    const USAGE: &str = "usage: whope fmt [--check] <file.wh>...";
+    let mut check = false;
+    let mut paths = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "--check" => check = true,
+            flag if flag.starts_with('-') => {
+                eprintln!("error: unknown option `{flag}`\n\n{USAGE}");
+                return ExitCode::from(2);
+            }
+            path => paths.push(path),
+        }
+    }
+    if paths.is_empty() {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    }
+
+    let mut failed = false;
+    let mut unformatted = 0;
+    for path in paths {
+        let Some(file) = read_source(path) else {
+            failed = true;
+            continue;
+        };
+        let formatted = match formatter::format(&file.text) {
+            Ok(text) => text,
+            Err(FormatError::Invalid(diagnostics)) => {
+                report(&file, &diagnostics);
+                failed = true;
+                continue;
+            }
+            Err(FormatError::Internal(message)) => {
+                eprintln!(
+                    "error: cannot format `{path}`: {message}\nthis is a bug in `whope fmt`; the file was left as it is"
+                );
+                failed = true;
+                continue;
+            }
+        };
+        if formatted == file.text {
+            continue;
+        }
+        unformatted += 1;
+        if check {
+            println!("{path}: not formatted");
+        } else if let Err(err) = fs::write(path, formatted) {
+            eprintln!("error: cannot write `{path}`: {err}");
+            failed = true;
+        } else {
+            println!("formatted {path}");
+        }
+    }
+    if failed || (check && unformatted > 0) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     }
 }
 
