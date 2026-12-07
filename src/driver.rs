@@ -4,6 +4,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::cgen;
 use crate::diagnostic::Diagnostic;
@@ -223,12 +224,16 @@ pub struct WorkDir {
 
 impl WorkDir {
     pub fn new() -> Result<Self, BuildError> {
+        // The counter keeps two folders made at the same instant apart: the clock of some systems (macOS) counts
+        // microseconds, and tests make folders from several threads at once.
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
         let unique = format!(
-            "whope-{}-{}",
+            "whope-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
+                .map_or(0, |d| d.as_nanos()),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
         );
         let path = env::temp_dir().join(unique);
         fs::create_dir(&path).map_err(|err| {
