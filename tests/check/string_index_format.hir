@@ -1,0 +1,69 @@
+Fn main()
+  Let s: string("héllo, world")
+  print
+    at:string(s, 0)
+    at:string(s, 1)
+    at:string(s, 3)
+    at:string(s, -1)
+    slice:string(s, true, 7, false, 0)
+    slice:string(s, false, 0, true, 6)
+    slice:string(s, false, 0, false, 0)
+    sep(" ")
+    end("\n")
+  ForEach c
+    In(split:[]string("añb", ""))
+    print(c, sep(" "), end("\n"))
+  Let pi: float(3.14159)
+  print
+    interpolate
+      fmt_fixed:string(pi, 2)
+      "|"
+      fmt_pad:string(fmt_fixed:string(pi, 3), 8, 1, " ")
+      "|"
+      fmt_pad:string(interpolate(42), 6, 1, " ")
+      "|"
+      fmt_pad:string(interpolate(42), 6, 0, " ")
+      "|"
+      fmt_pad:string(interpolate(42), 6, 2, " ")
+      "|"
+      fmt_pad:string(interpolate("ab"), 7, 2, "*")
+      "|"
+      fmt_zero:string(interpolate(7), 3)
+      "|"
+      fmt_zero:string(interpolate(-7), 4)
+      "|"
+      fmt_radix:string(255, 16, false)
+      "|"
+      fmt_radix:string(255, 16, true)
+      "|"
+      fmt_zero:string(fmt_radix:string(5, 2, false), 8)
+      "|"
+      fmt_radix:string(8, 8, false)
+    sep(" ")
+    end("\n")
+  print
+    interpolate
+      fmt_pad:string(interpolate("name"), 10, 0, " ")
+      "|"
+      fmt_pad:string(interpolate("é"), 3, 1, " ")
+      "|"
+      fmt_pad:string(interpolate(len:int(s)), 4, 1, " ")
+    sep(" ")
+    end("\n")
+  Let m: map[string, int](map:map[string, int](entry("a", 1)))
+  print
+    interpolate
+      fmt_pad:string(interpolate(index:int(m, "a")), 3, 1, " ")
+      "|"
+      fmt_zero:string(interpolate(call max:int(1, 2)), 2)
+    sep(" ")
+    end("\n")
+
+Fn max(a: int, b: int) -> int
+  Return
+    If:int
+      Cond(>:bool(a, b))
+      Then
+        Value(a)
+      Else
+        Value(b)

@@ -1,0 +1,5 @@
+fn main() {
+    let s = "héllo"
+    print(s[0])
+    print(s[2])
+}

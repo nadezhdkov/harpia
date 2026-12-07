@@ -1,0 +1,4 @@
+h
+--- stderr
+panic: string index in the middle of a character
+--- exit code 101

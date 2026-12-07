@@ -150,6 +150,8 @@ puncts! {
 pub enum StrPart {
     Lit(String),
     Interp(Vec<Token>),
+    /// The format after `:` in `{value:spec}`, as written, and where it is.
+    Spec(String, Span),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -192,6 +194,7 @@ impl fmt::Display for TokenKind {
                     }
                     match part {
                         StrPart::Lit(text) => write!(f, "{text:?}")?,
+                        StrPart::Spec(spec, _) => write!(f, ":{spec}")?,
                         StrPart::Interp(tokens) => {
                             write!(f, "{{")?;
                             for (j, token) in tokens.iter().enumerate() {

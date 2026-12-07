@@ -1,0 +1,12 @@
+fn main() {
+    let s = "héllo, world"
+    print(s[0], s[1], s[3], s[-1], s[7:], s[:6], s[:])
+    for c in "añb" { print(c) }
+    let pi = 3.14159
+    print("{pi:.2}|{pi:8.3}|{42:>6}|{42:<6}|{42:^6}|{"ab":*^7}|{7:03}|{-7:04}|{255:x}|{255:X}|{5:08b}|{8:o}")
+    print("{"name":10}|{"é":>3}|{s.len:4}")
+    let m = {"a": 1}
+    print("{m["a"]:>3}|{max(1, 2):02}")
+}
+
+fn max(a: int, b: int) -> int = if a > b { a } else { b }

@@ -1,0 +1,79 @@
+error[E0254]: the precision `.2` needs a `float`, but this is an `int`
+ --> tests/check/format_errors.wh:5:14
+  |
+5 |     print("{n:.2}")
+  |              ^^^
+
+error[E0254]: the format `x` needs an `int`, but this is a `float`
+ --> tests/check/format_errors.wh:6:14
+  |
+6 |     print("{x:x}")
+  |              ^^
+
+error[E0254]: padding with zeros needs a number
+ --> tests/check/format_errors.wh:7:14
+  |
+7 |     print("{s:05}")
+  |              ^^^
+
+error[E0254]: invalid format ``: it is empty
+ --> tests/check/format_errors.wh:8:14
+  |
+8 |     print("{n:}")
+  |              ^
+  = help: a format is [[fill]align][0][width][.precision][x|X|o|b], like `{x:.2}`, `{n:>5}` or `{n:08b}`
+
+error[E0254]: invalid format `.`: `.` must be followed by the number of digits
+ --> tests/check/format_errors.wh:9:14
+  |
+9 |     print("{x:.}")
+  |              ^^
+  = help: a format is [[fill]align][0][width][.precision][x|X|o|b], like `{x:.2}`, `{n:>5}` or `{n:08b}`
+
+error[E0254]: invalid format `5z`: `z` is not expected here
+  --> tests/check/format_errors.wh:10:14
+   |
+10 |     print("{n:5z}")
+   |              ^^^
+   = help: a format is [[fill]align][0][width][.precision][x|X|o|b], like `{x:.2}`, `{n:>5}` or `{n:08b}`
+
+error[E0254]: invalid format `.2x`: a precision is for `float`s and a base for `int`s, not both
+  --> tests/check/format_errors.wh:11:14
+   |
+11 |     print("{x:.2x}")
+   |              ^^^^
+   = help: a format is [[fill]align][0][width][.precision][x|X|o|b], like `{x:.2}`, `{n:>5}` or `{n:08b}`
+
+error[E0254]: invalid format `99999`: `99999` is too large (the most is 1000)
+  --> tests/check/format_errors.wh:12:14
+   |
+12 |     print("{n:99999}")
+   |              ^^^^^^
+   = help: a format is [[fill]align][0][width][.precision][x|X|o|b], like `{x:.2}`, `{n:>5}` or `{n:08b}`
+
+error[E0254]: invalid format `<05`: `0` pads numbers with zeros and takes no alignment
+  --> tests/check/format_errors.wh:13:14
+   |
+13 |     print("{n:<05}")
+   |              ^^^^
+   = help: a format is [[fill]align][0][width][.precision][x|X|o|b], like `{x:.2}`, `{n:>5}` or `{n:08b}`
+
+error[E0206]: the characters of a string cannot be changed
+  --> tests/check/format_errors.wh:14:5
+   |
+14 |     s[0] = "T"
+   |     ^^^^
+   = help: strings never change; build a new one, e.g. with `replace` or `+`
+
+error[E0202]: the index should be `int`, but this is `float`
+  --> tests/check/format_errors.wh:15:13
+   |
+15 |     print(s[1.5])
+   |             ^^^
+   = help: convert it with `int(x)`, which drops the fraction
+
+error[E0202]: the start of the slice should be `int`, but this is `string`
+  --> tests/check/format_errors.wh:16:13
+   |
+16 |     print(s["a":])
+   |             ^^^

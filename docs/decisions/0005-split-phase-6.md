@@ -14,10 +14,18 @@ pull request.
 | ---- | ------- | ------ |
 | 6a | string methods: `contains`, `split`, `join`, `trim`, `replace`, ... | merged (#15) |
 | 6b | `import std.x` and module paths; `std.math` | merged (#17) |
-| 6c | `std.io` and `std.fs` (streams, files, `!T` errors) | done (pull request open) |
-| 6d | `std.time` durations, string indexing and iteration, `std.fmt` | planned |
+| 6c | `std.io` and `std.fs` (streams, files, `!T` errors) | merged (#20) |
+| 6d | string indexing, slicing and iteration; formats in interpolation (`{x:.2}`) | done (pull request open) |
+| 6e | `std.time`: a `Duration` type for literals like `5s`, clocks, `sleep` | planned |
 
 String methods come first because they need no modules: they are built-in methods like the list and map ones.
+
+### Amendment (6d)
+
+`std.time` moved from 6d to a part of its own, 6e: it needs a new built-in type for durations, which the other
+items do not. Formatting is built into interpolation (`"{x:.2}"`) rather than a `std.fmt.format` function with a
+template: the format sits next to its value, the checker can match each format with the type of its value, and
+it adds no variadic function. A `std.fmt` module is not scheduled.
 
 ## Consequences
 

@@ -1,0 +1,17 @@
+fn main() {
+    let n = 5
+    let x = 2.5
+    let s = "text"
+    print("{n:.2}")
+    print("{x:x}")
+    print("{s:05}")
+    print("{n:}")
+    print("{x:.}")
+    print("{n:5z}")
+    print("{x:.2x}")
+    print("{n:99999}")
+    print("{n:<05}")
+    s[0] = "T"
+    print(s[1.5])
+    print(s["a":])
+}

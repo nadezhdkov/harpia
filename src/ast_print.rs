@@ -225,6 +225,7 @@ fn literal_text(expr: &Expr) -> String {
                 .map(|s| match s {
                     StrSegment::Lit(text) => text.as_str(),
                     StrSegment::Interp(_) => "{...}",
+                    StrSegment::Spec(..) => "",
                 })
                 .collect();
             format!("{text:?}")
@@ -358,6 +359,7 @@ fn expr_node(expr: &Expr) -> Node {
                 .map(|segment| match segment {
                     StrSegment::Lit(text) => Node::leaf(format!("{text:?}")),
                     StrSegment::Interp(expr) => expr_node(expr),
+                    StrSegment::Spec(spec, _) => Node::leaf(format!("Format({spec:?})")),
                 })
                 .collect(),
         ),
