@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::formatter;
 use crate::project::Project;
 pub use analysis::Analysis;
 
@@ -113,6 +114,8 @@ impl Server {
                         "textDocumentSync": {"openClose": true, "change": 1, "save": {}},
                         "hoverProvider": true,
                         "definitionProvider": true,
+                        "documentFormattingProvider": true,
+                        "completionProvider": {"triggerCharacters": ["."]},
                     },
                     "serverInfo": {"name": "whope", "version": env!("CARGO_PKG_VERSION")},
                 });
@@ -158,6 +161,14 @@ impl Server {
             }
             ("textDocument/hover", Some(id)) => {
                 let result = self.hover(params).unwrap_or(Value::Null);
+                self.reply(id, result);
+            }
+            ("textDocument/completion", Some(id)) => {
+                let result = self.completion(params).unwrap_or(Value::Null);
+                self.reply(id, result);
+            }
+            ("textDocument/formatting", Some(id)) => {
+                let result = self.formatting(params).unwrap_or(Value::Null);
                 self.reply(id, result);
             }
             ("textDocument/definition", Some(id)) => {
@@ -238,17 +249,21 @@ impl Server {
     }
 
     fn analyse_from(&self, entry: &Path) -> Analysis {
-        let text = match self.docs.get(entry) {
+        self.analyse_with(entry, None)
+    }
+
+    /// Analyses the program read from `entry`, with another text for one open file if `instead` has one.
+    fn analyse_with(&self, entry: &Path, instead: Option<(&Path, &str)>) -> Analysis {
+        let mut docs = self.docs.clone();
+        if let Some((path, text)) = instead {
+            docs.insert(path.to_path_buf(), text.to_string());
+        }
+        let text = match docs.get(entry) {
             Some(text) => text.clone(),
             None => std::fs::read_to_string(entry).unwrap_or_default(),
         };
-        let open: HashMap<PathBuf, String> = self
-            .docs
-            .iter()
-            .filter(|(path, _)| path.as_path() != entry)
-            .map(|(path, text)| (path.clone(), text.clone()))
-            .collect();
-        Analysis::new(&entry.display().to_string(), text, open)
+        docs.remove(entry);
+        Analysis::new(&entry.display().to_string(), text, docs)
     }
 
     /// The file a program is read from when `path` is open: the entry file of the project it is in, else itself.
@@ -297,6 +312,67 @@ impl Server {
         }))
     }
 
+    /// What can be written at the cursor. The text is analysed with a name put at the cursor when none is being
+    /// typed, so `value.` and a blank place in a function are programs the checker can read.
+    fn completion(&self, params: &Value) -> Option<Value> {
+        let path = path_of(params["textDocument"]["uri"].as_str()?)?;
+        let text = self.docs.get(&path)?;
+        let line = params["position"]["line"].as_u64()? as usize;
+        let character = params["position"]["character"].as_u64()? as usize;
+        let offset = offset_in(text, line, character);
+        let before = &text[..offset];
+        if in_comment(&before[before.rfind('\n').map_or(0, |i| i + 1)..]) {
+            return None;
+        }
+        let typing = before
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let mut patched = text.clone();
+        if !typing {
+            patched.insert_str(offset, "__w");
+        }
+        let entry = self.entry_of(&path);
+        let mut analysis = self.analyse_with(&entry, Some((&path, &patched)));
+        if entry != path && !analysis.paths().iter().any(|p| same_file(p, &path)) {
+            analysis = self.analyse_with(&path, Some((&path, &patched)));
+        }
+        let part = analysis.paths().into_iter().find(|p| same_file(p, &path))?;
+        let at = analysis.start_of(&part)? + offset;
+        let items: Vec<Value> = analysis
+            .complete(at)
+            .into_iter()
+            .map(|c| {
+                json!({
+                    "label": c.label,
+                    "kind": c.kind.lsp(),
+                    "detail": c.detail,
+                })
+            })
+            .collect();
+        Some(json!({"isIncomplete": false, "items": items}))
+    }
+
+    /// The edit that formats the whole file, as `whope fmt` would; none when it is formatted or cannot be.
+    fn formatting(&self, params: &Value) -> Option<Value> {
+        let path = path_of(params["textDocument"]["uri"].as_str()?)?;
+        let text = self.docs.get(&path)?;
+        let formatted = formatter::format(text).ok()?;
+        if &formatted == text {
+            return Some(json!([]));
+        }
+        let end_line = text.matches('\n').count();
+        let last = text.rfind('\n').map_or(0, |i| i + 1);
+        let end_character: usize = text[last..].chars().map(char::len_utf16).sum();
+        Some(json!([{
+            "range": {
+                "start": {"line": 0, "character": 0},
+                "end": {"line": end_line, "character": end_character},
+            },
+            "newText": formatted,
+        }]))
+    }
+
     fn definition(&self, params: &Value) -> Option<Value> {
         let (analysis, offset) = self.locate(params)?;
         let found = analysis.find(offset)?;
@@ -305,6 +381,30 @@ impl Server {
             "range": range_of(analysis, found.def.start, found.def.end),
         }))
     }
+}
+
+/// Whether the end of a line, up to the cursor, is inside a `//` comment.
+fn in_comment(line: &str) -> bool {
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut previous = ' ';
+    for c in line.chars() {
+        if in_string {
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_string = false,
+                _ => {}
+            }
+        } else if c == '"' {
+            in_string = true;
+        } else if c == '/' && previous == '/' {
+            return true;
+        }
+        previous = c;
+    }
+    // Inside a string, nothing is a name either.
+    in_string
 }
 
 /// The LSP range of the bytes `start..end` of the merged text: lines from 0, columns in UTF-16 units.

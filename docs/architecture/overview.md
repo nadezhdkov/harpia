@@ -27,7 +27,9 @@ parses them and renames what each module declares to `module.name`, in declarati
 `lsp/` is `whope lsp`, the language server: `mod.rs` speaks JSON-RPC on stdin and stdout and keeps the text of the open
 files, and `analysis.rs` loads, links and checks the program a file belongs to (reading the open files instead of the
 disk) and answers "what is at this place". The checker keeps where each variable and parameter is declared and used
-(`CheckResult::symbols`); the top-level names come from the syntax tree. `formatter.rs` is `whope fmt`: it works on tokens, not on the tree (which forgets comments and how
+(`CheckResult::symbols`, with the extent of each scope) and whose type owns each name after a dot
+(`CheckResult::accesses`); the top-level names and the members of each type are read from the syntax tree of each
+file, so they are there when the program does not link. `formatter.rs` is `whope fmt`: it works on tokens, not on the tree (which forgets comments and how
 things were written), and checks that its output has the same tokens as its input.
 
 ## Tests

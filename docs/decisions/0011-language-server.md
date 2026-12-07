@@ -25,11 +25,25 @@ allows `serde_json` for the JSON-RPC; the protocol itself is written by hand.
   their code while analysing a file takes milliseconds.
 - **Columns are UTF-16 units**, as the protocol says, converted from the byte offsets the compiler uses.
 
+## 7e: members, completion and formatting
+
+- **The checker says who owns a name after a dot.** It records, for every `value.name`, `value.name(...)` and
+  `Enum.Variant`, the span of the name and the type that owns it (`Point`, `api.Item`). The server finds the member
+  in the declarations it read from the source (with their places), so the checker keeps no member tables for it.
+- **Scopes by extent.** Each variable the checker declares says where its scope ends (where the furthest expression
+  checked was when the scope closed), so completion offers what a place can see, not what the function has.
+- **A name is put where the cursor is.** The checker reads programs, and `value.` is not one. When no name is being
+  typed, the server analyses the text with `__w` at the cursor, so `value.__w` is an access the checker can resolve.
+  The text the editor has is not changed.
+- **Names are read from each file on its own**, so a module's names are there when the program does not link (for
+  instance while the entry file has a syntax error).
+- **Formatting** returns one edit for the whole file; a file with errors has none.
+
 ## Consequences
 
-- Hover and definition work for variables, parameters, functions, types, constants and `module.name`. They do not
-  work yet for fields, methods, enum variants and the standard library: that is what the checker would have to say
-  for every expression, and it is the same information completion needs, so it is done with 7e.
+- Hover and definition work for variables, parameters, functions, types, constants and `module.name`, and (7e) for
+  fields, methods and variants. They do not work for the standard library's names or the built-in types' methods.
 - Every change analyses the whole program again. Fine for the programs whope has; an incremental analysis is for when
   it is not.
-- The server does not format or complete (7e).
+- Completion offers no members for built-in types (strings, lists, maps), which have no table to read them from, and
+  nothing inside a string or a comment.

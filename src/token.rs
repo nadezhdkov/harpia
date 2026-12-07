@@ -13,6 +13,8 @@ macro_rules! keywords {
         }
 
         impl Keyword {
+            pub const ALL: &'static [Keyword] = &[$(Keyword::$variant),*];
+
             pub fn from_word(word: &str) -> Option<Self> {
                 match word {
                     $($text => Some(Keyword::$variant),)*
