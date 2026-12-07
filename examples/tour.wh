@@ -1,0 +1,27 @@
+enum Shape {
+    Circle(radius: float)
+    Rect(w: float, h: float)
+}
+
+fn area(s: Shape) -> float = match s {
+    Circle(r) => 3.14159 * r ** 2.0
+    Rect(w, h) => w * h
+}
+
+class Counter {
+    count: int = 0
+    mut fn bump() { self.count += 1 }
+    deinit { print("counter freed at {self.count}") }
+}
+
+fn main() {
+    print(area(Shape.Circle(radius: 2.0)), area(Shape.Rect(w: 3.0, h: 4.0)))
+    let c = Counter()
+    c.bump()
+    c.bump()
+    let words = "ana,bia,carol".split(",")
+    print(words.join(" | "), "hope".reverse())
+    var ages = {"Ana": 20}
+    ages["Bia"] = 30
+    if let age = ages.get("Bia") { print(age) }
+}
