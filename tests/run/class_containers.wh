@@ -1,0 +1,72 @@
+// Objects inside structs, enums, optionals, lists and maps are released when
+// what holds them goes away, is overwritten, cleared or removed.
+class Box {
+    value: int
+    deinit { print("free", self.value) }
+}
+
+struct Pair {
+    a: Box
+    b: int
+}
+
+enum Slot {
+    Empty
+    Full(box: Box)
+}
+
+struct Shelf {
+    items: []Box
+    tag: ?Box
+}
+
+class Holder {
+    pair: Pair
+    slots: []Slot = []
+    init(pair: Pair) { self.pair = pair }
+}
+
+fn make_pair(v: int) -> Pair = Pair(a: Box(value: v), b: v)
+
+fn first(xs: []Box) -> ?Box {
+    if xs.len == 0 { return none }
+    return xs[0]
+}
+
+fn main() {
+    print("-- struct")
+    var p = make_pair(1)
+    let q = p
+    p = make_pair(2)
+    print(q.a.value, p.a.value)
+    p.a = Box(value: 3)
+    print("-- list")
+    var xs = [Box(value: 10), Box(value: 11)]
+    xs.push(Box(value: 12))
+    xs[0] = Box(value: 13)
+    let ys = xs
+    xs.clear()
+    print(ys.len, ys[0].value)
+    if let b = xs.pop() { print("popped", b.value) }
+    var zs = [Box(value: 14)]
+    if let b = zs.pop() { print("popped", b.value) }
+    print(first([Box(value: 15)])?.value ?? 0)
+    for x in [Box(value: 16), Box(value: 17)] { print("each", x.value) }
+    print("-- map")
+    var m = {"a": Box(value: 20), "b": Box(value: 21)}
+    m["a"] = Box(value: 22)
+    m["c"] = Box(value: 23)
+    m.remove("b")
+    print(m.len)
+    print("-- enum and optional")
+    var s = Slot.Full(Box(value: 30))
+    s = Slot.Empty
+    var o: ?Pair = Pair(a: Box(value: 31), b: 0)
+    o = none
+    let shelf = Shelf(items: [Box(value: 32)], tag: Box(value: 33))
+    print(shelf.items.len)
+    print("-- class field")
+    let h = Holder(Pair(a: Box(value: 40), b: 0))
+    h.slots.push(Slot.Full(Box(value: 41)))
+    print("end")
+}

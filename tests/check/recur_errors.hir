@@ -47,14 +47,28 @@ error[E0256]: `recur` cannot be used while `node` holds an object
    |                ^^^^^^^^^^^^
    = help: objects are not counted across a `recur` yet; use an ordinary call
 
-error[E0205]: `wrong_count` takes 1 argument, but more were given
-  --> tests/check/recur_errors.wh:51:25
+error[E0256]: `recur` cannot be used while `p` holds an object
+  --> tests/check/recur_errors.wh:55:16
    |
-51 |     return recur(n - 1, 2)
+55 |     if n > 0 { recur(p, n - 1) }
+   |                ^^^^^^^^^^^^^^^
+   = help: objects are not counted across a `recur` yet; use an ordinary call
+
+error[E0256]: `recur` cannot be used while `nodes` holds an object
+  --> tests/check/recur_errors.wh:59:16
+   |
+59 |     if n > 0 { recur(nodes, n - 1) }
+   |                ^^^^^^^^^^^^^^^^^^^
+   = help: objects are not counted across a `recur` yet; use an ordinary call
+
+error[E0205]: `wrong_count` takes 1 argument, but more were given
+  --> tests/check/recur_errors.wh:65:25
+   |
+65 |     return recur(n - 1, 2)
    |                         ^
 
 error[E0202]: the argument `n` should be `int`, but this is `string`
-  --> tests/check/recur_errors.wh:57:18
+  --> tests/check/recur_errors.wh:71:18
    |
-57 |     return recur("one")
+71 |     return recur("one")
    |                  ^^^^^

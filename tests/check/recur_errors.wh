@@ -45,6 +45,20 @@ fn with_local(n: int) {
     if n > 0 { recur(n - 1) }
 }
 
+// E0256: a parameter holds objects inside a struct or a list.
+struct Pair {
+    node: Node
+    n: int
+}
+
+fn with_pair(p: Pair, n: int) {
+    if n > 0 { recur(p, n - 1) }
+}
+
+fn with_list(nodes: []Node, n: int) {
+    if n > 0 { recur(nodes, n - 1) }
+}
+
 // E0205: the arguments are checked as in a call.
 fn wrong_count(n: int) -> int {
     if n == 0 { return 0 }

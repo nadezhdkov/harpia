@@ -96,7 +96,8 @@ fn main() {
 - `recur` must be in tail position: it is the last thing the function does, as `return recur(...)`, as the last
   statement, or as the value of the last `if`, `match` or block. Its value cannot be used, stored or held in a
   loop (E0255); carry results in an extra parameter, an accumulator.
-- `recur` cannot jump past a pending `defer`, nor while a parameter or a local holds an object (E0256). Objects
+- `recur` cannot jump past a pending `defer`, nor while a parameter or a local holds an object,
+  directly or inside a struct, enum, optional, list or map (E0256). Objects
   made while computing the arguments are released before the jump.
 - In a method, `self` stays the same. Only the current function can be restarted; mutual recursion is not covered.
   `recur` promises a constant stack, not that the function ends.
@@ -320,7 +321,7 @@ fn main() {
 - `for x in xs` walks a copy of the list, so the body can change `xs`. The loop variables cannot change.
 - `==` and `!=` compare lists element by element; `print` shows `[1, 2, 3]` (strings in quotes).
 - Generics work over lists: `fn first[T](xs: []T) -> T`.
-- Lists are not freed yet (nothing is, until ARC in phase 5c).
+- The memory of lists and maps is not freed yet (like strings); objects kept in them are (see Classes).
 - Not yet: fixed-size arrays `[N]T`, a step in slices (`xs[::-1]`), `+` on lists,
   ranges as lists, and list comprehensions.
 
@@ -398,8 +399,10 @@ fn main() {
 - `weak` fields (E0248: only in a class, only of type `?Class`) do not count. Reading one gives `none` once the
   object is gone.
 - Cycles of strong references are never freed; use `weak` for back links.
-- Not yet: generic classes. Objects kept inside lists and maps
-  are never released (they leak until the program ends).
+- An object kept inside a struct, enum, optional, list or map counts as one more holder: it is released when
+  what holds it goes out of scope, is overwritten, or loses it (`clear`, `remove`, `pop`), and when an object
+  holding it is freed.
+- Not yet: generic classes.
 - Structs cannot have `deinit` (E0251) or `weak` fields.
 
 ### Interface values
