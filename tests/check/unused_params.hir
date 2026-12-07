@@ -1,0 +1,10 @@
+Struct Config
+  port: int
+
+Fn ignore(a: int, b: int) -> int
+  Return(a)
+
+Fn unused_helper()
+
+Fn main()
+  print(call ignore:int(1, 2), sep(" "), end("\n"))

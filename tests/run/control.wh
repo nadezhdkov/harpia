@@ -46,10 +46,10 @@ fn main() {
     print(primes)
 
     // Ranges: empty, inclusive, and at the very end of `int`.
-    for i in 5..5 { print("never") }
-    for i in 3..1 { print("never") }
+    for _ in 5..5 { print("never") }
+    for _ in 3..1 { print("never") }
     var count = 0
-    for i in 9223372036854775805..=9223372036854775807 {
+    for _ in 9223372036854775805..=9223372036854775807 {
         count += 1
     }
     print("top of int:", count)
@@ -58,7 +58,7 @@ fn main() {
 
     // The end of a range is computed once.
     var limit = 3
-    for i in 0..limit {
+    for _ in 0..limit {
         limit += 1
     }
     print("limit", limit)

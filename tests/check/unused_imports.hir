@@ -1,0 +1,13 @@
+error[E0334]: the import `std.fs` is never used
+ --> tests/check/unused_imports.wh:2:1
+  |
+2 | import std.fs
+  | ^^^^^^^^^^^^^
+  = help: use `fs.name`, or remove the import
+
+error[E0334]: the import `std.time` is never used
+ --> tests/check/unused_imports.wh:3:1
+  |
+3 | import std.time
+  | ^^^^^^^^^^^^^^^
+  = help: use `time.name`, or remove the import

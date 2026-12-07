@@ -1,0 +1,41 @@
+// Every name here is used, or says that it is not with `_`.
+import std.math
+
+struct Point {
+    x: int
+    y: int
+}
+
+enum Shape {
+    Circle(r: float)
+    Rect(w: float, h: float)
+    Dot
+}
+
+fn area(s: Shape) -> float {
+    return match s {
+        Shape.Circle(r) => 3.0 * r * r
+        Shape.Rect(w, _) => w
+        Shape.Dot => 0.0
+    }
+}
+
+fn main() {
+    let total = 3
+    var count = 0
+    count += total
+    print(count)
+
+    var p = Point(x: 1, y: 2)
+    p.x = 5 // changing a part of a variable counts as using it
+
+    for _ in 0..3 { print("tick") }
+    for i in 0..3 { print(i) }
+    for i, x in [10, 20] { print(i, x) }
+
+    let step = 2
+    let add = (n: int) => n + step // a lambda reads what it captures
+    print(add(1), math.sqrt(4.0), area(Shape.Dot))
+
+    let _ = total // ignored on purpose
+}

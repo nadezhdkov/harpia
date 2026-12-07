@@ -409,6 +409,7 @@ pub fn link(file: &SourceFile) -> Result<Program, Vec<Diagnostic>> {
         }
     }
 
+    let mut unused_imports = Vec::new();
     let std_names: HashSet<&str> = STD_MODULES.iter().chain(STD_LATER).copied().collect();
     let mut items = Vec::new();
     for (part, program) in file.parts.iter().zip(programs) {
@@ -431,6 +432,7 @@ pub fn link(file: &SourceFile) -> Result<Program, Vec<Diagnostic>> {
             .collect();
 
         let mut kept = Vec::new();
+        let mut local_imports: Vec<(String, Span)> = Vec::new();
         for item in program.items {
             match &item.kind {
                 ItemKind::Import(import) if is_local_import(&import.path) => {
@@ -442,6 +444,7 @@ pub fn link(file: &SourceFile) -> Result<Program, Vec<Diagnostic>> {
                     } else {
                         None
                     };
+                    local_imports.push((alias.to_string(), import.span));
                     if let Some(what) = clash {
                         diagnostics.push(
                             Diagnostic::error(
@@ -468,13 +471,27 @@ pub fn link(file: &SourceFile) -> Result<Program, Vec<Diagnostic>> {
             scopes: Vec::new(),
             type_params: Vec::new(),
             diagnostics: &mut diagnostics,
+            used: HashSet::new(),
         };
         for mut item in kept {
             renamer.item(&mut item);
             items.push(item);
         }
+        let used = renamer.used;
+        for (alias, span) in local_imports {
+            if !used.contains(&alias) && aliases.contains_key(alias.as_str()) {
+                unused_imports.push(
+                    Diagnostic::error("E0334", format!("the import `{alias}` is never used"), span)
+                        .with_help(format!("use `{alias}.name`, or remove the import")),
+                );
+            }
+        }
     }
 
+    // With other mistakes, a use of an import may have been missed.
+    if diagnostics.is_empty() {
+        diagnostics.extend(unused_imports);
+    }
     if !diagnostics.is_empty() {
         diagnostics.sort_by_key(|d| d.span.start);
         return Err(diagnostics);
@@ -529,6 +546,8 @@ struct Renamer<'a> {
     /// Names of type parameters, one set for each generic being walked.
     type_params: Vec<HashSet<String>>,
     diagnostics: &'a mut Vec<Diagnostic>,
+    /// The imports of the file that something used: `alias.member` appeared.
+    used: HashSet<String>,
 }
 
 impl Renamer<'_> {
@@ -575,6 +594,7 @@ impl Renamer<'_> {
     /// `alias.member`: checks the module has it and says it is `pub`, and gives the name it has now.
     fn member(&mut self, alias: &str, member: &Ident, span: Span) -> Option<String> {
         let key = self.aliases[alias];
+        self.used.insert(alias.to_string());
         let declared = &self.modules[key];
         match declared.get(&member.name) {
             Some(d) if d.is_pub => Some(format!("{key}.{}", member.name)),

@@ -1,0 +1,14 @@
+// Parameters and top-level names are not reported: they are the interface of the function and the module.
+const LIMIT = 10
+
+fn ignore(a: int, b: int) -> int = a
+
+fn unused_helper() {}
+
+struct Config {
+    port: int
+}
+
+fn main() {
+    print(ignore(1, 2))
+}

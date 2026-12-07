@@ -1,0 +1,7 @@
+import std.math
+import std.fs
+import std.time
+
+fn main() {
+    print(math.sqrt(4.0))
+}

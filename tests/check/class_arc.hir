@@ -22,6 +22,7 @@ Fn pass(n: Node) -> Node
 Fn main()
   print("start", sep(" "), end("\n"))
   Let a: Node(Node(name: "a"))
+  a
   If:void
     Cond(true)
     Then
@@ -30,6 +31,7 @@ Fn main()
   print("after b", sep(" "), end("\n"))
   Var c: Node(Node(name: "c"))
   Assign c(Node(name: "c2"))
+  c
   print("after c", sep(" "), end("\n"))
   Let d: Node(call pass:Node(call make:Node("d")))
   print(method Node.describe:string(d), sep(" "), end("\n"))
@@ -53,6 +55,7 @@ Fn main()
   For i
     ..(0, 2)
     Let t: Node(Node(name: "loop"))
+    t
     If:void
       Cond(==:bool(i, 0))
       Then
@@ -60,6 +63,7 @@ Fn main()
     print("end of iteration", sep(" "), end("\n"))
   Var e: ?Node(some:?Node(Node(name: "e")))
   Assign e(none:?Node)
+  e
   print("e gone", sep(" "), end("\n"))
   Let lone: Node(Node(name: "lone"))
   Let w: Node(Node(name: "w"))

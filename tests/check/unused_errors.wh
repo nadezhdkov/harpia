@@ -1,0 +1,38 @@
+import std.math
+
+fn plain() {
+    let never = 1
+    print("x")
+}
+
+fn written_only() {
+    var n = 0
+    n = 1
+    n += 2
+}
+
+fn loops() {
+    for i in 0..3 { print("x") }
+    for i, x in [1, 2] { print(x) }
+}
+
+fn patterns(r: !int, o: ?int) {
+    match r {
+        Ok(v) => print("ok")
+        Err(e) => print("failed")
+    }
+    if let v = o { print("x") }
+}
+
+fn lambdas() {
+    let f = (n: int) => {
+        let local = n
+        print("x")
+    }
+    f(1)
+}
+
+fn main() {
+    let a = 1
+    print(math.sqrt(2.0))
+}

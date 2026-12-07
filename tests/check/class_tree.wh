@@ -69,6 +69,7 @@ fn main() {
     var i = 0
     while i < 2 {
         let tmp = Tree(70 + i)
+        let _ = tmp
         i += 1
         if i == 1 { continue }
         break
