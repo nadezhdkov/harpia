@@ -1,0 +1,14 @@
+fn main() {
+    let s = "  Hello, World!  "
+    let t = s.trim()
+    print(t, t.len, t.upper(), t.lower())
+    print(t.contains("World"), t.starts_with("Hello"), t.ends_with("x"))
+    print(t.index_of("World"), t.index_of("zzz"))
+    print(t.replace("l", "L"), "ab".repeat(3))
+    let parts = "a,b,,c".split(",")
+    print(parts, parts.len, parts.join("-"))
+    print("héy".split(""))
+    print(["x", "y"].join(", "))
+    print("héllo".reverse(), "abc".reverse(), "".reverse())
+    if let i = "abc".index_of("c") { print(i) }
+}

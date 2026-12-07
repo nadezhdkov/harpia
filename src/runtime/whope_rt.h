@@ -91,6 +91,143 @@ static wh_list wh_slice(wh_list l, bool has_start, int64_t start, bool has_end, 
     return r;
 }
 
+/* String methods. Strings are UTF-8 bytes; offsets and lengths count bytes. */
+
+static wh_str wh_str_new(size_t len) {
+    return (wh_str){wh_alloc(len), (int64_t)len};
+}
+
+static int64_t wh_str_find(wh_str s, wh_str needle, int64_t from) {
+    if (needle.len == 0) return from <= s.len ? from : -1;
+    for (int64_t i = from; i + needle.len <= s.len; i++) {
+        if (memcmp(s.ptr + i, needle.ptr, (size_t)needle.len) == 0) return i;
+    }
+    return -1;
+}
+
+static bool wh_str_contains(wh_str s, wh_str needle) {
+    return wh_str_find(s, needle, 0) >= 0;
+}
+
+static bool wh_str_starts_with(wh_str s, wh_str p) {
+    return p.len <= s.len && memcmp(s.ptr, p.ptr, (size_t)p.len) == 0;
+}
+
+static bool wh_str_ends_with(wh_str s, wh_str p) {
+    return p.len <= s.len && memcmp(s.ptr + s.len - p.len, p.ptr, (size_t)p.len) == 0;
+}
+
+static int64_t wh_str_index_of(wh_str s, wh_str needle) {
+    return wh_str_find(s, needle, 0);
+}
+
+static wh_str wh_str_trim(wh_str s) {
+    int64_t a = 0, b = s.len;
+    while (a < b && (s.ptr[a] == ' ' || (s.ptr[a] >= '\t' && s.ptr[a] <= '\r'))) a++;
+    while (b > a && (s.ptr[b - 1] == ' ' || (s.ptr[b - 1] >= '\t' && s.ptr[b - 1] <= '\r'))) b--;
+    return (wh_str){s.ptr + a, b - a};
+}
+
+/* Only ASCII letters change case. */
+static wh_str wh_str_upper(wh_str s) {
+    wh_str r = wh_str_new((size_t)s.len);
+    for (int64_t i = 0; i < s.len; i++) {
+        char c = s.ptr[i];
+        ((char *)r.ptr)[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
+    }
+    return r;
+}
+
+static wh_str wh_str_lower(wh_str s) {
+    wh_str r = wh_str_new((size_t)s.len);
+    for (int64_t i = 0; i < s.len; i++) {
+        char c = s.ptr[i];
+        ((char *)r.ptr)[i] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
+    }
+    return r;
+}
+
+static wh_str wh_str_replace(wh_str s, wh_str from, wh_str to) {
+    if (from.len == 0) return s;
+    int64_t count = 0;
+    for (int64_t i = wh_str_find(s, from, 0); i >= 0; i = wh_str_find(s, from, i + from.len)) count++;
+    if (count == 0) return s;
+    wh_str r = wh_str_new((size_t)(s.len + count * (to.len - from.len)));
+    char *out = (char *)r.ptr;
+    int64_t pos = 0;
+    for (int64_t i = wh_str_find(s, from, 0); i >= 0; i = wh_str_find(s, from, pos)) {
+        memcpy(out, s.ptr + pos, (size_t)(i - pos));
+        out += i - pos;
+        memcpy(out, to.ptr, (size_t)to.len);
+        out += to.len;
+        pos = i + from.len;
+    }
+    memcpy(out, s.ptr + pos, (size_t)(s.len - pos));
+    return r;
+}
+
+static wh_str wh_str_repeat(wh_str s, int64_t n) {
+    if (n < 0) wh_panic("repeat: negative count");
+    if (s.len != 0 && n > INT64_MAX / 2 / s.len) wh_panic("repeat: string too large");
+    wh_str r = wh_str_new((size_t)(s.len * n));
+    for (int64_t i = 0; i < n; i++) memcpy((char *)r.ptr + i * s.len, s.ptr, (size_t)s.len);
+    return r;
+}
+
+/* Reverses by character, so UTF-8 sequences stay whole. */
+static wh_str wh_str_reverse(wh_str s) {
+    wh_str r = wh_str_new((size_t)s.len);
+    int64_t out = s.len;
+    for (int64_t i = 0; i < s.len;) {
+        int64_t n = 1;
+        while (i + n < s.len && ((unsigned char)s.ptr[i + n] & 0xC0) == 0x80) n++;
+        out -= n;
+        memcpy((char *)r.ptr + out, s.ptr + i, (size_t)n);
+        i += n;
+    }
+    return r;
+}
+
+static void wh_str_push(wh_list *l, wh_str part) {
+    wh_list_reserve(l, sizeof(wh_str));
+    ((wh_str *)l->data)[l->len++] = part;
+}
+
+/* An empty separator splits into characters (one UTF-8 sequence each). */
+static wh_list wh_str_split(wh_str s, wh_str sep) {
+    wh_list l = {0, 0, NULL};
+    if (sep.len == 0) {
+        for (int64_t i = 0; i < s.len;) {
+            int64_t n = 1;
+            while (i + n < s.len && ((unsigned char)s.ptr[i + n] & 0xC0) == 0x80) n++;
+            wh_str_push(&l, (wh_str){s.ptr + i, n});
+            i += n;
+        }
+        return l;
+    }
+    int64_t pos = 0;
+    for (int64_t i = wh_str_find(s, sep, 0); i >= 0; i = wh_str_find(s, sep, pos)) {
+        wh_str_push(&l, (wh_str){s.ptr + pos, i - pos});
+        pos = i + sep.len;
+    }
+    wh_str_push(&l, (wh_str){s.ptr + pos, s.len - pos});
+    return l;
+}
+
+static wh_str wh_str_join(wh_list l, wh_str sep) {
+    wh_str *parts = l.data;
+    int64_t total = l.len > 1 ? sep.len * (l.len - 1) : 0;
+    for (int64_t i = 0; i < l.len; i++) total += parts[i].len;
+    wh_str r = wh_str_new((size_t)total);
+    char *out = (char *)r.ptr;
+    for (int64_t i = 0; i < l.len; i++) {
+        if (i > 0) { memcpy(out, sep.ptr, (size_t)sep.len); out += sep.len; }
+        memcpy(out, parts[i].ptr, (size_t)parts[i].len);
+        out += parts[i].len;
+    }
+    return r;
+}
+
 /* ---- Objects (classes) ------------------------------------------------------
  * Every class object starts with this header. `strong` counts the references
  * that keep it alive; when it reaches zero `destroy` runs `deinit` and releases

@@ -3043,10 +3043,7 @@ impl Checker {
                 check_args(self);
                 return error_expr(span);
             }
-            Type::Str => {
-                check_args(self);
-                return self.unsupported_expr("methods of strings are", 6, span);
-            }
+            Type::Str => return self.string_method(receiver, name, args, span),
             Type::List(id) => return self.list_method(receiver, id, base, name, args, span),
             Type::Map(_) | Type::Set(_) => {
                 return self.map_method(receiver, base, name, args, span);
@@ -4033,6 +4030,111 @@ impl Checker {
     }
 
     /// `push`, `pop` and `clear` on a list. They change it, so it must be a `var`.
+    /// The methods of `string`: name, parameter types, result type, runtime name.
+    fn string_method_table(&mut self, name: &str) -> Option<(Vec<Type>, Type, &'static str)> {
+        let list = self.list_of(Type::Str);
+        let found_index = self.optional_of(Type::Int);
+        Some(match name {
+            "contains" => (vec![Type::Str], Type::Bool, "contains"),
+            "starts_with" => (vec![Type::Str], Type::Bool, "starts_with"),
+            "ends_with" => (vec![Type::Str], Type::Bool, "ends_with"),
+            "index_of" => (vec![Type::Str], found_index, "index_of"),
+            "trim" => (vec![], Type::Str, "trim"),
+            "upper" => (vec![], Type::Str, "upper"),
+            "lower" => (vec![], Type::Str, "lower"),
+            "replace" => (vec![Type::Str, Type::Str], Type::Str, "replace"),
+            "repeat" => (vec![Type::Int], Type::Str, "repeat"),
+            "reverse" => (vec![], Type::Str, "reverse"),
+            "split" => (vec![Type::Str], list, "split"),
+            _ => return None,
+        })
+    }
+
+    /// Checks the arguments of a built-in method: how many, and their types.
+    fn builtin_args(
+        &mut self,
+        name: &ast::Ident,
+        args: &[ast::Arg],
+        params: &[Type],
+        span: Span,
+    ) -> Option<Vec<Expr>> {
+        let values: Vec<Expr> = args.iter().map(|a| self.expr(&a.value)).collect();
+        if values.len() != params.len() || args.iter().any(|a| a.name.is_some()) {
+            let plural = if params.len() == 1 { "" } else { "s" };
+            self.report(Diagnostic::error(
+                "E0215",
+                format!(
+                    "`{}` takes {} argument{plural}, but {} were given",
+                    name.name,
+                    params.len(),
+                    values.len()
+                ),
+                span,
+            ));
+            return None;
+        }
+        Some(
+            values
+                .into_iter()
+                .zip(params)
+                .map(|(v, &ty)| self.coerce(v, ty, "the argument"))
+                .collect(),
+        )
+    }
+
+    fn string_method(
+        &mut self,
+        receiver: Expr,
+        name: &ast::Ident,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        let Some((params, ret, op)) = self.string_method_table(&name.name) else {
+            let names = [
+                "contains",
+                "starts_with",
+                "ends_with",
+                "index_of",
+                "trim",
+                "upper",
+                "lower",
+                "replace",
+                "repeat",
+                "reverse",
+                "split",
+            ];
+            let mut diagnostic = Diagnostic::error(
+                "E0222",
+                format!("`string` has no method named `{}`", name.name),
+                name.span,
+            );
+            diagnostic = match closest(&name.name, names.into_iter()) {
+                Some(similar) => diagnostic.with_help(format!("did you mean `{similar}`?")),
+                None => diagnostic.with_help(format!(
+                    "strings have {}, and `.len`",
+                    names.map(|n| format!("`{n}`")).join(", ")
+                )),
+            };
+            self.report(diagnostic);
+            for arg in args {
+                self.expr(&arg.value);
+            }
+            return error_expr(span);
+        };
+        let Some(args) = self.builtin_args(name, args, &params, span) else {
+            return error_expr(span);
+        };
+        Expr {
+            kind: ExprKind::Builtin(Builtin::StrOp {
+                op,
+                recv: Box::new(receiver),
+                args,
+            }),
+            ty: ret,
+            span,
+        }
+    }
+
     fn list_method(
         &mut self,
         list: Expr,
@@ -4043,6 +4145,20 @@ impl Checker {
         span: Span,
     ) -> Expr {
         let elem = self.lists[id];
+        if name.name == "join" && elem == Type::Str {
+            let Some(args) = self.builtin_args(name, args, &[Type::Str], span) else {
+                return error_expr(span);
+            };
+            return Expr {
+                kind: ExprKind::Builtin(Builtin::StrOp {
+                    op: "join",
+                    recv: Box::new(list),
+                    args,
+                }),
+                ty: Type::Str,
+                span,
+            };
+        }
         let wanted = match name.name.as_str() {
             "push" => 1,
             "pop" | "clear" => 0,

@@ -509,6 +509,13 @@ pub enum Builtin {
     Error(Box<Expr>),
     /// `e.message` of an `Error`.
     ErrorMessage(Box<Expr>),
+    /// A method of `string` (and `join` of a `[]string`), run by the runtime function
+    /// `wh_str_<op>`: `recv` first, then `args`.
+    StrOp {
+        op: &'static str,
+        recv: Box<Expr>,
+        args: Vec<Expr>,
+    },
     /// `.len` of a list, string, map or set.
     Len(Box<Expr>),
     /// `map.get(key)`: the value, or `none`.
