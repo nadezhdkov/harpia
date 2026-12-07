@@ -5,14 +5,15 @@ whope is built in phases. A phase, or a part of one, is one pull request (see
 does not support yet is reported as `E0299`, naming the phase that adds it.
 
 The phases follow the design document (section 22, "Roadmap: from creation to production"). Phases 4, 5 and 6 are
-split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](decisions/0004-split-phase-5.md) and
-[0005](decisions/0005-split-phase-6.md).
+split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](decisions/0004-split-phase-5.md),
+[0005](decisions/0005-split-phase-6.md) and [0009](decisions/0009-split-phase-7.md).
 
 ## Where we are
 
 **Phase 6 is done**: string methods, modules with `std.math`, `std.io` with `std.fs`, string indexing with formats,
 and durations with `std.time`. Structured recursion: `recur` (R1) and `whope inspect --recursion` (R2) are done;
-R3 (`@tailrec`) waits for attributes in phase 10. Next is phase 7, the tools.
+R3 (`@tailrec`) waits for attributes in phase 10. **Phase 7, the tools, has started**: `whope test` (7a) is done;
+next is the formatter (7b).
 
 ## Phases
 
@@ -24,7 +25,7 @@ R3 (`@tailrec`) waits for attributes in phase 10. Next is phase 7, the tools.
 | 4 | Composite types: structs, enums and `match`, optionals and errors, interfaces and generics | done |
 | 5 | Runtime: lists, maps and sets, classes with ARC, interfaces as values | done |
 | 6 | Standard library: strings, `std.math`, `std.io`, `std.fs`, `std.time`, formats | done |
-| 7 | Tools: formatter, test runner, manifest and lock file, language server | planned |
+| 7 | Tools: test runner, formatter, manifest and lock file, language server | in progress |
 | 8 | Interop: C ABI, generated headers, first bindings | planned |
 | 9 | Concurrency: scheduler, channels, `scope`, `Sendable` | planned |
 | 10 | Metaprogramming: attributes, derives, decorators, `comptime` | planned |
@@ -65,6 +66,15 @@ report `E0299`.
 
 After these, the design also lists `std.collections`, `std.json`, `std.net`, `std.http` and `std.sync`; they are
 not scheduled yet.
+
+### Phase 7: tools
+
+| Part | Content | Status |
+| ---- | ------- | ------ |
+| 7a | `whope test`: `@test fn`, `assert`, `assert_eq`, each test in a process of its own | done |
+| 7b | `whope fmt` and `whope fmt --check`, keeping comments | planned |
+| 7c | `whope.toml`, `whope new` / `init`, projects of several files (`import ./api`) | planned |
+| 7d | language server: errors as you type, hover with types, go to definition | planned |
 
 ## Structured recursion
 

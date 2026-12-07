@@ -1,0 +1,17 @@
+// `@test` functions and assertions, as the checker lowers them.
+fn add(a: int, b: int) -> int = a + b
+
+@test
+fn adds() {
+    assert(add(1, 2) == 3)
+    assert_eq(add(2, 2), 4, message: "two and two")
+}
+
+@test
+fn can_fail() -> !void {
+    assert_eq(right: 1, left: add(0, 1))
+}
+
+fn main() {
+    print(add(1, 1))
+}

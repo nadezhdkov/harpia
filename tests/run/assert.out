@@ -1,0 +1,7 @@
+all passed
+--- stderr
+assertion failed: Point(x: 1, y: 2) == Point(x: 2, y: 1)
+  left:  Point(x: 1, y: 2)
+  right: Point(x: 2, y: 1)
+  --> tests/run/assert.wh:36:5
+--- exit code 101

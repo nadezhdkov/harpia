@@ -14,13 +14,20 @@ source ──lexer──▶ tokens ──parser──▶ AST ──sema──▶
 | Checker | `src/sema.rs` | Resolves names, checks types, folds `const`, checks `match` is exhaustive. Builds the HIR. |
 | HIR | `src/hir.rs` | The checked program: every name resolved, every expression typed, sugar removed. |
 | C emitter | `src/cgen.rs`, `src/runtime/` | HIR to one C11 file, with the runtime pasted at the top. |
-| Driver | `src/driver.rs`, `src/main.rs` | The pipeline, the C compiler call and the `whope` command. |
+| Driver | `src/driver.rs`, `src/main.rs` | The pipeline, the C compiler call, the test runner and the `whope` command. |
 
 Support: `diagnostic.rs` (error codes and rendering), `span.rs` (byte spans, lines and columns),
 `ast_print.rs`, `hir_print.rs`, `tree.rs` and `inspect.rs` (the output of `whope inspect`). `recursion.rs` reads
 the HIR for `whope inspect --recursion`: it builds the call graph, finds the groups of functions that call each
 other, and walks each recursive function with the checker's notion of tail position to say what is pending after
 each call.
+
+## Tests
+
+The checker records the `@test` functions in `Program::tests` and lowers `assert` and `assert_eq` into ordinary
+HIR (an `if`, the values in hidden locals, an interpolated message) around one built-in, `AssertFailed`, which
+prints and exits. `cgen::emit_tests` gives the program a `main` that runs the test whose index is its first
+argument; `driver::run_tests` builds that once and runs it once per test, so a crash fails only its test.
 
 ## Platforms
 

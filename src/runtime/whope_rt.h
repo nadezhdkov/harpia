@@ -36,6 +36,13 @@ static void wh_panic(const char *message) {
     _Exit(101);
 }
 
+/* A failed `assert` or `assert_eq`: the message says what and where. */
+static void wh_assert_failed(wh_str message) {
+    fflush(stdout);
+    fprintf(stderr, "assertion failed: %.*s\n", (int)message.len, message.ptr);
+    _Exit(101);
+}
+
 static void *wh_alloc(size_t size) {
     void *memory = malloc(size ? size : 1);
     if (!memory) wh_panic("out of memory");

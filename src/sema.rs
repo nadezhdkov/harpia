@@ -16,7 +16,7 @@ use crate::hir::{
     Pat, Place, Receiver, Step, Stmt, StructDef, StructId, Type, TypeNames, TypeTables, VariantDef,
     holds_reference,
 };
-use crate::span::Span;
+use crate::span::{SourceFile, Span};
 
 pub struct CheckResult {
     /// `None` when there were errors.
@@ -24,8 +24,33 @@ pub struct CheckResult {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// What the program is checked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Purpose {
+    /// To run from `main`, which must exist.
+    #[default]
+    Run,
+    /// To run its `@test` functions; `main` may be missing.
+    Test,
+}
+
+/// Checks a program to run, without its source: messages of `assert` then
+/// carry no location.
 pub fn check(program: &ast::Program) -> CheckResult {
-    let mut checker = Checker::default();
+    check_for(program, None, Purpose::Run)
+}
+
+/// Checks a program; `file` is its source, for the messages of `assert`.
+pub fn check_for(
+    program: &ast::Program,
+    file: Option<&SourceFile>,
+    purpose: Purpose,
+) -> CheckResult {
+    let mut checker = Checker {
+        purpose,
+        source: file.map(|f| SourceFile::new(f.name.clone(), f.text.clone())),
+        ..Checker::default()
+    };
     let program = checker.program(program);
     let mut diagnostics = checker.diagnostics;
     diagnostics.sort_by_key(|d| d.span.start);
@@ -40,7 +65,17 @@ pub fn check(program: &ast::Program) -> CheckResult {
     }
 }
 
-const BUILTINS: &[&str] = &["print", "input", "string", "int", "float", "error", "recur"];
+const BUILTINS: &[&str] = &[
+    "print",
+    "input",
+    "string",
+    "int",
+    "float",
+    "error",
+    "recur",
+    "assert",
+    "assert_eq",
+];
 
 /// Type names the language defines, which a struct cannot take.
 const BUILTIN_TYPES: &[&str] = &[
@@ -245,6 +280,15 @@ fn phase_name(phase: u8) -> &'static str {
     }
 }
 
+/// What an attribute is written on.
+#[derive(Clone, Copy, PartialEq)]
+enum AttrTarget {
+    Function,
+    Generic,
+    Method,
+    Other,
+}
+
 #[derive(Debug, Clone)]
 struct ParamSig {
     name: String,
@@ -369,6 +413,11 @@ struct LoopCtx {
 
 #[derive(Default)]
 struct Checker {
+    purpose: Purpose,
+    /// The source, when known: `assert` quotes it and says where it failed.
+    source: Option<SourceFile>,
+    /// The `@test` functions, in source order.
+    tests: Vec<hir::Test>,
     diagnostics: Vec<Diagnostic>,
     functions: Vec<Signature>,
     function_ids: HashMap<String, usize>,
@@ -995,15 +1044,21 @@ impl Checker {
 
         let mut implements = Vec::new();
         for item in &program.items {
-            if let Some(attr) = item.attrs.first() {
-                self.unsupported("attributes are", 10, attr.span);
-            }
+            let target = match &item.kind {
+                ast::ItemKind::Fn(decl) if decl.generics.is_empty() => AttrTarget::Function,
+                ast::ItemKind::Fn(_) => AttrTarget::Generic,
+                _ => AttrTarget::Other,
+            };
+            let is_test = self.attributes(&item.attrs, target);
             match &item.kind {
                 ast::ItemKind::Fn(decl) if !decl.generics.is_empty() => {
                     self.declare_generic_fn(decl)
                 }
                 ast::ItemKind::Fn(decl) => {
                     if let Some(id) = self.declare_fn(decl, None) {
+                        if is_test {
+                            self.declare_test(id, decl);
+                        }
                         self.pending.push(Pending {
                             id,
                             decl: decl.clone(),
@@ -1023,9 +1078,7 @@ impl Checker {
                         implements.push((owner_ty, interface.clone()));
                     }
                     for member in &decl.members {
-                        if let Some(attr) = member.attrs.first() {
-                            self.unsupported("attributes are", 10, attr.span);
-                        }
+                        self.attributes(&member.attrs, AttrTarget::Method);
                         match &member.kind {
                             ast::MemberKind::Method(method) if !method.generics.is_empty() => {
                                 self.unsupported("generic methods are", 4, method.generics[0].name.span)
@@ -1118,9 +1171,7 @@ impl Checker {
                         continue;
                     };
                     for member in &decl.methods {
-                        if let Some(attr) = member.attrs.first() {
-                            self.unsupported("attributes are", 10, attr.span);
-                        }
+                        self.attributes(&member.attrs, AttrTarget::Method);
                         match &member.kind {
                             ast::MemberKind::Method(method) if !method.generics.is_empty() => self
                                 .unsupported(
@@ -1283,7 +1334,8 @@ impl Checker {
             sets: self.sets.clone(),
             interfaces: self.interface_names.clone(),
             functions,
-            main: main?,
+            main,
+            tests: std::mem::take(&mut self.tests),
         })
     }
 
@@ -1675,15 +1727,85 @@ impl Checker {
         }
     }
 
+    /// Checks the attributes of a declaration and says whether it is `@test`.
+    /// `@test` is the one attribute before phase 10.
+    fn attributes(&mut self, attrs: &[ast::Attribute], target: AttrTarget) -> bool {
+        let mut is_test = false;
+        for attr in attrs {
+            if attr.name.name != "test" {
+                self.unsupported("attributes are", 10, attr.span);
+                continue;
+            }
+            let problem = match target {
+                _ if is_test => Some("`@test` is written twice"),
+                AttrTarget::Function => None,
+                AttrTarget::Generic => Some("a test cannot be generic"),
+                AttrTarget::Method => Some("a method cannot be a test"),
+                AttrTarget::Other => Some("only a function can be a test"),
+            };
+            if let Some(problem) = problem {
+                self.report(
+                    Diagnostic::error("E0257", problem, attr.span)
+                        .with_help("a test is a top-level `@test fn name() { ... }`"),
+                );
+            } else if !attr.args.is_empty() {
+                self.report(
+                    Diagnostic::error("E0257", "`@test` takes no arguments", attr.span)
+                        .with_help("the test's name is the function's name"),
+                );
+            } else {
+                is_test = true;
+            }
+        }
+        is_test
+    }
+
+    /// A `@test` function takes nothing and returns nothing or `!void`.
+    fn declare_test(&mut self, id: usize, decl: &ast::FnDecl) {
+        let sig = &self.functions[id];
+        let ret = sig.ret;
+        let fits = sig.params.is_empty() && (ret == Type::Void || self.is_void_result(ret));
+        let problem = if decl.name.name == "main" {
+            Some((
+                "`main` cannot be a test",
+                "write the test as a function of its own: `@test fn runs() { ... }`",
+            ))
+        } else if !fits {
+            Some((
+                "a test takes no parameters and returns nothing or `!void`",
+                "write the values the test needs inside it: `@test fn adds() { assert_eq(add(1, 2), 3) }`",
+            ))
+        } else {
+            None
+        };
+        match problem {
+            Some((problem, help)) => {
+                self.report(Diagnostic::error("E0257", problem, decl.name.span).with_help(help))
+            }
+            None => self.tests.push(hir::Test {
+                name: decl.name.name.clone(),
+                func: id,
+            }),
+        }
+    }
+
     fn check_main(&mut self) -> Option<usize> {
         let Some(&id) = self.function_ids.get("main") else {
+            if self.purpose == Purpose::Test {
+                return None;
+            }
+            let help = if self.tests.is_empty() {
+                "execution starts at `fn main() { ... }`"
+            } else {
+                "execution starts at `fn main() { ... }`; to run the `@test` functions, use `whope test`"
+            };
             self.report(
                 Diagnostic::error(
                     "E0212",
                     "this program has no `main` function",
                     Span::new(0, 0),
                 )
-                .with_help("execution starts at `fn main() { ... }`"),
+                .with_help(help),
             );
             return None;
         };
@@ -6934,6 +7056,8 @@ impl Checker {
         match name.as_str() {
             "print" => return self.print(args, span),
             "recur" => return self.recur_call(args, span),
+            "assert" => return self.assert(args, span),
+            "assert_eq" => return self.assert_eq(args, span),
             "input" => {
                 let params = [ParamSig {
                     name: "prompt".into(),
@@ -7146,6 +7270,197 @@ impl Checker {
             }
         }
         ok.then_some((result, order))
+    }
+
+    /// The source of `span`, for the message of a failed assertion.
+    fn source_text(&self, span: Span) -> String {
+        self.source
+            .as_ref()
+            .and_then(|f| f.text.get(span.start..span.end))
+            .unwrap_or("")
+            .to_string()
+    }
+
+    /// `\n  --> file:line:col`, or nothing when the source is not known.
+    fn source_location(&self, span: Span) -> String {
+        match &self.source {
+            Some(file) => {
+                let (line, col) = file.line_col(span.start);
+                format!("\n  --> {}:{line}:{col}", file.name)
+            }
+            None => String::new(),
+        }
+    }
+
+    fn str_expr(text: impl Into<String>, span: Span) -> Expr {
+        Expr {
+            kind: ExprKind::Str(text.into()),
+            ty: Type::Str,
+            span,
+        }
+    }
+
+    /// `if not cond { <fail with message> }`
+    fn fail_unless(cond: Expr, message: Expr, span: Span) -> Expr {
+        let fail = Expr {
+            kind: ExprKind::Builtin(Builtin::AssertFailed(Box::new(message))),
+            ty: Type::Never,
+            span,
+        };
+        Expr {
+            kind: ExprKind::If {
+                cond: Box::new(Expr {
+                    kind: ExprKind::Unary {
+                        op: UnaryOp::Not,
+                        expr: Box::new(cond),
+                    },
+                    ty: Type::Bool,
+                    span,
+                }),
+                then_block: Block {
+                    stmts: vec![Stmt::Expr(fail)],
+                    value: None,
+                },
+                else_branch: None,
+            },
+            ty: Type::Void,
+            span,
+        }
+    }
+
+    /// The parameters of `assert` and `assert_eq`: `message` is optional.
+    fn assert_params(values: &[&str], value_ty: Type, span: Span) -> Vec<ParamSig> {
+        let mut params: Vec<ParamSig> = values
+            .iter()
+            .map(|name| ParamSig {
+                name: (*name).into(),
+                ty: value_ty,
+                default: None,
+            })
+            .collect();
+        params.push(ParamSig {
+            name: "message".into(),
+            ty: Type::Str,
+            default: Some(Self::str_expr("", span)),
+        });
+        params
+    }
+
+    /// The first line of a failure: the message if one was given (an empty
+    /// literal means none), else what the source says.
+    fn assert_header(&self, message: Expr, quoted: String) -> Expr {
+        let given = !matches!(&message.kind, ExprKind::Str(text) if text.is_empty());
+        if given {
+            message
+        } else {
+            Self::str_expr(quoted, message.span)
+        }
+    }
+
+    /// `assert(cond)` or `assert(cond, "message")`: stops the program when `cond` is
+    /// false. The message is computed only then.
+    fn assert(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        let params = Self::assert_params(&["condition"], Type::Bool, span);
+        let Some((mut values, _)) =
+            self.match_args("assert", &params, args, span, ArgsOf::Function)
+        else {
+            return error_expr(span);
+        };
+        let message = values.pop().unwrap();
+        let cond = values.pop().unwrap();
+        if cond.ty == Type::Error {
+            return error_expr(span);
+        }
+        let header = self.assert_header(message, self.source_text(cond.span));
+        let location = Self::str_expr(self.source_location(span), span);
+        let message = Expr {
+            kind: ExprKind::Builtin(Builtin::Interpolate(vec![header, location])),
+            ty: Type::Str,
+            span,
+        };
+        Self::fail_unless(cond, message, span)
+    }
+
+    /// `assert_eq(left, right)`: stops the program, showing both values, when they
+    /// differ. They are compared as `==` compares them, and computed once.
+    fn assert_eq(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        let params = Self::assert_params(&["left", "right"], Type::Error, span);
+        let Some((mut values, order)) =
+            self.match_args("assert_eq", &params, args, span, ArgsOf::Function)
+        else {
+            return error_expr(span);
+        };
+        let message = values.pop().unwrap();
+        let right = values.pop().unwrap();
+        let left = values.pop().unwrap();
+        let quoted = format!(
+            "{} == {}",
+            self.source_text(left.span),
+            self.source_text(right.span)
+        );
+        // `==` decides whether the two can be compared, and makes `none` a `?T`.
+        let compared = self.binary(BinaryOp::Eq, left, right, span);
+        let ExprKind::Binary { lhs, rhs, .. } = compared.kind else {
+            return error_expr(span);
+        };
+        if compared.ty == Type::Error {
+            return error_expr(span);
+        }
+
+        self.scopes.push(HashMap::new());
+        let mut stmts = Vec::new();
+        let mut locals = [0, 0];
+        let mut operands = [Some(*lhs), Some(*rhs)];
+        // In the order the source wrote them, which is the order they run in.
+        for &i in order.iter().filter(|&&i| i < 2) {
+            let value = operands[i].take().unwrap();
+            let name = if i == 0 { "_left" } else { "_right" };
+            locals[i] = self.new_local(name, value.ty, false);
+            stmts.push(Stmt::Let {
+                local: locals[i],
+                value,
+            });
+        }
+        self.scopes.pop();
+        let read = |this: &Self, i: usize| Expr {
+            kind: ExprKind::Local(locals[i]),
+            ty: this.locals[locals[i]].ty,
+            span,
+        };
+        let ty = self.locals[locals[0]].ty;
+        let cond = Expr {
+            kind: ExprKind::Binary {
+                op: BinaryOp::Eq,
+                lhs: Box::new(read(self, 0)),
+                rhs: Box::new(read(self, 1)),
+            },
+            ty: Type::Bool,
+            span,
+        };
+        let mut parts = vec![self.assert_header(message, quoted)];
+        if ty.is_printable() {
+            // Strings are quoted, so a stray space shows.
+            let quote = if ty == Type::Str { "\"" } else { "" };
+            parts.push(Self::str_expr(format!("\n  left:  {quote}"), span));
+            parts.push(read(self, 0));
+            parts.push(Self::str_expr(format!("{quote}\n  right: {quote}"), span));
+            parts.push(read(self, 1));
+            if !quote.is_empty() {
+                parts.push(Self::str_expr(quote, span));
+            }
+        }
+        parts.push(Self::str_expr(self.source_location(span), span));
+        let message = Expr {
+            kind: ExprKind::Builtin(Builtin::Interpolate(parts)),
+            ty: Type::Str,
+            span,
+        };
+        stmts.push(Stmt::Expr(Self::fail_unless(cond, message, span)));
+        Expr {
+            kind: ExprKind::Block(Block { stmts, value: None }),
+            ty: Type::Void,
+            span,
+        }
     }
 
     fn print(&mut self, args: &[ast::Arg], span: Span) -> Expr {

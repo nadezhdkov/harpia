@@ -4,6 +4,7 @@
 //! - `tests/parser/*.ast`: `whope inspect --ast`;
 //! - `tests/check/*.hir`: `whope inspect --hir`, the checked program or its errors;
 //! - `tests/recursion/*.rec`: `whope inspect --recursion`, the recursion report or the errors;
+//! - `tests/test/*.out`: what `whope test` prints for the file's `@test` functions;
 //! - `tests/run/*.out`: what the compiled program prints. When it fails, the
 //!   file also holds its error output and exit code. A `.in` file next to the
 //!   program is its standard input. Programs run in a temporary directory.
@@ -23,6 +24,7 @@ use std::process::{Command, Stdio};
 use whope::driver::{self, WorkDir};
 use whope::inspect::{self, Stage};
 use whope::parser;
+use whope::sema::Purpose;
 use whope::span::SourceFile;
 
 fn root() -> PathBuf {
@@ -145,6 +147,25 @@ fn run_golden_files() {
     });
 }
 
+/// Runs the `@test` functions of each file, as `whope test` does, and records its report.
+#[test]
+fn test_golden_files() {
+    if driver::c_compiler().is_none() {
+        eprintln!("skipping test runner tests: no C compiler found");
+        return;
+    }
+    let work = WorkDir::new()
+        .ok()
+        .expect("cannot create a temporary directory");
+    compare_golden("tests/test", "out", |path| {
+        let file = load(path);
+        match driver::run_tests(&file, None, Some(&work.path)) {
+            Ok(run) => run.report(),
+            Err(_) => format!("{}: does not compile\n", file.name),
+        }
+    });
+}
+
 /// Every example program is written in the language as it is today, so it checks without errors.
 #[test]
 fn examples_check_without_errors() {
@@ -175,6 +196,7 @@ fn compiler_survives_every_truncation() {
     let mut inputs = wh_files(&root().join("tests/parser"));
     inputs.extend(wh_files(&root().join("tests/check")));
     inputs.extend(wh_files(&root().join("tests/recursion")));
+    inputs.extend(wh_files(&root().join("tests/test")));
     inputs.extend(wh_files(&root().join("tests/run")));
     inputs.extend(wh_files(&root().join("examples")));
     for path in inputs {
@@ -188,15 +210,21 @@ fn compiler_survives_every_truncation() {
     }
 }
 
-/// Every program that checks must also produce C and a recursion report, without panicking.
+/// Every program that checks must also produce C (to run and to test) and a recursion report,
+/// without panicking.
 #[test]
 fn checked_programs_emit_c() {
     let mut inputs = wh_files(&root().join("tests/check"));
     inputs.extend(wh_files(&root().join("tests/run")));
+    inputs.extend(wh_files(&root().join("tests/test")));
     inputs.extend(wh_files(&root().join("examples")));
     for path in inputs {
-        let _ = driver::compile_to_c(&load(&path));
-        let _ = inspect::report(&load(&path), Stage::Recursion);
+        let file = load(&path);
+        let _ = driver::compile_to_c(&file);
+        let _ = inspect::report(&file, Stage::Recursion);
+        if let Ok(program) = driver::check_for(&file, Purpose::Test) {
+            let _ = whope::cgen::emit_tests(&program);
+        }
     }
 }
 
