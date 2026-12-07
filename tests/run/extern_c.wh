@@ -1,0 +1,51 @@
+// Calls into C: the C library and the maths library.
+extern "c" fn strlen(s: *c_char) -> c_size
+extern "c" fn abs(n: c_int) -> c_int
+extern "c" fn labs(n: c_long) -> c_long
+extern "c" fn toupper(c: c_int) -> c_int
+extern "c" fn atoi(s: *c_char) -> c_int
+extern "c" fn strtol(s: *c_char, end: *c_char, base: c_int) -> c_long
+extern "c" fn getenv(name: *c_char) -> *c_char
+extern "c" fn strchr(s: *c_char, c: c_int) -> *c_char
+extern "c" fn pow(x: c_double, y: c_double) -> c_double
+extern "c" fn hypot(x: c_double, y: c_double) -> c_double
+extern "c" fn sqrtf(x: c_float) -> c_float
+
+fn length(s: string) -> int {
+    unsafe {
+        return int(strlen(s))
+    }
+}
+
+fn upper(c: int) -> int {
+    unsafe {
+        return int(toupper(c_int(c)))
+    }
+}
+
+fn main() {
+    print(length("hello"), length(""), length("héllo"))
+    unsafe {
+        print(int(abs(c_int(-42))), int(labs(c_long(-7))))
+        print(upper(97), upper(65), upper(48))
+        print(int(atoi("123")), int(atoi("x")), int(strtol("77", none, c_int(10))))
+        print(float(pow(c_double(2.0), c_double(10.0))), float(hypot(c_double(3.0), c_double(4.0))))
+        print(float(sqrtf(c_float(2.25))))
+        print(is_null(getenv("WHOPE_SURELY_NOT_SET_9z")), is_null(getenv("PATH")))
+        // The text C gives back is copied: the lent copy of the argument is gone by the next statement.
+        print(c_string(strchr("key=value", 61)))
+        print(is_null(strchr("key=value", 33)))
+    }
+
+    // Lending a string releases the copy: a thousand calls leave nothing behind.
+    var total = 0
+    for i in 0..1000 {
+        total += length("abc{i}")
+    }
+    print(total)
+
+    let name = "dynamic"
+    unsafe {
+        print(int(strlen(name + "!")))
+    }
+}

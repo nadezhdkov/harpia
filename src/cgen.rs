@@ -46,7 +46,7 @@ pub fn emit(program: &Program) -> String {
         "\nint main(void) {{\n    wh_init();\n    int code = 0;\n{}    return code;\n}}\n",
         entry_call(program, main)
     );
-    out
+    with_extern_unit(program, out)
 }
 
 /// The program as C, with a `main` that runs the test whose index is its first
@@ -67,7 +67,7 @@ pub fn emit_tests(program: &Program) -> String {
         "    default:\n        fprintf(stderr, \"no such test\\n\");\n        code = 2;\n    }\n",
     );
     out.push_str("    return code;\n}\n");
-    out
+    with_extern_unit(program, out)
 }
 
 /// One more level of indentation for each line.
@@ -133,18 +133,93 @@ fn emit_program(program: &Program) -> String {
     }
     emit_counting(program, &mut out);
     for func in &program.functions {
-        let _ = writeln!(out, "{};", signature(program, func, &param_names(func)));
+        match &func.c_name {
+            // Defined in the other unit, which is the only one that knows the C function (see `with_extern_unit`).
+            Some(_) => {
+                let _ = writeln!(out, "{};", extern_signature(program, func));
+            }
+            None => {
+                let _ = writeln!(out, "{};", signature(program, func, &param_names(func)));
+            }
+        }
     }
     for (id, def) in program.structs.iter().enumerate() {
         if def.is_class {
             emit_class_support(program, id, &mut out);
         }
     }
-    for func in &program.functions {
+    for func in program.functions.iter().filter(|f| f.c_name.is_none()) {
         out.push('\n');
         FnEmitter::new(program, func).emit(&mut out);
     }
     out
+}
+
+/// `extern "c"` functions are called through a wrapper that lives in a unit of its own, so that the C function
+/// can be declared as the program says without clashing with the prototypes of the system headers the runtime
+/// includes. The file holds both: compiled with `-DWHOPE_EXTERN_UNIT` it is the wrapper unit.
+fn with_extern_unit(program: &Program, body: String) -> String {
+    let externs: Vec<&Function> = program
+        .functions
+        .iter()
+        .filter(|f| f.c_name.is_some())
+        .collect();
+    if externs.is_empty() {
+        return body;
+    }
+    let mut unit = String::from(
+        "/* The C functions the program calls, declared as the program wrote them. */\n#include <stddef.h>\n\n",
+    );
+    for func in &externs {
+        let c_name = func.c_name.as_deref().unwrap_or_default();
+        let ret = c_type(program, func.ret);
+        let _ = writeln!(
+            unit,
+            "extern {ret} {c_name}({});",
+            extern_params(program, func, false)
+        );
+        let args: Vec<String> = (0..func.params.len()).map(|i| format!("p{i}")).collect();
+        let call = format!("{c_name}({})", args.join(", "));
+        let body = match func.ret {
+            Type::Void => format!("{call};"),
+            _ => format!("return {call};"),
+        };
+        let _ = writeln!(
+            unit,
+            "{ret} {}({}) {{ {body} }}\n",
+            fn_name(func),
+            extern_params(program, func, true)
+        );
+    }
+    format!("#ifdef WHOPE_EXTERN_UNIT\n{unit}#else\n{body}#endif\n")
+}
+
+/// The parameters of an `extern "c"` function in C: `int p0, char *p1`, or only their types.
+fn extern_params(program: &Program, func: &Function, named: bool) -> String {
+    let params: Vec<String> = func
+        .params
+        .iter()
+        .enumerate()
+        .map(|(i, &id)| {
+            let ty = c_type(program, func.locals[id].ty);
+            if named { format!("{ty} p{i}") } else { ty }
+        })
+        .collect();
+    if params.is_empty() {
+        "void".to_string()
+    } else {
+        params.join(", ")
+    }
+}
+
+/// The prototype of the wrapper of an `extern "c"` function (`wh_fn_strlen`), for the program's unit.
+fn extern_signature(program: &Program, func: &Function) -> String {
+    format!(
+        "{} {}({})",
+        c_type(program, func.ret),
+        fn_name(func),
+        extern_params(program, func, false)
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -1082,6 +1157,8 @@ fn equal(program: &Program, ty: Type, a: &str, b: &str) -> String {
 fn c_type(program: &Program, ty: Type) -> String {
     match ty {
         Type::Int | Type::Duration => "int64_t".into(),
+        Type::C(c) => c.c_name().into(),
+        Type::CPtr(c) => format!("{} *", c.c_name()),
         Type::Float => "double".into(),
         Type::Bool => "bool".into(),
         Type::Str => "wh_str".into(),
@@ -1398,6 +1475,7 @@ impl<'p> FnEmitter<'p> {
                 | Builtin::Interpolate(_)
                 | Builtin::StrOp { .. }
                 | Builtin::Std { .. }
+                | Builtin::FromC(_)
                 | Builtin::MapGet { .. } => true,
                 Builtin::ToString(value) => value.ty != Type::Str,
                 _ => false,
@@ -2517,6 +2595,7 @@ impl<'p> FnEmitter<'p> {
                 self.recur(args, order);
                 "/* never */".into()
             }
+            ExprKind::None if matches!(expr.ty, Type::CPtr(_)) => "NULL".into(),
             ExprKind::None => format!("({}){{ .has = false }}", c_type(self.program, expr.ty)),
             ExprKind::ToInterface(value) => {
                 let value = self.expr(value);
@@ -3103,15 +3182,35 @@ impl<'p> FnEmitter<'p> {
                 let text = self.expr(value);
                 match value.ty {
                     Type::Float => format!("wh_float_to_int({text})"),
+                    Type::C(c) if c.is_floating() => format!("wh_float_to_int((double){text})"),
+                    Type::C(_) => format!("((int64_t){text})"),
                     _ => text,
                 }
             }
             Builtin::ToFloat(value) => {
                 let text = self.expr(value);
                 match value.ty {
-                    Type::Int => format!("((double){text})"),
+                    Type::Int | Type::C(_) => format!("((double){text})"),
                     _ => text,
                 }
+            }
+            Builtin::ToC(c, value) => {
+                let text = self.expr(value);
+                format!("(({}){text})", c.c_name())
+            }
+            Builtin::LendC(value) => {
+                let text = self.expr(value);
+                // A copy with a NUL after the text: the statement owns it, like any counted temporary.
+                let copy = self.rc_temp(Type::Str, format!("wh_lend_cstr({text})"));
+                format!("((char *){copy}.ptr)")
+            }
+            Builtin::FromC(value) => {
+                let text = self.expr(value);
+                format!("wh_from_c({text})")
+            }
+            Builtin::IsNull(value) => {
+                let text = self.expr(value);
+                format!("({text} == NULL)")
             }
             Builtin::Interpolate(parts) => {
                 let refs: Vec<&Expr> = parts.iter().collect();
@@ -3242,6 +3341,10 @@ fn has_effects(expr: &Expr) -> bool {
             Builtin::ToString(e)
             | Builtin::ToInt(e)
             | Builtin::ToFloat(e)
+            | Builtin::ToC(_, e)
+            | Builtin::LendC(e)
+            | Builtin::FromC(e)
+            | Builtin::IsNull(e)
             | Builtin::Error(e)
             | Builtin::ErrorMessage(e) => has_effects(e),
             Builtin::Interpolate(parts) => parts.iter().any(has_effects),

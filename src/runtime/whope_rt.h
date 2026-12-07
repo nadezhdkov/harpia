@@ -107,6 +107,21 @@ static wh_str wh_copy(const char *text, size_t len) {
     return r;
 }
 
+/* A string lent to C: a copy with a NUL after the text, owned by the caller (it is released like any string). */
+static wh_str wh_lend_cstr(wh_str s) {
+    wh_str r = wh_str_new((size_t)s.len + 1);
+    if (s.len) memcpy((char *)r.ptr, s.ptr, (size_t)s.len);
+    ((char *)r.ptr)[s.len] = '\0';
+    r.len = s.len;
+    return r;
+}
+
+/* The text a C string holds, copied into a string. */
+static wh_str wh_from_c(const char *text) {
+    if (!text) wh_panic("c_string: the pointer is null");
+    return wh_copy(text, strlen(text));
+}
+
 /* Text built piece by piece: `print`, interpolation, `string(x)`. */
 typedef struct {
     char *data;

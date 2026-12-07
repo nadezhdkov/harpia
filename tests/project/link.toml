@@ -1,0 +1,7 @@
+[package]
+name = "native"
+version = "0.1.0"
+
+[link]
+libs = ["m", "sqlite3"]
+paths = ["vendor/lib"]

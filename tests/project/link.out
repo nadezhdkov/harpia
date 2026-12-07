@@ -1,0 +1,14 @@
+Manifest {
+    name: "native",
+    version: "0.1.0",
+    whope: None,
+    link: Link {
+        libs: [
+            "m",
+            "sqlite3",
+        ],
+        paths: [
+            "vendor/lib",
+        ],
+    },
+}

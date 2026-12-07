@@ -1,0 +1,5 @@
+running 2 tests
+test counts_bytes ... ok
+test takes_the_absolute_value ... ok
+
+test result: ok. 2 passed; 0 failed; 0 filtered out

@@ -1,0 +1,102 @@
+error[E0312]: `string` cannot be passed to or returned from C as it is
+ --> tests/check/extern_errors.wh:3:31
+  |
+3 | extern "c" fn takes_string(s: string) -> c_int
+  |                               ^^^^^^
+  = help: write `*c_char`: a `string` passed for it is lent to C for the call, and `c_string(p)` turns a `*c_char` back into a `string`
+
+error[E0312]: `int` cannot be passed to or returned from C as it is
+ --> tests/check/extern_errors.wh:4:32
+  |
+4 | extern "c" fn returns_int() -> int
+  |                                ^^^
+  = help: C has several integers: write `c_int`, `c_long`, `c_size`, ... as the C function declares it
+
+error[E0312]: `c_void` has no values
+ --> tests/check/extern_errors.wh:5:29
+  |
+5 | extern "c" fn takes_void(n: c_void)
+  |                             ^^^^^^
+  = help: it is only the thing a pointer points to: write `*c_void`
+
+error[E0312]: a pointer can only point to a C type
+ --> tests/check/extern_errors.wh:6:37
+  |
+6 | extern "c" fn takes_int_pointer(p: *int)
+  |                                     ^^^
+  = help: write `*c_char`, `*c_int`, `*c_double`, ... or `*c_void` for any pointer
+
+error[E0311]: the ABI "rust" is not supported
+ --> tests/check/extern_errors.wh:7:18
+  |
+7 | extern "rust" fn other_abi()
+  |                  ^^^^^^^^^
+  = help: write `extern "c" fn ...`: C is the only ABI
+
+error[E0311]: an `extern` function declares a C function and has no body
+ --> tests/check/extern_errors.wh:8:15
+  |
+8 | extern "c" fn has_body() { }
+  |               ^^^^^^^^
+  = help: end the declaration after the return type; exporting whope functions to C is phase 8b
+
+error[E0311]: an `extern` function cannot be generic
+ --> tests/check/extern_errors.wh:9:23
+  |
+9 | extern "c" fn generic[T](x: T)
+  |                       ^
+
+error[E0310]: calling the C function `strlen` needs `unsafe`
+  --> tests/check/extern_errors.wh:12:13
+   |
+12 |     let a = strlen("abc")
+   |             ^^^^^^^^^^^^^
+   = help: C does not check what it is given: write the call inside `unsafe { ... }`
+
+error[E0202]: the value should be `int`, but this is `c_size`
+  --> tests/check/extern_errors.wh:15:22
+   |
+15 |         let c: int = strlen("x")
+   |                      ^^^^^^^^^^^
+   = help: convert it with `int(x)`
+
+error[E0202]: `c_int` cannot convert a `float`
+  --> tests/check/extern_errors.wh:16:21
+   |
+16 |         print(c_int(2.5))
+   |                     ^^^
+   = help: a `float` becomes `c_float` or `c_double`; for a C integer, convert it with `int(x)` first
+
+error[E0202]: `print` cannot show a `c_size`
+  --> tests/check/extern_errors.wh:17:15
+   |
+17 |         print(strlen(5))
+   |               ^^^^^^^^^
+   = help: convert it first: `int(x)` for a C integer, `float(x)` for a C float
+
+error[E0202]: the argument `s` should be `*c_char` or a `string`, but this is `int`
+  --> tests/check/extern_errors.wh:17:22
+   |
+17 |         print(strlen(5))
+   |                      ^
+
+error[E0202]: `is_null` takes a pointer, but this is `int`
+  --> tests/check/extern_errors.wh:18:23
+   |
+18 |         print(is_null(3))
+   |                       ^
+   = help: only the pointers of C (`*c_char`, `*c_void`, ...) can be null
+
+error[E0202]: `print` cannot show a `c_size`
+  --> tests/check/extern_errors.wh:19:15
+   |
+19 |         print(strlen("a"))
+   |               ^^^^^^^^^^^
+   = help: convert it first: `int(x)` for a C integer, `float(x)` for a C float
+
+error[E0310]: reading what a pointer points to needs `unsafe`
+  --> tests/check/extern_errors.wh:21:11
+   |
+21 |     print(c_string(none))
+   |           ^^^^^^^^^^^^^^
+   = help: C does not check what it is given: write the call inside `unsafe { ... }`

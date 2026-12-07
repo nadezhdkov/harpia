@@ -775,6 +775,58 @@ pub enum Forecast {
   can); a file that no import reaches is not part of the program; packages from elsewhere (`import github.com/...`)
   are not scheduled (E0299).
 
+## Calling C
+
+A whope program can call the C library, the maths library and any library of C functions it links. `extern "c" fn`
+declares one, with the C types in its signature, and the call goes inside `unsafe { }`:
+
+```whope
+extern "c" fn strlen(s: *c_char) -> c_size
+extern "c" fn getenv(name: *c_char) -> *c_char
+extern "c" fn pow(x: c_double, y: c_double) -> c_double
+
+fn main() {
+    unsafe {
+        print(int(strlen("hello")))                      // 5
+        let home = getenv("HOME")
+        if not is_null(home) {
+            print(c_string(home))
+        }
+        print(float(pow(2, 10)))                         // 1024.0
+    }
+}
+```
+
+- **C types**: `c_char`, `c_int`, `c_uint`, `c_long`, `c_ulong`, `c_size` (`size_t`), `c_float`, `c_double`, and
+  pointers to them, `*c_char`, `*c_int`, ... and `*c_void` for any pointer. They are the sizes the C compiler of the
+  machine gives (a `long` is 32 bits on Windows). Only these types, and nothing else, cross to C (E0312): a `string`,
+  an `int`, a struct or a list cannot be passed as they are.
+- **Numbers**: a C number has no arithmetic of its own; convert it, `int(n)` and `float(x)`, and make one from an
+  `int` or a `float` with `c_int(n)`, `c_long(n)`, `c_double(x)`, ... (`c_double`, `c_float` take floats; a C
+  integer takes an `int`, so a `float` goes through `int(x)` first). A number written in the program (`5`, `-1`, `2.5`)
+  is already the C type that is wanted. `==` works between values of one C type.
+- **Strings**: a `string` passed for a `*c_char` is **lent**: C gets a copy with a NUL at its end, which is released
+  when the statement ends, so C must not keep the pointer. `c_string(p)` copies the text a `*c_char` points to into a
+  `string` (the program stops if `p` is null). A `string` with a NUL inside is cut there for C.
+- **Pointers**: `none` is the null pointer, `is_null(p)` asks. There is no arithmetic and no dereference: a pointer
+  is something to give back to C (a handle, a buffer from `malloc`).
+- **`unsafe`**: C checks nothing, so calling an `extern` function or `c_string` outside `unsafe { }` is E0310. An
+  `unsafe` block is an expression like any block, and the check is lexical: a function that wraps the unsafe
+  call is safe to call.
+- An `extern` function has no body and no generics, and the ABI is `"c"`. In a module it is a name of the module like
+  any function (`pub extern "c" fn`, used as `native.abs(...)`). C varargs functions (`printf`) cannot be declared.
+- **Libraries**: the C library and the maths library are always linked. Others are in the manifest, and the
+  folders are relative to the project:
+
+  ```toml
+  [link]
+  libs = ["sqlite3", "m"]      # -lsqlite3 -lm
+  paths = ["vendor/lib"]       # -Lvendor/lib
+  ```
+
+  For a file that is not in a project, `$WHOPE_LDFLAGS` has the linker flags (`WHOPE_LDFLAGS="-L/opt/lib -lfoo"`).
+  Exporting whope functions to C, a header and libraries of whope are the next part of phase 8.
+
 ## Editors
 
 `whope lsp` is a language server (the Language Server Protocol, on stdin and stdout), so an editor that can run one

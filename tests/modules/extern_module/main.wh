@@ -1,0 +1,8 @@
+import ./native
+
+fn main() {
+    print(native.length("modules"), native.upper(97))
+    unsafe {
+        print(int(native.abs(-12)))
+    }
+}

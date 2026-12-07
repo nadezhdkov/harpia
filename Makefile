@@ -46,7 +46,7 @@ emit-c: build ## Print the C generated for FILE
 
 sanitize: ## Run the run tests with AddressSanitizer, UBSan and leak detection (needs clang)
 	WHOPE_CC=clang WHOPE_CFLAGS="-g -fsanitize=address,undefined -fno-sanitize-recover=undefined" \
-		ASAN_OPTIONS=detect_leaks=1 cargo test --test golden --test modules
+		ASAN_OPTIONS=detect_leaks=1 cargo test --test golden --test modules --test native
 
 bless: ## Regenerate golden files; review `git diff tests/` afterwards
 	WHOPE_BLESS=1 cargo test --test golden

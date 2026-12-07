@@ -1,0 +1,5 @@
+error[E0301]: unknown field `lib`, expected `libs` or `paths`
+ --> tests/project/link_unknown.toml:6:1
+  |
+6 | lib = ["m"]
+  | ^^^

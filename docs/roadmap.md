@@ -14,7 +14,8 @@ split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](de
 and durations with `std.time`. Structured recursion: `recur` (R1) and `whope inspect --recursion` (R2) are done;
 R3 (`@tailrec`) waits for attributes in phase 10. **Phase 7, the tools, has started**: `whope test` (7a) and
 `whope fmt` (7b), the manifest with `whope new` / `init` (7c), importing files (7c2) and the language server (7d,
-7e) are done: **phase 7 is complete**. Next is phase 8 (interop).
+7e) are done: **phase 7 is complete**. **Phase 8, interop, has started**: calling C (8a) is done; next is
+exporting whope functions to C (8b).
 
 ## Phases
 
@@ -27,7 +28,7 @@ R3 (`@tailrec`) waits for attributes in phase 10. **Phase 7, the tools, has star
 | 5 | Runtime: lists, maps and sets, classes with ARC, interfaces as values | done |
 | 6 | Standard library: strings, `std.math`, `std.io`, `std.fs`, `std.time`, formats | done |
 | 7 | Tools: test runner, formatter, manifest and lock file, language server | done |
-| 8 | Interop: C ABI, generated headers, first bindings | planned |
+| 8 | Interop: C ABI, generated headers, first bindings | in progress |
 | 9 | Concurrency: scheduler, channels, `scope`, `Sendable` | planned |
 | 10 | Metaprogramming: attributes, derives, decorators, `comptime` | planned |
 | 11 | Production: fuzzing, sanitizers, audit, benchmarks, compatibility, distribution | planned |
@@ -78,6 +79,18 @@ not scheduled yet.
 | 7c2 | projects of several files: `import ./api`, qualified (`api.fetch`, `api.Client`); a folder is a module | done |
 | 7d | language server `whope lsp`: errors as you type, hover with types, go to definition | done |
 | 7e | language server: formatting (`whope fmt` on the open file), completion, hover and definition for members | done |
+
+### Phase 8: interop
+
+| Part | Content | Status |
+| ---- | ------- | ------ |
+| 8a | calling C: `extern "c" fn`, C types and pointers, `unsafe`, strings lent to C, `[link]` | done |
+| 8b | exporting: `whope build --lib` for a `.a` / `.so`, and a generated `.h` | planned |
+
+Bindings for other languages (`whope bind`) come after, as the design says.
+
+Known limits of 8a: no pointer arithmetic or dereference, no pointers to structs, no varargs, no callbacks (a whope
+function given to C), and no C `struct`s.
 
 Known limits of 7b, to be lifted later: lines are not wrapped at 100 columns (the formatter keeps the author's line
 breaks), and trailing comments and `match` arrows are not aligned in columns.
