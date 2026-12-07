@@ -1,0 +1,9 @@
+import std.time
+
+fn main() {
+    let start = time.clock()
+    time.sleep(20ms)
+    let elapsed = time.clock() - start
+    print(elapsed >= 20ms, elapsed < 5s)
+    print(time.unix() > 1700000000, time.unix_ms() / 1000 >= time.unix() - 1)
+}

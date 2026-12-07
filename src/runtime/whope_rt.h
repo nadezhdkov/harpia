@@ -7,6 +7,10 @@
  * management yet: strings built at run time are never freed. ARC arrives
  * in roadmap phase 5.
  */
+/* clock_gettime, nanosleep, opendir and mkdir are POSIX; -std=c11 hides them otherwise. */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include <inttypes.h>
 #include <math.h>
 #include <stdbool.h>
@@ -804,3 +808,75 @@ static wh_str wh_fmt_zero(wh_str s, int64_t width) {
     return r;
 }
 
+/* ---- Durations and std.time -------------------------------------------------
+ * A Duration is a number of nanoseconds in an int64_t. */
+
+#include <time.h>
+
+/* `whole` and, when not zero, `.fraction` with `digits` digits, trailing zeros dropped. */
+static void wh_dur_part(char *buf, size_t size, uint64_t whole, uint64_t fraction, int digits,
+                        const char *unit) {
+    char frac[24] = "";
+    if (fraction) {
+        snprintf(frac, sizeof frac, ".%0*" PRIu64, digits, fraction);
+        size_t n = strlen(frac);
+        while (n > 1 && frac[n - 1] == '0') frac[--n] = '\0';
+    }
+    snprintf(buf, size, "%" PRIu64 "%s%s", whole, frac, unit);
+}
+
+/* 1h30min, 1.5s, 250ms, 0s */
+static wh_str wh_dur_str(int64_t d) {
+    if (d == 0) return WH_STR("0s");
+    char buf[96];
+    char *out = buf;
+    size_t left = sizeof buf;
+    if (d < 0) {
+        *out++ = '-';
+        left--;
+    }
+    uint64_t u = d < 0 ? (uint64_t)0 - (uint64_t)d : (uint64_t)d;
+    if (u < 1000) {
+        wh_dur_part(out, left, u, 0, 0, "ns");
+    } else if (u < 1000000) {
+        wh_dur_part(out, left, u / 1000, u % 1000, 3, "us");
+    } else if (u < 1000000000) {
+        wh_dur_part(out, left, u / 1000000, u % 1000000, 6, "ms");
+    } else {
+        uint64_t s = u / 1000000000, ns = u % 1000000000;
+        uint64_t h = s / 3600, m = s % 3600 / 60;
+        s %= 60;
+        int n = 0;
+        if (h) n += snprintf(out + n, left - (size_t)n, "%" PRIu64 "h", h);
+        if (m || (h && (s || ns))) n += snprintf(out + n, left - (size_t)n, "%" PRIu64 "min", m);
+        if (s || ns) wh_dur_part(out + n, left - (size_t)n, s, ns, 9, "s");
+    }
+    return wh_copy(buf, strlen(buf));
+}
+
+static double wh_dur_seconds(int64_t d) { return (double)d / 1e9; }
+static int64_t wh_dur_millis(int64_t d) { return d / 1000000; }
+static int64_t wh_dur_nanos(int64_t d) { return d; }
+
+/* Monotonic: only differences between two readings mean something. */
+static int64_t wh_time_clock(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+static void wh_time_sleep(int64_t d) {
+    if (d <= 0) return;
+    fflush(stdout);
+    struct timespec t = {(time_t)(d / 1000000000), (long)(d % 1000000000)};
+    while (nanosleep(&t, &t) != 0 && errno == EINTR) {
+    }
+}
+
+static int64_t wh_time_unix(void) { return (int64_t)time(NULL); }
+
+static int64_t wh_time_unix_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}

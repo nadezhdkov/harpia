@@ -15,8 +15,8 @@ pull request.
 | 6a | string methods: `contains`, `split`, `join`, `trim`, `replace`, ... | merged (#15) |
 | 6b | `import std.x` and module paths; `std.math` | merged (#17) |
 | 6c | `std.io` and `std.fs` (streams, files, `!T` errors) | merged (#20) |
-| 6d | string indexing, slicing and iteration; formats in interpolation (`{x:.2}`) | done (pull request open) |
-| 6e | `std.time`: a `Duration` type for literals like `5s`, clocks, `sleep` | planned |
+| 6d | string indexing, slicing and iteration; formats in interpolation (`{x:.2}`) | merged (#21) |
+| 6e | `std.time`: a `Duration` type for literals like `5s`, clocks, `sleep` | done (pull request open) |
 
 String methods come first because they need no modules: they are built-in methods like the list and map ones.
 

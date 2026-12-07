@@ -1,0 +1,14 @@
+import std.time
+
+fn main() {
+    let d = 5s
+    print(d + 1)
+    print(d * 1.5)
+    print(d * d)
+    print(d < 3)
+    print(d.hours())
+    print(9999999999h)
+    time.sleep(5)
+    let m: map[Duration, int] = {}
+    let n: int = d
+}

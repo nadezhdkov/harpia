@@ -10,8 +10,8 @@ split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](de
 
 ## Where we are
 
-**Phase 6, the standard library**: string methods, modules with `std.math`, `std.io` with `std.fs`,
-and string indexing with formats are done. Next is 6e: `std.time`.
+**Phase 6 is done**: string methods, modules with `std.math`, `std.io` with `std.fs`, string indexing with formats,
+and durations with `std.time`. Next is structured recursion (R1: `recur`), then phase 7, the tools.
 
 ## Phases
 
@@ -22,7 +22,7 @@ and string indexing with formats are done. Next is 6e: `std.time`.
 | 3 | Control flow: `if`, `while`, `for`, `loop`, `break`, `continue`, `defer` | done |
 | 4 | Composite types: structs, enums and `match`, optionals and errors, interfaces and generics | done |
 | 5 | Runtime: lists, maps and sets, classes with ARC, interfaces as values | done |
-| 6 | Standard library | in progress |
+| 6 | Standard library: strings, `std.math`, `std.io`, `std.fs`, `std.time`, formats | done |
 | 7 | Tools: formatter, test runner, manifest and lock file, language server | planned |
 | 8 | Interop: C ABI, generated headers, first bindings | planned |
 | 9 | Concurrency: scheduler, channels, `scope`, `Sendable` | planned |
@@ -60,7 +60,7 @@ references are not collected, and generic classes report `E0299`.
 | 6b | `import std.x` and `std.math` | done |
 | 6c | `std.io` and `std.fs`: streams, files, errors as `!T` | done |
 | 6d | string indexing, slicing and iteration; formats in interpolation (`{x:.2}`) | done |
-| 6e | `std.time`: a `Duration` type for literals like `5s`, clocks, `sleep` | planned |
+| 6e | `std.time`: a `Duration` type for literals like `5s`, clocks, `sleep` | done |
 
 After these, the design also lists `std.collections`, `std.json`, `std.net`, `std.http` and `std.sync`; they are
 not scheduled yet.

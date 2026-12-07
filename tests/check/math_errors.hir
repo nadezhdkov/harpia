@@ -5,13 +5,6 @@ error[E0252]: there is no standard library module `std.maths`
   | ^^^^^^^^^^^^^^^^
   = help: did you mean `std.math`?
 
-error[E0299]: `std.time` is not supported yet
- --> tests/check/math_errors.wh:2:1
-  |
-2 | import std.time
-  | ^^^^^^^^^^^^^^^
-  = help: this arrives in roadmap phase 6 (standard library)
-
 error[E0299]: importing packages and files is not supported yet
  --> tests/check/math_errors.wh:3:1
   |
