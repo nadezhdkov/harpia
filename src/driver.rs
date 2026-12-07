@@ -45,6 +45,145 @@ pub enum BuildError {
     CCompiler(String),
 }
 
+/// What `whope build --lib` makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibKind {
+    /// `libname.a`
+    Static,
+    /// `libname.so`, `libname.dylib` or `name.dll`
+    Shared,
+}
+
+impl LibKind {
+    /// The file name of a library called `name`.
+    pub fn file_name(self, name: &str) -> String {
+        match (self, cfg!(windows), cfg!(target_os = "macos")) {
+            (LibKind::Static, ..) => format!("lib{name}.a"),
+            (LibKind::Shared, true, _) => format!("{name}.dll"),
+            (LibKind::Shared, false, true) => format!("lib{name}.dylib"),
+            (LibKind::Shared, false, false) => format!("lib{name}.so"),
+        }
+    }
+}
+
+/// Builds the functions `file` exports (`extern "c" fn` with a body) into a library at `library`, and the C header
+/// that declares them at `header`.
+pub fn build_library(
+    file: &SourceFile,
+    kind: LibKind,
+    library: &Path,
+    header: &Path,
+) -> Result<(), BuildError> {
+    let program = check_for(file, Purpose::Library).map_err(BuildError::Program)?;
+    let name = header
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "whope".into());
+    fs::write(header, cgen::header(&program, &name)).map_err(|err| {
+        BuildError::CCompiler(format!("cannot write {}: {err}", header.display()))
+    })?;
+    build_library_c(
+        &cgen::emit_library(&program),
+        kind,
+        library,
+        &link_for(file),
+    )
+}
+
+fn build_library_c(
+    c_source: &str,
+    kind: LibKind,
+    library: &Path,
+    link: &Link,
+) -> Result<(), BuildError> {
+    let cc = c_compiler().ok_or_else(|| {
+        BuildError::CCompiler(
+            "no C compiler found; install clang or gcc, or point WHOPE_CC at one".into(),
+        )
+    })?;
+    let work = WorkDir::new()?;
+    let c_path = work.path.join("main.c");
+    fs::write(&c_path, c_source).map_err(|err| {
+        BuildError::CCompiler(format!("cannot write {}: {err}", c_path.display()))
+    })?;
+    let cflags: Vec<String> = env::var("WHOPE_CFLAGS")
+        .map(|flags| flags.split_whitespace().map(str::to_string).collect())
+        .unwrap_or_default();
+    let run = |command: &mut Command, what: &str| -> Result<(), BuildError> {
+        let result = command
+            .output()
+            .map_err(|err| BuildError::CCompiler(format!("cannot run `{what}`: {err}")))?;
+        if !result.status.success() {
+            return Err(BuildError::CCompiler(format!(
+                "`{what}` failed\n{}",
+                String::from_utf8_lossy(&result.stderr).trim_end()
+            )));
+        }
+        Ok(())
+    };
+
+    // Position independent code, so the static library can also be linked into a shared one.
+    let mut objects = Vec::new();
+    for (object, define) in [("main.o", None), ("c_side.o", Some("-DWHOPE_EXTERN_UNIT"))] {
+        let object = work.path.join(object);
+        let mut command = Command::new(&cc);
+        command.args(["-std=c11", "-O2", "-w"]);
+        if !cfg!(windows) {
+            command.arg("-fPIC");
+        }
+        if let Some(define) = define {
+            command.arg(define);
+        }
+        command
+            .arg("-c")
+            .arg("-o")
+            .arg(&object)
+            .arg(&c_path)
+            .args(&cflags);
+        run(&mut command, &cc)?;
+        objects.push(object);
+    }
+
+    if let Some(parent) = library.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|err| {
+            BuildError::CCompiler(format!("cannot create {}: {err}", parent.display()))
+        })?;
+    }
+    match kind {
+        LibKind::Static => {
+            let ar = env::var("WHOPE_AR").unwrap_or_else(|_| "ar".into());
+            // `ar rcs` adds to an archive that is there: start from nothing.
+            let _ = fs::remove_file(library);
+            run(
+                Command::new(&ar).arg("rcs").arg(library).args(&objects),
+                &ar,
+            )
+        }
+        LibKind::Shared => {
+            let mut command = Command::new(&cc);
+            command
+                .arg("-shared")
+                .arg("-o")
+                .arg(library)
+                .args(&objects)
+                .args(&cflags);
+            for path in &link.paths {
+                command.arg(format!("-L{path}"));
+            }
+            for lib in &link.libs {
+                command.arg(format!("-l{lib}"));
+            }
+            if let Ok(flags) = env::var("WHOPE_LDFLAGS") {
+                command.args(flags.split_whitespace());
+            }
+            if !cfg!(windows) {
+                command.arg("-lm");
+            }
+            run(&mut command, &cc)
+        }
+    }
+}
+
 /// The C compiler: `$WHOPE_CC`, else `$CC`, else the first of cc, clang, gcc found.
 pub fn c_compiler() -> Option<String> {
     for var in ["WHOPE_CC", "CC"] {

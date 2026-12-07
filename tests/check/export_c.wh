@@ -1,0 +1,22 @@
+// A function with a body, declared `extern "c"`, is one that C can call.
+extern "c" fn api_add(a: c_int, b: c_int) -> c_int {
+    return c_int(int(a) + int(b))
+}
+
+extern "c" fn api_scale(x: c_double, factor: c_double) -> c_double {
+    return c_double(float(x) * float(factor))
+}
+
+extern "c" fn api_greet(name: *c_char) -> *c_char {
+    unsafe {
+        return c_new_string("hello, {c_string(name)}!")
+    }
+}
+
+extern "c" fn api_reset() { }
+
+fn main() {
+    // Inside the program an exported function is called as any other.
+    print(int(api_add(2, 3)))
+    print(float(api_scale(1.5, 2.0)))
+}

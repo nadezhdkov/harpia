@@ -5,7 +5,6 @@ extern "c" fn returns_int() -> int
 extern "c" fn takes_void(n: c_void)
 extern "c" fn takes_int_pointer(p: *int)
 extern "rust" fn other_abi()
-extern "c" fn has_body() { }
 extern "c" fn generic[T](x: T)
 
 fn main() {

@@ -1,0 +1,15 @@
+// One mistake for each way a function exported to C can go wrong.
+extern "c" fn whope_free(p: *c_void) { }
+extern "c" fn takes_string(s: string) -> c_int { return 0 }
+extern "c" fn returns_list() -> []int { return [1] }
+extern "c" fn takes_int(n: int) { }
+extern "rust" fn rust_abi() { }
+
+fn main() {
+    let p = c_new_string("x")
+    unsafe {
+        let q = c_new_string(5)
+        c_free(3)
+    }
+    c_free(c_new_string("x"))
+}

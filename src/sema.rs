@@ -71,6 +71,10 @@ pub enum Purpose {
     Run,
     /// To run its `@test` functions; `main` may be missing.
     Test,
+    /// To be built as a library that C calls: `main` may be missing, and something must be exported.
+    Library,
+    /// To be checked only: like `Run`, but a file that exports functions is a library, which has no `main`.
+    Check,
 }
 
 /// Checks a program to run, without its source: messages of `assert` then
@@ -107,6 +111,9 @@ pub fn check_for(
     }
 }
 
+/// Names the library defines itself, which an exported function cannot take.
+const RESERVED_EXPORTS: &[&str] = &["whope_free"];
+
 /// `5`, `2.5`, `-3`: a number written in the program.
 fn is_number_literal(expr: &Expr) -> bool {
     match &expr.kind {
@@ -129,6 +136,8 @@ pub(crate) const BUILTINS: &[&str] = &[
     "c_float",
     "c_double",
     "c_string",
+    "c_new_string",
+    "c_free",
     "is_null",
     "print",
     "input",
@@ -574,6 +583,8 @@ struct Checker {
     unsafe_depth: usize,
     /// The functions declared `extern "c"`, with the name C knows them by.
     extern_names: HashMap<usize, String>,
+    /// The functions declared `extern "c"` with a body, which C calls, with the name C knows them by.
+    export_names: HashMap<usize, String>,
     /// The function being checked, and the spans of its `recur` calls.
     current_fn: usize,
     recurs: Vec<Span>,
@@ -1355,6 +1366,12 @@ impl Checker {
         }
 
         let main = self.check_main();
+        if self.purpose == Purpose::Library && self.export_names.is_empty() {
+            self.report(
+                Diagnostic::error("E0314", "this library exports nothing", Span::new(0, 0))
+                    .with_help("export a function with `extern \"c\" fn name(...) { ... }`: a function with a body that C can call"),
+            );
+        }
 
         // Every method is declared: `implements` and constraints can be checked.
         self.signatures_ready = true;
@@ -1418,6 +1435,7 @@ impl Checker {
                         dispatch: Some(dispatch),
                         uses_recur: false,
                         c_name: None,
+                        export: false,
                     },
                 );
             }
@@ -1928,10 +1946,14 @@ impl Checker {
 
     fn check_main(&mut self) -> Option<usize> {
         let Some(&id) = self.function_ids.get("main") else {
-            if self.purpose == Purpose::Test {
+            if matches!(self.purpose, Purpose::Test | Purpose::Library)
+                || (self.purpose == Purpose::Check && !self.export_names.is_empty())
+            {
                 return None;
             }
-            let help = if self.tests.is_empty() {
+            let help = if !self.export_names.is_empty() {
+                "execution starts at `fn main() { ... }`; this file exports functions to C: build it with `whope build --lib`"
+            } else if self.tests.is_empty() {
                 "execution starts at `fn main() { ... }`"
             } else {
                 "execution starts at `fn main() { ... }`; to run the `@test` functions, use `whope test`"
@@ -2360,17 +2382,6 @@ impl Checker {
             );
             return;
         }
-        if decl.body.is_some() {
-            self.report(
-                Diagnostic::error(
-                    "E0311",
-                    "an `extern` function declares a C function and has no body",
-                    decl.name.span,
-                )
-                .with_help("end the declaration after the return type; exporting whope functions to C is phase 8b"),
-            );
-            return;
-        }
         if !decl.generics.is_empty() {
             self.report(Diagnostic::error(
                 "E0311",
@@ -2383,20 +2394,40 @@ impl Checker {
             return;
         };
         // What crosses to C: C types and pointers. A `string` is lent as a `*c_char`, not passed as it is.
+        let export = decl.body.is_some();
         let sig = self.functions[id].clone();
         for (written, param) in decl.params.iter().zip(&sig.params) {
             if !matches!(param.ty, Type::C(_) | Type::CPtr(_) | Type::Error) {
-                self.report(self.crossing_error(param.ty, written.ty.span));
+                self.report(self.crossing_error(param.ty, written.ty.span, export));
             }
         }
         if let Some(ret) = &decl.ret
             && !matches!(sig.ret, Type::C(_) | Type::CPtr(_) | Type::Error)
         {
-            self.report(self.crossing_error(sig.ret, ret.span));
+            self.report(self.crossing_error(sig.ret, ret.span, export));
         }
         // The name C knows: the last part of `api.cfn` for a module.
         let c_name = decl.name.name.rsplit('.').next().unwrap_or(&decl.name.name);
-        self.extern_names.insert(id, c_name.to_string());
+        if export {
+            // The names of the library are the names of its functions in C: each one, once.
+            if RESERVED_EXPORTS.contains(&c_name)
+                || self.export_names.values().any(|taken| taken == c_name)
+            {
+                self.report(
+                    Diagnostic::error(
+                        "E0313",
+                        format!("the name `{c_name}` is already exported to C"),
+                        decl.name.span,
+                    )
+                    .with_help(
+                        "C has one namespace: give each exported function a name of its own",
+                    ),
+                );
+            }
+            self.export_names.insert(id, c_name.to_string());
+        } else {
+            self.extern_names.insert(id, c_name.to_string());
+        }
         self.pending.push(Pending {
             id,
             decl: decl.clone(),
@@ -2404,8 +2435,11 @@ impl Checker {
         });
     }
 
-    fn crossing_error(&self, ty: Type, span: Span) -> Diagnostic {
+    fn crossing_error(&self, ty: Type, span: Span, export: bool) -> Diagnostic {
         let help = match ty {
+            Type::Str if export => {
+                "write `*c_char`: read it with `c_string(p)` in `unsafe`, and return text with `c_new_string(s)`, which C frees with `whope_free`"
+            }
             Type::Str => {
                 "write `*c_char`: a `string` passed for it is lent to C for the call, and `c_string(p)` turns a `*c_char` back into a `string`"
             }
@@ -2648,7 +2682,12 @@ impl Checker {
             body,
             dispatch: None,
             uses_recur,
-            c_name: self.extern_names.get(&id).cloned(),
+            c_name: self
+                .extern_names
+                .get(&id)
+                .or_else(|| self.export_names.get(&id))
+                .cloned(),
+            export: self.export_names.contains_key(&id),
         }
     }
 
@@ -7483,6 +7522,8 @@ impl Checker {
             }
             "string" | "int" | "float" => return self.conversion(name, args, span),
             "c_string" => return self.c_string(args, span),
+            "c_new_string" => return self.c_new_string(args, span),
+            "c_free" => return self.c_free(args, span),
             "is_null" => return self.is_null(args, span),
             name if CType::from_name(name).is_some_and(|c| c != CType::Void) => {
                 return self.c_conversion(name, args, span);
@@ -7661,6 +7702,59 @@ impl Checker {
         Expr {
             kind: ExprKind::Builtin(Builtin::FromC(Box::new(args.remove(0)))),
             ty: Type::Str,
+            span,
+        }
+    }
+
+    /// `c_new_string(s)`: a `*c_char` with a copy of `s`, to give to C, which frees it (`whope_free`).
+    fn c_new_string(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        let params = [ParamSig {
+            name: "text".into(),
+            ty: Type::Str,
+            default: None,
+        }];
+        let Some((mut args, _)) =
+            self.match_args("c_new_string", &params, args, span, ArgsOf::Function)
+        else {
+            return error_expr(span);
+        };
+        Expr {
+            kind: ExprKind::Builtin(Builtin::NewCString(Box::new(args.remove(0)))),
+            ty: Type::CPtr(CType::Char),
+            span,
+        }
+    }
+
+    /// `c_free(p)`: gives back what C allocated, or `c_new_string` made.
+    fn c_free(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        self.needs_unsafe("freeing a pointer", span);
+        let params = [ParamSig {
+            name: "pointer".into(),
+            ty: Type::Error,
+            default: None,
+        }];
+        let Some((mut args, _)) = self.match_args("c_free", &params, args, span, ArgsOf::Function)
+        else {
+            return error_expr(span);
+        };
+        let pointer = args.remove(0);
+        if !matches!(pointer.ty, Type::CPtr(_) | Type::Error) {
+            self.report(
+                Diagnostic::error(
+                    "E0202",
+                    format!(
+                        "`c_free` takes a pointer, but this is `{}`",
+                        self.tn(pointer.ty)
+                    ),
+                    pointer.span,
+                )
+                .with_help("only the pointers of C (`*c_char`, `*c_void`, ...) can be freed"),
+            );
+            return error_expr(span);
+        }
+        Expr {
+            kind: ExprKind::Builtin(Builtin::CFree(Box::new(pointer))),
+            ty: Type::Void,
             span,
         }
     }

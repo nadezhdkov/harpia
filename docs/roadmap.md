@@ -14,8 +14,8 @@ split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](de
 and durations with `std.time`. Structured recursion: `recur` (R1) and `whope inspect --recursion` (R2) are done;
 R3 (`@tailrec`) waits for attributes in phase 10. **Phase 7, the tools, has started**: `whope test` (7a) and
 `whope fmt` (7b), the manifest with `whope new` / `init` (7c), importing files (7c2) and the language server (7d,
-7e) are done: **phase 7 is complete**. **Phase 8, interop, has started**: calling C (8a) is done; next is
-exporting whope functions to C (8b).
+7e) are done: **phase 7 is complete**. **Phase 8, interop, has started**: calling C (8a) and exporting
+whope functions to C (8b) are done; bindings (`whope bind`) are next.
 
 ## Phases
 
@@ -85,12 +85,13 @@ not scheduled yet.
 | Part | Content | Status |
 | ---- | ------- | ------ |
 | 8a | calling C: `extern "c" fn`, C types and pointers, `unsafe`, strings lent to C, `[link]` | done |
-| 8b | exporting: `whope build --lib` for a `.a` / `.so`, and a generated `.h` | planned |
+| 8b | exporting: `extern "c" fn` with a body, `whope build --lib` for a `.a` / `.so`, a generated `.h`, `c_new_string` | done |
 
 Bindings for other languages (`whope bind`) come after, as the design says.
 
-Known limits of 8a: no pointer arithmetic or dereference, no pointers to structs, no varargs, no callbacks (a whope
-function given to C), and no C `struct`s.
+Known limits of 8a and 8b: no pointer arithmetic or dereference, no pointers to structs, no varargs, no callbacks (a
+whope function given to C), no C `struct`s, and nothing but C types across the boundary in either direction: a list or
+a struct needs a contract of its own.
 
 Known limits of 7b, to be lifted later: lines are not wrapped at 100 columns (the formatter keeps the author's line
 breaks), and trailing comments and `match` arrows are not aligned in columns.
