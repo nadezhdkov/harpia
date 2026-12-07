@@ -1,0 +1,448 @@
+//! The language server (`whope lsp`), driven the way an editor drives it: JSON-RPC messages with
+//! `Content-Length` headers on its stdin and stdout.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use whope::driver::WorkDir;
+
+struct Client {
+    child: Child,
+    stdin: ChildStdin,
+    messages: Receiver<Value>,
+    next_id: i64,
+}
+
+impl Client {
+    fn start() -> Client {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_whope"))
+            .arg("lsp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let (sender, messages) = mpsc::channel();
+        thread::spawn(move || {
+            loop {
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    if stdout.read_line(&mut line).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    let line = line.trim_end();
+                    if line.is_empty() {
+                        break;
+                    }
+                    if let Some(value) = line.strip_prefix("Content-Length: ") {
+                        length = value.parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                if stdout.read_exact(&mut body).is_err() {
+                    return;
+                }
+                if sender.send(serde_json::from_slice(&body).unwrap()).is_err() {
+                    return;
+                }
+            }
+        });
+        Client {
+            child,
+            stdin,
+            messages,
+            next_id: 0,
+        }
+    }
+
+    fn send(&mut self, message: Value) {
+        let body = message.to_string();
+        write!(self.stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        self.stdin.flush().unwrap();
+    }
+
+    fn notify(&mut self, method: &str, params: Value) {
+        self.send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+    }
+
+    /// Sends a request and returns the whole response, skipping the notifications that come before it.
+    fn request_raw(&mut self, method: &str, params: Value) -> Value {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        loop {
+            let message = self.next_message();
+            if message["id"] == json!(id) {
+                return message;
+            }
+        }
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Value {
+        self.request_raw(method, params)["result"].clone()
+    }
+
+    fn next_message(&mut self) -> Value {
+        self.messages
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the server did not answer")
+    }
+
+    /// The errors published for `uri`, waiting for the next publication for it.
+    fn diagnostics(&mut self, uri: &str) -> Vec<Value> {
+        loop {
+            let message = self.next_message();
+            if message["method"] == "textDocument/publishDiagnostics"
+                && message["params"]["uri"] == uri
+            {
+                return message["params"]["diagnostics"].as_array().unwrap().clone();
+            }
+        }
+    }
+
+    fn initialize(&mut self) -> Value {
+        let result = self.request(
+            "initialize",
+            json!({"processId": null, "rootUri": null, "capabilities": {}}),
+        );
+        self.notify("initialized", json!({}));
+        result
+    }
+
+    fn open(&mut self, uri: &str, text: &str) {
+        self.notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "whope", "version": 1, "text": text}}),
+        );
+    }
+
+    fn change(&mut self, uri: &str, text: &str) {
+        self.notify(
+            "textDocument/didChange",
+            json!({"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": text}]}),
+        );
+    }
+
+    fn at(&mut self, method: &str, uri: &str, line: u32, character: u32) -> Value {
+        self.request(
+            method,
+            json!({"textDocument": {"uri": uri}, "position": {"line": line, "character": character}}),
+        )
+    }
+
+    fn finish(mut self) -> i32 {
+        self.request("shutdown", Value::Null);
+        self.notify("exit", Value::Null);
+        self.child.wait().unwrap().code().unwrap()
+    }
+}
+
+fn uri(path: &Path) -> String {
+    whope::lsp::uri_of(path)
+}
+
+fn folder() -> (WorkDir, PathBuf) {
+    let work = WorkDir::new()
+        .ok()
+        .expect("cannot create a temporary directory");
+    let path = work.path.canonicalize().unwrap();
+    (work, path)
+}
+
+const PROGRAM: &str = "fn add(a: int, b: int) -> int {\n    return a + b\n}\n\nfn main() {\n    let total = add(1, 2)\n    print(total)\n}\n";
+
+#[test]
+fn it_says_what_it_can_do() {
+    let mut client = Client::start();
+    let result = client.initialize();
+    assert_eq!(result["capabilities"]["hoverProvider"], json!(true));
+    assert_eq!(result["capabilities"]["definitionProvider"], json!(true));
+    assert_eq!(
+        result["capabilities"]["textDocumentSync"]["change"],
+        json!(1)
+    );
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn errors_come_as_the_file_is_typed_and_go_when_it_is_fixed() {
+    let (_work, dir) = folder();
+    let file = dir.join("a.wh");
+    fs::write(&file, "").unwrap();
+    let uri = uri(&file);
+    let mut client = Client::start();
+    client.initialize();
+
+    client.open(&uri, "fn main() {\n    let x: string = 1 + 2\n}\n");
+    let errors = client.diagnostics(&uri);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "E0202");
+    assert_eq!(errors[0]["severity"], 1);
+    assert_eq!(errors[0]["source"], "whope");
+    assert_eq!(
+        errors[0]["range"]["start"],
+        json!({"line": 1, "character": 20})
+    );
+    assert!(errors[0]["message"].as_str().unwrap().contains("`string`"));
+
+    // A file with no `main` is not a mistake while it is typed.
+    client.change(&uri, "fn add(a: int) -> int = a\n");
+    assert!(client.diagnostics(&uri).is_empty());
+
+    // A syntax error has a place too.
+    client.change(&uri, "fn main() {\n    let x = \n}\n");
+    let errors = client.diagnostics(&uri);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["range"]["start"]["line"], 2);
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn hover_says_the_type_of_a_variable_and_the_signature_of_a_function() {
+    let (_work, dir) = folder();
+    let file = dir.join("a.wh");
+    fs::write(&file, PROGRAM).unwrap();
+    let uri = uri(&file);
+    let mut client = Client::start();
+    client.initialize();
+    client.open(&uri, PROGRAM);
+    client.diagnostics(&uri);
+
+    // `total` in `print(total)`, and where it is declared.
+    let hover = client.at("textDocument/hover", &uri, 6, 11);
+    assert_eq!(hover["contents"]["value"], "```whope\nlet total: int\n```");
+    assert_eq!(hover["range"]["start"], json!({"line": 6, "character": 10}));
+    let def = client.at("textDocument/definition", &uri, 6, 11);
+    assert_eq!(def["uri"], json!(uri));
+    assert_eq!(def["range"]["start"], json!({"line": 5, "character": 8}));
+
+    // A parameter, in the body of the function.
+    let hover = client.at("textDocument/hover", &uri, 1, 11);
+    assert_eq!(hover["contents"]["value"], "```whope\nparam a: int\n```");
+
+    // `add` in the call: its signature, and the function it is.
+    let hover = client.at("textDocument/hover", &uri, 5, 17);
+    assert_eq!(
+        hover["contents"]["value"],
+        "```whope\nfn add(a: int, b: int) -> int\n```"
+    );
+    let def = client.at("textDocument/definition", &uri, 5, 17);
+    assert_eq!(def["range"]["start"], json!({"line": 0, "character": 3}));
+    assert_eq!(def["range"]["end"], json!({"line": 0, "character": 6}));
+
+    // Nothing to say about a keyword, a number or a place with no code.
+    assert_eq!(client.at("textDocument/hover", &uri, 4, 1), Value::Null);
+    assert_eq!(client.at("textDocument/hover", &uri, 5, 22), Value::Null);
+    assert_eq!(
+        client.at("textDocument/definition", &uri, 40, 0),
+        Value::Null
+    );
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn a_variable_keeps_its_type_when_the_file_has_errors() {
+    let (_work, dir) = folder();
+    let file = dir.join("a.wh");
+    fs::write(&file, "").unwrap();
+    let uri = uri(&file);
+    let mut client = Client::start();
+    client.initialize();
+    let text = "fn main() {\n    let name = \"ana\"\n    let n: int = name\n    print(name)\n}\n";
+    client.open(&uri, text);
+    assert_eq!(client.diagnostics(&uri).len(), 1);
+    let hover = client.at("textDocument/hover", &uri, 3, 11);
+    assert_eq!(
+        hover["contents"]["value"],
+        "```whope\nlet name: string\n```"
+    );
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn columns_count_utf16_units() {
+    let (_work, dir) = folder();
+    let file = dir.join("a.wh");
+    fs::write(&file, "").unwrap();
+    let uri = uri(&file);
+    let mut client = Client::start();
+    client.initialize();
+    // The emoji is two UTF-16 units and four bytes: `value` starts at column 22 (24 if bytes were counted).
+    let text = "fn main() {\n    let s = \"😀\"; let value = 1\n    print(value)\n}\n";
+    client.open(&uri, text);
+    client.diagnostics(&uri);
+    let hover = client.at("textDocument/hover", &uri, 2, 11);
+    assert_eq!(hover["contents"]["value"], "```whope\nlet value: int\n```");
+    let def = client.at("textDocument/definition", &uri, 2, 11);
+    assert_eq!(def["range"]["start"], json!({"line": 1, "character": 22}));
+    assert_eq!(client.finish(), 0);
+}
+
+fn project() -> (WorkDir, PathBuf) {
+    let (work, dir) = folder();
+    let root = dir.join("demo");
+    fs::create_dir_all(root.join("api")).unwrap();
+    fs::write(
+        root.join("whope.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("api").join("client.wh"),
+        "pub fn fetch(id: int) -> string = \"item {id}\"\n\npub struct Item {\n    id: int\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("main.wh"),
+        "import ./api\n\nfn main() {\n    print(api.fetch(3))\n}\n",
+    )
+    .unwrap();
+    (work, root)
+}
+
+#[test]
+fn it_follows_imports_in_a_project() {
+    let (_work, root) = project();
+    let main = root.join("main.wh");
+    let client_file = root.join("api").join("client.wh");
+    let main_uri = uri(&main);
+    let mut client = Client::start();
+    client.initialize();
+    client.open(&main_uri, &fs::read_to_string(&main).unwrap());
+    assert!(client.diagnostics(&main_uri).is_empty());
+
+    // `api.fetch`: the signature, and the file it is in.
+    let hover = client.at("textDocument/hover", &main_uri, 3, 15);
+    assert_eq!(
+        hover["contents"]["value"],
+        "```whope\nfn fetch(id: int) -> string\n```"
+    );
+    let def = client.at("textDocument/definition", &main_uri, 3, 15);
+    assert_eq!(def["uri"], json!(uri(&client_file)));
+    assert_eq!(def["range"]["start"], json!({"line": 0, "character": 7}));
+
+    // An error in the module is published for the module's file, from the text open in the editor.
+    let client_uri = uri(&client_file);
+    client.open(
+        &client_uri,
+        "pub fn fetch(id: int) -> string = id\n\npub struct Item {\n    id: int\n}\n",
+    );
+    let errors = client.diagnostics(&client_uri);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "E0202");
+    assert_eq!(
+        errors[0]["range"]["start"],
+        json!({"line": 0, "character": 34})
+    );
+
+    // Fixed again: the error goes from the module's file.
+    client.change(&client_uri, "pub fn fetch(id: int) -> string = \"{id}\"\n");
+    assert!(client.diagnostics(&client_uri).is_empty());
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn an_import_that_is_not_found_is_an_error_at_the_import() {
+    let (_work, root) = project();
+    let main = root.join("main.wh");
+    let main_uri = uri(&main);
+    let mut client = Client::start();
+    client.initialize();
+    client.open(
+        &main_uri,
+        "import ./api\nimport ./nothing\n\nfn main() {}\n",
+    );
+    let errors = client.diagnostics(&main_uri);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "E0259");
+    assert_eq!(errors[0]["range"]["start"]["line"], 1);
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn closing_a_file_clears_its_errors() {
+    let (_work, dir) = folder();
+    let file = dir.join("a.wh");
+    fs::write(&file, "").unwrap();
+    let uri = uri(&file);
+    let mut client = Client::start();
+    client.initialize();
+    client.open(&uri, "fn main() {\n    let x: int = \"a\"\n}\n");
+    assert_eq!(client.diagnostics(&uri).len(), 1);
+    client.notify(
+        "textDocument/didClose",
+        json!({"textDocument": {"uri": uri}}),
+    );
+    assert!(client.diagnostics(&uri).is_empty());
+    // A closed file has nothing to say.
+    assert_eq!(client.at("textDocument/hover", &uri, 1, 8), Value::Null);
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn what_it_does_not_know_is_an_error_not_a_crash() {
+    let mut client = Client::start();
+    client.initialize();
+    let response = client.request_raw("textDocument/rename", json!({}));
+    assert_eq!(response["error"]["code"], json!(-32601));
+    // A notification it does not know is ignored, and a request with bad parameters has no answer, not a crash.
+    client.notify("$/setTrace", json!({"value": "off"}));
+    assert_eq!(client.request("textDocument/hover", json!({})), Value::Null);
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn exit_without_shutdown_is_a_failure() {
+    let mut client = Client::start();
+    client.initialize();
+    client.notify("exit", Value::Null);
+    assert_eq!(client.child.wait().unwrap().code(), Some(1));
+}
+
+/// Half-typed code is what the server sees most: whatever prefix of a program it is given, analysing it and asking
+/// about any place in it must not panic or hang.
+#[test]
+fn analysis_survives_every_truncation() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/modules");
+    for case in ["scopes", "basic", "err_access"] {
+        let path = root.join(case).join("main.wh");
+        let text = fs::read_to_string(&path).unwrap();
+        for (end, _) in text.char_indices() {
+            let analysis = whope::lsp::Analysis::new(
+                &path.display().to_string(),
+                text[..end].to_string(),
+                Default::default(),
+            );
+            let _ = analysis.find(end);
+            let _ = analysis.find(end / 2);
+            let _ = analysis.find(end.saturating_sub(1));
+        }
+    }
+}
+
+#[test]
+fn every_place_of_a_program_can_be_asked_about() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/modules/scopes/main.wh");
+    let text = fs::read_to_string(&path).unwrap();
+    let analysis = whope::lsp::Analysis::new(
+        &path.display().to_string(),
+        text.clone(),
+        Default::default(),
+    );
+    let mut found = 0;
+    for offset in 0..=text.len() {
+        if analysis.find(offset).is_some() {
+            found += 1;
+        }
+    }
+    assert!(found > 20, "only {found} places have something to show");
+}
