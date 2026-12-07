@@ -492,8 +492,8 @@ struct Declared {
     word: &'static str,
 }
 
-/// The name an item declares in its module, and the keyword it is declared with. Functions that come from outside
-/// (`extern`) keep the name the C side knows them by, so they belong to no module.
+/// The name an item declares in its module, and the keyword it is declared with. A C function declared with
+/// `extern` is a name of its module like any function (`native.abs`); C still knows it by its own name.
 fn declared_name(kind: &ItemKind) -> Option<(String, &'static str)> {
     match kind {
         ItemKind::Fn(decl) => Some((decl.name.name.clone(), "fn")),
@@ -505,7 +505,8 @@ fn declared_name(kind: &ItemKind) -> Option<(String, &'static str)> {
             PatternKind::Name(name) => Some((name.clone(), "const")),
             _ => None,
         },
-        ItemKind::ExternFn { .. } | ItemKind::Import(_) => None,
+        ItemKind::ExternFn { decl, .. } => Some((decl.name.name.clone(), "extern fn")),
+        ItemKind::Import(_) => None,
     }
 }
 
@@ -624,7 +625,10 @@ impl Renamer<'_> {
                 self.rename_own(&mut decl.name.name);
                 self.fn_decl(decl);
             }
-            ItemKind::ExternFn { decl, .. } => self.fn_decl(decl),
+            ItemKind::ExternFn { decl, .. } => {
+                self.rename_own(&mut decl.name.name);
+                self.fn_decl(decl);
+            }
             ItemKind::Struct(decl) | ItemKind::Class(decl) => {
                 self.rename_own(&mut decl.name.name);
                 self.type_params.push(generic_names(&decl.generics));

@@ -1,0 +1,7 @@
+extern "c"   fn strlen(s:*c_char)->c_size
+extern "c" fn abs(n:c_int)->c_int
+fn main(){
+unsafe{
+print(int(strlen("a")))
+}
+}

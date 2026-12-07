@@ -4,4 +4,8 @@ Manifest {
     whope: Some(
         "0.2",
     ),
+    link: Link {
+        libs: [],
+        paths: [],
+    },
 }

@@ -12,9 +12,9 @@ use std::collections::HashMap;
 use crate::ast::{self, BinaryOp, LetKind, UnaryOp};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
-    self, Arm, Block, Builtin, EnumDef, EnumId, Expr, ExprKind, FieldDef, Function, Local, LocalId,
-    Pat, Place, Receiver, Step, Stmt, StructDef, StructId, Type, TypeNames, TypeTables, VariantDef,
-    holds_reference,
+    self, Arm, Block, Builtin, CType, EnumDef, EnumId, Expr, ExprKind, FieldDef, Function, Local,
+    LocalId, Pat, Place, Receiver, Step, Stmt, StructDef, StructId, Type, TypeNames, TypeTables,
+    VariantDef, holds_reference,
 };
 use crate::span::{SourceFile, Span};
 
@@ -107,7 +107,29 @@ pub fn check_for(
     }
 }
 
+/// `5`, `2.5`, `-3`: a number written in the program.
+fn is_number_literal(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Int(_) | ExprKind::Float(_) => true,
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            expr,
+        } => is_number_literal(expr),
+        _ => false,
+    }
+}
+
 pub(crate) const BUILTINS: &[&str] = &[
+    "c_char",
+    "c_int",
+    "c_uint",
+    "c_long",
+    "c_ulong",
+    "c_size",
+    "c_float",
+    "c_double",
+    "c_string",
+    "is_null",
     "print",
     "input",
     "string",
@@ -548,6 +570,10 @@ struct Checker {
     loops: Vec<LoopCtx>,
     /// How many `defer` bodies the code being checked is inside.
     defer_depth: usize,
+    /// How many `unsafe { }` blocks the code being checked is inside.
+    unsafe_depth: usize,
+    /// The functions declared `extern "c"`, with the name C knows them by.
+    extern_names: HashMap<usize, String>,
     /// The function being checked, and the spans of its `recur` calls.
     current_fn: usize,
     recurs: Vec<Span>,
@@ -927,6 +953,26 @@ impl Checker {
                 span,
             };
         }
+        // A number written in the program is as much a C `int` or `double` as the C function wants.
+        if let Type::C(c) = expected
+            && c != CType::Void
+            && is_number_literal(&expr)
+            && (expr.ty == Type::Int || (expr.ty == Type::Float && c.is_floating()))
+        {
+            return Expr {
+                kind: ExprKind::Builtin(Builtin::ToC(c, Box::new(expr))),
+                ty: expected,
+                span,
+            };
+        }
+        // `none` is the null pointer.
+        if expr.ty == Type::NoneLit && matches!(expected, Type::CPtr(_)) {
+            return Expr {
+                kind: ExprKind::None,
+                ty: expected,
+                span,
+            };
+        }
         if expr.ty == expected
             || expr.ty == Type::Error
             || expected == Type::Error
@@ -992,6 +1038,12 @@ impl Checker {
 
     fn conversion_help(expected: Type, found: Type) -> Option<&'static str> {
         match (expected, found) {
+            (Type::C(c), Type::Int) => Some(match c.is_floating() {
+                true => "convert it with `c_float(x)` or `c_double(x)`",
+                false => "convert it with `c_int(x)`, `c_long(x)`, ... of the C type it should be",
+            }),
+            (Type::Int, Type::C(_)) => Some("convert it with `int(x)`"),
+            (Type::Float, Type::C(c)) if c.is_floating() => Some("convert it with `float(x)`"),
             (Type::Float, Type::Int) => Some("convert it with `float(x)`"),
             (Type::Int, Type::Float) => Some("convert it with `int(x)`, which drops the fraction"),
             (Type::Str, Type::Int | Type::Float | Type::Bool) => {
@@ -1298,10 +1350,7 @@ impl Checker {
                 }
                 ast::ItemKind::Interface(_) => {}
                 ast::ItemKind::Import(import) => self.import(import),
-                ast::ItemKind::ExternFn { decl, .. } => {
-                    self.unsupported("extern functions are", 8, decl.name.span);
-                    self.unsupported_names.insert(decl.name.name.clone());
-                }
+                ast::ItemKind::ExternFn { abi, decl } => self.declare_extern(abi, decl),
             }
         }
 
@@ -1368,6 +1417,7 @@ impl Checker {
                         body: Block::default(),
                         dispatch: Some(dispatch),
                         uses_recur: false,
+                        c_name: None,
                     },
                 );
             }
@@ -1927,6 +1977,18 @@ impl Checker {
                     "bool" => Type::Bool,
                     "string" => Type::Str,
                     "Duration" => Type::Duration,
+                    "c_void" => {
+                        self.report(
+                            Diagnostic::error("E0312", "`c_void` has no values", ty.span)
+                                .with_help(
+                                    "it is only the thing a pointer points to: write `*c_void`",
+                                ),
+                        );
+                        Type::Error
+                    }
+                    name if CType::from_name(name).is_some() => {
+                        Type::C(CType::from_name(name).unwrap())
+                    }
                     "void" => Type::Void,
                     "Error" => Type::Failure,
                     name @ ("map" | "set") => {
@@ -2109,9 +2171,36 @@ impl Checker {
                 self.unsupported("function types are", 4, ty.span);
                 Type::Error
             }
-            ast::TypeKind::Pointer(_) => {
-                self.unsupported("pointers are", 8, ty.span);
-                Type::Error
+            ast::TypeKind::Pointer(inner) => {
+                // `*c_void` is the only place `c_void` can be written.
+                let pointee = match &inner.kind {
+                    ast::TypeKind::Named { path, args }
+                        if path.len() == 1 && args.is_empty() && path[0].name == "c_void" =>
+                    {
+                        Some(CType::Void)
+                    }
+                    _ => match self.resolve_type(inner) {
+                        Type::C(c) => Some(c),
+                        Type::Error => return Type::Error,
+                        _ => None,
+                    },
+                };
+                match pointee {
+                    Some(c) => Type::CPtr(c),
+                    None => {
+                        self.report(
+                            Diagnostic::error(
+                                "E0312",
+                                "a pointer can only point to a C type",
+                                inner.span,
+                            )
+                            .with_help(
+                                "write `*c_char`, `*c_int`, `*c_double`, ... or `*c_void` for any pointer",
+                            ),
+                        );
+                        Type::Error
+                    }
+                }
             }
         }
     }
@@ -2257,6 +2346,88 @@ impl Checker {
         Some(id)
     }
 
+    /// `extern "c" fn name(...) -> T`: a C function the program calls. It is a function with no body; the
+    /// types it can have are the ones C has.
+    fn declare_extern(&mut self, abi: &str, decl: &ast::FnDecl) {
+        if abi != "c" {
+            self.report(
+                Diagnostic::error(
+                    "E0311",
+                    format!("the ABI \"{abi}\" is not supported"),
+                    decl.name.span,
+                )
+                .with_help("write `extern \"c\" fn ...`: C is the only ABI"),
+            );
+            return;
+        }
+        if decl.body.is_some() {
+            self.report(
+                Diagnostic::error(
+                    "E0311",
+                    "an `extern` function declares a C function and has no body",
+                    decl.name.span,
+                )
+                .with_help("end the declaration after the return type; exporting whope functions to C is phase 8b"),
+            );
+            return;
+        }
+        if !decl.generics.is_empty() {
+            self.report(Diagnostic::error(
+                "E0311",
+                "an `extern` function cannot be generic",
+                decl.generics[0].name.span,
+            ));
+            return;
+        }
+        let Some(id) = self.declare_fn(decl, None) else {
+            return;
+        };
+        // What crosses to C: C types and pointers. A `string` is lent as a `*c_char`, not passed as it is.
+        let sig = self.functions[id].clone();
+        for (written, param) in decl.params.iter().zip(&sig.params) {
+            if !matches!(param.ty, Type::C(_) | Type::CPtr(_) | Type::Error) {
+                self.report(self.crossing_error(param.ty, written.ty.span));
+            }
+        }
+        if let Some(ret) = &decl.ret
+            && !matches!(sig.ret, Type::C(_) | Type::CPtr(_) | Type::Error)
+        {
+            self.report(self.crossing_error(sig.ret, ret.span));
+        }
+        // The name C knows: the last part of `api.cfn` for a module.
+        let c_name = decl.name.name.rsplit('.').next().unwrap_or(&decl.name.name);
+        self.extern_names.insert(id, c_name.to_string());
+        self.pending.push(Pending {
+            id,
+            decl: decl.clone(),
+            env: HashMap::new(),
+        });
+    }
+
+    fn crossing_error(&self, ty: Type, span: Span) -> Diagnostic {
+        let help = match ty {
+            Type::Str => {
+                "write `*c_char`: a `string` passed for it is lent to C for the call, and `c_string(p)` turns a `*c_char` back into a `string`"
+            }
+            Type::Int => {
+                "C has several integers: write `c_int`, `c_long`, `c_size`, ... as the C function declares it"
+            }
+            Type::Float => "write `c_double` or `c_float`, as the C function declares it",
+            _ => {
+                "use the C types: `c_int`, `c_char`, `c_double`, ... and pointers `*c_char`, `*c_void`, ..."
+            }
+        };
+        Diagnostic::error(
+            "E0312",
+            format!(
+                "`{}` cannot be passed to or returned from C as it is",
+                self.tn(ty)
+            ),
+            span,
+        )
+        .with_help(help)
+    }
+
     fn global_const(&mut self, decl: &ast::LetDecl) {
         let ast::PatternKind::Name(name) = &decl.pattern.kind else {
             self.unsupported("destructuring is", 4, decl.pattern.span);
@@ -2384,6 +2555,7 @@ impl Checker {
         self.param_count = sig.params.len() + usize::from(sig.receiver.is_some());
         self.loops = Vec::new();
         self.defer_depth = 0;
+        self.unsafe_depth = 0;
         self.for_vars.clear();
         self.current_fn = id;
         self.recurs.clear();
@@ -2476,6 +2648,7 @@ impl Checker {
             body,
             dispatch: None,
             uses_recur,
+            c_name: self.extern_names.get(&id).cloned(),
         }
     }
 
@@ -3397,7 +3570,17 @@ impl Checker {
             ast::ExprKind::Scope(_) | ast::ExprKind::Spawn(_) | ast::ExprKind::Await(_) => {
                 self.unsupported_expr("concurrency is", 9, span)
             }
-            ast::ExprKind::Unsafe(_) => self.unsupported_expr("`unsafe` is", 8, span),
+            ast::ExprKind::Unsafe(block) => {
+                self.unsafe_depth += 1;
+                let block = self.block(block, as_value);
+                self.unsafe_depth -= 1;
+                let ty = block.ty();
+                Expr {
+                    kind: ExprKind::Block(block),
+                    ty,
+                    span,
+                }
+            }
         }
     }
 
@@ -7299,6 +7482,11 @@ impl Checker {
                 };
             }
             "string" | "int" | "float" => return self.conversion(name, args, span),
+            "c_string" => return self.c_string(args, span),
+            "is_null" => return self.is_null(args, span),
+            name if CType::from_name(name).is_some_and(|c| c != CType::Void) => {
+                return self.c_conversion(name, args, span);
+            }
             "error" => {
                 let params = [ParamSig {
                     name: "message".into(),
@@ -7337,13 +7525,176 @@ impl Checker {
             return error_expr(span);
         };
         let sig = self.functions[func].clone();
-        match self.match_args(&sig.name, &sig.params, args, span, ArgsOf::Function) {
-            Some((args, order)) => Expr {
-                kind: ExprKind::Call { func, args, order },
-                ty: sig.ret,
+        let is_extern = self.extern_names.contains_key(&func);
+        if is_extern {
+            self.needs_unsafe(&format!("calling the C function `{name}`"), span);
+        }
+        // A `string` is accepted where a `*c_char` is wanted: those arguments are looked at by hand.
+        let mut params = sig.params.clone();
+        if is_extern {
+            for param in &mut params {
+                if param.ty == Type::CPtr(CType::Char) {
+                    param.ty = Type::Error;
+                }
+            }
+        }
+        match self.match_args(&sig.name, &params, args, span, ArgsOf::Function) {
+            Some((mut args, order)) => {
+                if is_extern {
+                    for (arg, param) in args.iter_mut().zip(&sig.params) {
+                        if param.ty == Type::CPtr(CType::Char) {
+                            let value = std::mem::replace(arg, error_expr(span));
+                            *arg = self.c_string_argument(value, &param.name);
+                        }
+                    }
+                }
+                Expr {
+                    kind: ExprKind::Call { func, args, order },
+                    ty: sig.ret,
+                    span,
+                }
+            }
+            None => error_expr(span),
+        }
+    }
+
+    /// Reports `what` when it is not inside `unsafe { }`.
+    fn needs_unsafe(&mut self, what: &str, span: Span) {
+        if self.unsafe_depth == 0 {
+            self.report(
+                Diagnostic::error("E0310", format!("{what} needs `unsafe`"), span).with_help(
+                    "C does not check what it is given: write the call inside `unsafe { ... }`",
+                ),
+            );
+        }
+    }
+
+    /// The argument for a `*c_char` parameter of a C function: a pointer, `none`, or a `string`, which is lent
+    /// to C for the call.
+    fn c_string_argument(&mut self, value: Expr, param: &str) -> Expr {
+        let span = value.span;
+        match value.ty {
+            Type::Str => Expr {
+                kind: ExprKind::Builtin(Builtin::LendC(Box::new(value))),
+                ty: Type::CPtr(CType::Char),
                 span,
             },
-            None => error_expr(span),
+            Type::CPtr(CType::Char) | Type::Error => value,
+            Type::NoneLit => Expr {
+                kind: ExprKind::None,
+                ty: Type::CPtr(CType::Char),
+                span,
+            },
+            _ => {
+                self.report(Diagnostic::error(
+                    "E0202",
+                    format!(
+                        "the argument `{param}` should be `*c_char` or a `string`, but this is `{}`",
+                        self.tn(value.ty)
+                    ),
+                    span,
+                ));
+                value
+            }
+        }
+    }
+
+    /// `c_int(n)`, `c_double(x)`, ...: a number made into a C type.
+    fn c_conversion(&mut self, name: &str, args: &[ast::Arg], span: Span) -> Expr {
+        let c = CType::from_name(name).expect("a C type name");
+        let params = [ParamSig {
+            name: "value".into(),
+            ty: Type::Error,
+            default: None,
+        }];
+        let Some((mut args, _)) = self.match_args(name, &params, args, span, ArgsOf::Function)
+        else {
+            return error_expr(span);
+        };
+        let value = args.remove(0);
+        if !self.expect_value(&value) {
+            return error_expr(span);
+        }
+        let ok = match value.ty {
+            Type::Int | Type::Error => true,
+            Type::Float => c.is_floating(),
+            Type::C(_) => true,
+            _ => false,
+        };
+        if !ok {
+            let help = match value.ty {
+                Type::Float => {
+                    "a `float` becomes `c_float` or `c_double`; for a C integer, convert it with `int(x)` first"
+                }
+                _ => "it converts an `int`, a `float` or another C type",
+            };
+            self.report(
+                Diagnostic::error(
+                    "E0202",
+                    format!("`{name}` cannot convert a `{}`", self.tn(value.ty)),
+                    value.span,
+                )
+                .with_help(help),
+            );
+            return error_expr(span);
+        }
+        Expr {
+            kind: ExprKind::Builtin(Builtin::ToC(c, Box::new(value))),
+            ty: Type::C(c),
+            span,
+        }
+    }
+
+    /// `c_string(p)`: the text a `*c_char` points to, copied into a `string`.
+    fn c_string(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        self.needs_unsafe("reading what a pointer points to", span);
+        let params = [ParamSig {
+            name: "pointer".into(),
+            ty: Type::CPtr(CType::Char),
+            default: None,
+        }];
+        let Some((mut args, _)) =
+            self.match_args("c_string", &params, args, span, ArgsOf::Function)
+        else {
+            return error_expr(span);
+        };
+        Expr {
+            kind: ExprKind::Builtin(Builtin::FromC(Box::new(args.remove(0)))),
+            ty: Type::Str,
+            span,
+        }
+    }
+
+    /// `is_null(p)`: whether a pointer is the null pointer.
+    fn is_null(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        let params = [ParamSig {
+            name: "pointer".into(),
+            ty: Type::Error,
+            default: None,
+        }];
+        let Some((mut args, _)) = self.match_args("is_null", &params, args, span, ArgsOf::Function)
+        else {
+            return error_expr(span);
+        };
+        let pointer = args.remove(0);
+        if !matches!(pointer.ty, Type::CPtr(_) | Type::Error) {
+            self.report(
+                Diagnostic::error(
+                    "E0202",
+                    format!(
+                        "`is_null` takes a pointer, but this is `{}`",
+                        self.tn(pointer.ty)
+                    ),
+                    pointer.span,
+                )
+                .with_help("only the pointers of C (`*c_char`, `*c_void`, ...) can be null"),
+            );
+            return error_expr(span);
+        }
+        Expr {
+            kind: ExprKind::Builtin(Builtin::IsNull(Box::new(pointer))),
+            ty: Type::Bool,
+            span,
         }
     }
 
@@ -7695,11 +8046,21 @@ impl Checker {
             match arg.name.as_ref().map(|n| n.name.as_str()) {
                 None => {
                     if self.expect_value(&value) && !value.ty.is_printable() {
-                        self.report(Diagnostic::error(
+                        let mut diagnostic = Diagnostic::error(
                             "E0202",
                             format!("`print` cannot show a `{}`", self.tn(value.ty)),
                             value.span,
-                        ));
+                        );
+                        if matches!(value.ty, Type::C(_)) {
+                            diagnostic = diagnostic.with_help(
+                                "convert it first: `int(x)` for a C integer, `float(x)` for a C float",
+                            );
+                        } else if matches!(value.ty, Type::CPtr(CType::Char)) {
+                            diagnostic = diagnostic.with_help(
+                                "turn it into a `string` with `c_string(p)`, inside `unsafe`",
+                            );
+                        }
+                        self.report(diagnostic);
                     }
                     values.push(value);
                 }
@@ -7758,12 +8119,12 @@ impl Checker {
             "int" => (
                 Builtin::ToInt(Box::new(value.clone())),
                 Type::Int,
-                matches!(value.ty, Type::Int | Type::Float | Type::Error),
+                matches!(value.ty, Type::Int | Type::Float | Type::C(_) | Type::Error),
             ),
             _ => (
                 Builtin::ToFloat(Box::new(value.clone())),
                 Type::Float,
-                matches!(value.ty, Type::Int | Type::Float | Type::Error),
+                matches!(value.ty, Type::Int | Type::Float | Type::C(_) | Type::Error),
             ),
         };
         if !accepted {

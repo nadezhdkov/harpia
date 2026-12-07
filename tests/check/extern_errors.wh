@@ -1,0 +1,22 @@
+// One mistake for each way the calls to C can go wrong.
+extern "c" fn strlen(s: *c_char) -> c_size
+extern "c" fn takes_string(s: string) -> c_int
+extern "c" fn returns_int() -> int
+extern "c" fn takes_void(n: c_void)
+extern "c" fn takes_int_pointer(p: *int)
+extern "rust" fn other_abi()
+extern "c" fn has_body() { }
+extern "c" fn generic[T](x: T)
+
+fn main() {
+    let a = strlen("abc")
+    let b: c_int = 5
+    unsafe {
+        let c: int = strlen("x")
+        print(c_int(2.5))
+        print(strlen(5))
+        print(is_null(3))
+        print(strlen("a"))
+    }
+    print(c_string(none))
+}

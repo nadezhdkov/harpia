@@ -1,0 +1,23 @@
+error[E0302]: `-lm` is not a library name
+ --> tests/project/link_bad.toml:6:9
+  |
+6 | libs = ["-lm", "my lib", ""]
+  |         ^^^^^
+  = help: write the name the linker takes after `-l`: `libs = ["m", "sqlite3"]`
+error[E0302]: `my lib` is not a library name
+ --> tests/project/link_bad.toml:6:16
+  |
+6 | libs = ["-lm", "my lib", ""]
+  |                ^^^^^^^^
+  = help: write the name the linker takes after `-l`: `libs = ["m", "sqlite3"]`
+error[E0302]: `` is not a library name
+ --> tests/project/link_bad.toml:6:26
+  |
+6 | libs = ["-lm", "my lib", ""]
+  |                          ^^
+  = help: write the name the linker takes after `-l`: `libs = ["m", "sqlite3"]`
+error[E0302]: a folder in `paths` cannot be empty
+ --> tests/project/link_bad.toml:7:10
+  |
+7 | paths = [""]
+  |          ^^

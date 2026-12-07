@@ -1,0 +1,53 @@
+Fn strlen(s: *c_char) -> c_size
+
+Fn abs(n: c_int) -> c_int
+
+Fn getenv(name: *c_char) -> *c_char
+
+Fn pow(x: c_double, y: c_double) -> c_double
+
+Fn sqrtf(x: c_float) -> c_float
+
+Fn strtol(s: *c_char, end: *c_char, base: c_int) -> c_long
+
+Fn malloc(size: c_size) -> *c_void
+
+Fn free(p: *c_void)
+
+Fn labs(n: c_long) -> c_long
+
+Fn length(s: string) -> int
+  Block:never
+    Return(int(call strlen:c_size(lend_c(s))))
+
+Fn home() -> string
+  Block:never
+    Let value: *c_char(call getenv:*c_char(lend_c("HOME")))
+    If:void
+      Cond(is_null(value))
+      Then
+        Return("")
+    Return(c_string(value))
+
+Fn main()
+  print(call length:int("hello"), sep(" "), end("\n"))
+  print(len:int(call home:string), sep(" "), end("\n"))
+  Let x: c_int(c_int(7))
+  Let big: c_ulong(c_ulong(8))
+  Block:void
+    Let flag: bool(is_null(call getenv:*c_char(lend_c("A"))))
+    Let n: c_int(call abs:c_int(x))
+    print(+:int(int(n), int(call labs:c_long(c_long(-3)))), sep(" "), end("\n"))
+    print(float(call pow:c_double(c_double(2.0), c_double(10.0))), sep(" "), end("\n"))
+    print(float(call sqrtf:c_float(c_float(2.25))), sep(" "), end("\n"))
+    print(int(call strtol:c_long(lend_c("42"), none:*c_char, c_int(10))), sep(" "), end("\n"))
+    Let block: *c_void(call malloc:*c_void(c_size(16)))
+    print(is_null(block), sep(" "), end("\n"))
+    call free:void(block)
+    print
+      int(call abs:c_int(c_int(-5)))
+      float(call pow:c_double(c_double(2), c_double(3.5)))
+      sep(" ")
+      end("\n")
+    print(flag, sep(" "), end("\n"))
+  print(==:bool(big, big), sep(" "), end("\n"))

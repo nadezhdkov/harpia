@@ -444,6 +444,10 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             Builtin::AssertFailed(message) => Node::new("assert_failed", children(&[message])),
             Builtin::ToInt(value) => Node::new("int", children(&[value])),
             Builtin::ToFloat(value) => Node::new("float", children(&[value])),
+            Builtin::ToC(c, value) => Node::new(c.name(), children(&[value])),
+            Builtin::LendC(value) => Node::new("lend_c", children(&[value])),
+            Builtin::FromC(value) => Node::new("c_string", children(&[value])),
+            Builtin::IsNull(value) => Node::new("is_null", children(&[value])),
             Builtin::Interpolate(parts) => Node::new(
                 "interpolate",
                 parts.iter().map(|p| expr_node(program, func, p)).collect(),

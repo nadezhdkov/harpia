@@ -84,6 +84,9 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0261 | Name of an import that is not a name, is used twice, or is also something the file declares or imports |
 | E0262 | `module.name` where the module has no such name |
 | E0263 | `module.name` where the name is not `pub` |
+| E0310 | Calling a C function (`extern "c" fn`) or reading a C string (`c_string`) outside `unsafe { }` |
+| E0311 | `extern` function with an ABI other than `"c"`, with a body or with generics |
+| E0312 | A type that cannot cross to C (`string`, `int`, a struct...), `c_void` with no pointer, or a pointer to something that is not a C type |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it, or says it is not scheduled) |
 | E0301 | `whope.toml` that is not TOML, has a key or table the manifest does not have, misses `[package]`, `name` or `version`, or has a value of the wrong type |
-| E0302 | `name`, `version` or `whope` of the manifest not written the way it asks |
+| E0302 | `name`, `version`, `whope` or a `[link]` library or folder of the manifest not written the way it asks |

@@ -26,6 +26,16 @@ pub struct Manifest {
     pub version: String,
     /// The version of the language the project is written for; checked for its shape only.
     pub whope: Option<String>,
+    /// The C libraries to link (`[link]`).
+    pub link: Link,
+}
+
+/// What the linker is told about the C libraries of a program: `-L` for each folder, `-l` for each library.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Link {
+    pub libs: Vec<String>,
+    /// Folders to look for libraries in, as the manifest wrote them.
+    pub paths: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -33,6 +43,16 @@ pub struct Manifest {
 struct RawManifest {
     package: RawPackage,
     dependencies: Option<Spanned<toml::Table>>,
+    link: Option<RawLink>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLink {
+    #[serde(default)]
+    libs: Vec<Spanned<String>>,
+    #[serde(default)]
+    paths: Vec<Spanned<String>>,
 }
 
 #[derive(Deserialize)]
@@ -124,10 +144,39 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, Vec<Diagnostic>> {
             ),
         );
     }
+    let mut link = Link::default();
+    if let Some(raw_link) = &raw.link {
+        for lib in &raw_link.libs {
+            if !valid_library(lib.get_ref()) {
+                diagnostics.push(
+                    Diagnostic::error(
+                        "E0302",
+                        format!("`{}` is not a library name", lib.get_ref()),
+                        span_of(lib),
+                    )
+                    .with_help(
+                        "write the name the linker takes after `-l`: `libs = [\"m\", \"sqlite3\"]`",
+                    ),
+                );
+            }
+            link.libs.push(lib.get_ref().clone());
+        }
+        for path in &raw_link.paths {
+            if path.get_ref().is_empty() {
+                diagnostics.push(Diagnostic::error(
+                    "E0302",
+                    "a folder in `paths` cannot be empty",
+                    span_of(path),
+                ));
+            }
+            link.paths.push(path.get_ref().clone());
+        }
+    }
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
     Ok(Manifest {
+        link,
         name: package.name.into_inner(),
         version: package.version.into_inner(),
         whope: package.whope.map(Spanned::into_inner),
@@ -139,6 +188,15 @@ pub fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+/// What follows `-l`: letters, digits and `_ - . +`, not starting with `-`.
+fn valid_library(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+'))
 }
 
 /// `MAJOR.MINOR.PATCH`, three numbers.
@@ -193,6 +251,20 @@ impl Project {
                 SourceFile::new(path.display().to_string(), text),
                 diagnostics,
             )),
+        }
+    }
+
+    /// The libraries to link, with the folders made absolute from the project's root.
+    pub fn link(&self) -> Link {
+        Link {
+            libs: self.manifest.link.libs.clone(),
+            paths: self
+                .manifest
+                .link
+                .paths
+                .iter()
+                .map(|p| self.root.join(p).display().to_string())
+                .collect(),
         }
     }
 

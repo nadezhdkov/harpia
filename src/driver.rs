@@ -12,6 +12,7 @@ use crate::cgen;
 use crate::diagnostic::Diagnostic;
 use crate::hir;
 use crate::modules;
+use crate::project::{Link, Project};
 use crate::sema::{self, Purpose};
 use crate::span::SourceFile;
 
@@ -67,11 +68,23 @@ pub fn c_compiler() -> Option<String> {
 /// Compiles `file` to a native executable at `output`.
 pub fn build(file: &SourceFile, output: &Path) -> Result<(), BuildError> {
     let c_source = compile_to_c(file).map_err(BuildError::Program)?;
-    build_c(&c_source, output)
+    build_c(&c_source, output, &link_for(file))
+}
+
+/// The C libraries a file's project asks for: those of the `[link]` table of the project it is in, if any.
+fn link_for(file: &SourceFile) -> Link {
+    let folder = Path::new(&file.name)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    match Project::find(folder) {
+        Ok(project) => project.link(),
+        Err(_) => Link::default(),
+    }
 }
 
 /// Compiles generated C to a native executable at `output`.
-fn build_c(c_source: &str, output: &Path) -> Result<(), BuildError> {
+fn build_c(c_source: &str, output: &Path, link: &Link) -> Result<(), BuildError> {
     let cc = c_compiler().ok_or_else(|| {
         BuildError::CCompiler(
             "no C compiler found; install clang or gcc, or point WHOPE_CC at one".into(),
@@ -84,29 +97,66 @@ fn build_c(c_source: &str, output: &Path) -> Result<(), BuildError> {
         BuildError::CCompiler(format!("cannot write {}: {err}", c_path.display()))
     })?;
 
+    // Extra flags for the C compiler, such as sanitizers: `WHOPE_CFLAGS="-fsanitize=address"`.
+    let cflags: Vec<String> = env::var("WHOPE_CFLAGS")
+        .map(|flags| flags.split_whitespace().map(str::to_string).collect())
+        .unwrap_or_default();
+    let run = |command: &mut Command, what: &str| -> Result<(), BuildError> {
+        let result = command
+            .output()
+            .map_err(|err| BuildError::CCompiler(format!("cannot run `{cc}`: {err}")))?;
+        if !result.status.success() {
+            return Err(BuildError::CCompiler(format!(
+                "{what}\n{}",
+                String::from_utf8_lossy(&result.stderr).trim_end()
+            )));
+        }
+        Ok(())
+    };
+
+    // The C functions of `extern "c"` are in a unit of their own (see `cgen::with_extern_unit`): the same file,
+    // compiled with `WHOPE_EXTERN_UNIT`.
+    let extern_object = work.path.join("extern.o");
+    let has_extern = c_source.contains("WHOPE_EXTERN_UNIT");
+    if has_extern {
+        run(
+            Command::new(&cc)
+                .args(["-std=c11", "-O2", "-w", "-DWHOPE_EXTERN_UNIT", "-c", "-o"])
+                .arg(&extern_object)
+                .arg(&c_path)
+                .args(&cflags),
+            &format!("the C compiler `{cc}` rejected the declarations of the `extern` functions"),
+        )?;
+    }
+
     let mut command = Command::new(&cc);
     command
         .args(["-std=c11", "-O2", "-w", "-o"])
         .arg(output)
         .arg(&c_path);
-    // Extra flags for the C compiler, such as sanitizers: `WHOPE_CFLAGS="-fsanitize=address"`.
-    if let Ok(flags) = env::var("WHOPE_CFLAGS") {
+    if has_extern {
+        command.arg(&extern_object);
+    }
+    command.args(&cflags);
+    for path in &link.paths {
+        command.arg(format!("-L{path}"));
+    }
+    for lib in &link.libs {
+        command.arg(format!("-l{lib}"));
+    }
+    // More linker flags, for a file that is not in a project: `WHOPE_LDFLAGS="-L/opt/lib -lfoo"`.
+    if let Ok(flags) = env::var("WHOPE_LDFLAGS") {
         command.args(flags.split_whitespace());
     }
     // The maths library is separate on Unix; on Windows it is part of the C runtime.
     if !cfg!(windows) {
         command.arg("-lm");
     }
-    let result = command
-        .output()
-        .map_err(|err| BuildError::CCompiler(format!("cannot run `{cc}`: {err}")))?;
-    if !result.status.success() {
-        return Err(BuildError::CCompiler(format!(
-            "the C compiler `{cc}` rejected the generated code; this is a bug in whope.\n{}",
-            String::from_utf8_lossy(&result.stderr).trim_end()
-        )));
-    }
-    Ok(())
+    let message = format!(
+        "the C compiler `{cc}` could not compile or link the generated code; if the program calls C functions, check \
+         the libraries it asks for (`[link]` in whope.toml, or $WHOPE_LDFLAGS); otherwise this is a bug in whope."
+    );
+    run(&mut command, &message)
 }
 
 /// How one `@test` function ended.
@@ -235,7 +285,7 @@ pub fn run_tests(
         .path
         .join("tests")
         .with_extension(env::consts::EXE_EXTENSION);
-    build_c(&cgen::emit_tests(&program), &exe)?;
+    build_c(&cgen::emit_tests(&program), &exe, &link_for(file))?;
 
     let mut outcomes = Vec::new();
     let mut filtered_out = 0;

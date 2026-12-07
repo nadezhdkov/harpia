@@ -1,0 +1,4 @@
+before
+--- stderr
+panic: c_string: the pointer is null
+--- exit code 101

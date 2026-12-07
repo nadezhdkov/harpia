@@ -29,7 +29,10 @@ files, and `analysis.rs` loads, links and checks the program a file belongs to (
 disk) and answers "what is at this place". The checker keeps where each variable and parameter is declared and used
 (`CheckResult::symbols`, with the extent of each scope) and whose type owns each name after a dot
 (`CheckResult::accesses`); the top-level names and the members of each type are read from the syntax tree of each
-file, so they are there when the program does not link. `formatter.rs` is `whope fmt`: it works on tokens, not on the tree (which forgets comments and how
+file, so they are there when the program does not link. Calls to C (`extern "c" fn`) are ordinary functions of the HIR with no body and a `c_name`; the emitter declares them
+in a second unit of the same file (`#ifdef WHOPE_EXTERN_UNIT`), which holds only the declarations the program wrote
+and a wrapper for each, so they cannot clash with the system headers the runtime includes; the driver compiles that unit
+to an object and links it, with the libraries of `[link]`. `formatter.rs` is `whope fmt`: it works on tokens, not on the tree (which forgets comments and how
 things were written), and checks that its output has the same tokens as its input.
 
 ## Tests

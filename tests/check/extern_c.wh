@@ -1,0 +1,48 @@
+// Calling C: types, `unsafe`, strings lent to C, and the null pointer.
+extern "c" fn strlen(s: *c_char) -> c_size
+extern "c" fn abs(n: c_int) -> c_int
+extern "c" fn getenv(name: *c_char) -> *c_char
+extern "c" fn pow(x: c_double, y: c_double) -> c_double
+extern "c" fn sqrtf(x: c_float) -> c_float
+extern "c" fn strtol(s: *c_char, end: *c_char, base: c_int) -> c_long
+extern "c" fn malloc(size: c_size) -> *c_void
+extern "c" fn free(p: *c_void)
+extern "c" fn labs(n: c_long) -> c_long
+
+fn length(s: string) -> int {
+    unsafe {
+        return int(strlen(s))
+    }
+}
+
+fn home() -> string {
+    unsafe {
+        let value = getenv("HOME")
+        if is_null(value) {
+            return ""
+        }
+        return c_string(value)
+    }
+}
+
+fn main() {
+    print(length("hello"))
+    print(home().len)
+    let x: c_int = c_int(7)
+    let big: c_ulong = c_ulong(8)
+    unsafe {
+        let flag: bool = is_null(getenv("A"))
+        let n = abs(x)
+        print(int(n) + int(labs(c_long(-3))))
+        print(float(pow(c_double(2.0), c_double(10.0))))
+        print(float(sqrtf(c_float(2.25))))
+        print(int(strtol("42", none, c_int(10))))
+        let block = malloc(c_size(16))
+        print(is_null(block))
+        free(block)
+        // A number written in the program is a C number where C wants one.
+        print(int(abs(-5)), float(pow(2, 3.5)))
+        print(flag)
+    }
+    print(big == big)
+}

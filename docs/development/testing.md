@@ -7,7 +7,9 @@ cargo test
 The golden tests compare `whope inspect` output with the `.tokens`, `.ast`, `.hir` and `.rec` (recursion report,
 `tests/recursion/`) files,
 compare `whope fmt` with the `.out` of each file in `tests/fmt`, and the manifest reader with the `.out` of each
-`.toml` in `tests/project`. `tests/lsp.rs` drives `whope lsp` the way an editor does (JSON-RPC on its stdin and stdout) and cuts programs at every
+`.toml` in `tests/project`. `tests/native.rs` builds a C library of its own and links it into a project, and checks the generated C of
+`extern` calls; the calls to the C library are in `tests/run/extern_c.wh`, run by the sanitizers too (a string lent to
+C must leave nothing behind). `tests/lsp.rs` drives `whope lsp` the way an editor does (JSON-RPC on its stdin and stdout) and cuts programs at every
 character to ask the analysis about every place. `tests/modules` holds programs of several files (each folder with a `main.wh` is run from inside, its output compared
 with `expected.out`; the cases of errors hold the errors), and `tests/modules.rs` also cuts their entry files at every
 character. `tests/project.rs` runs the `whope` binary on projects in a temporary folder (`new`, `init`,

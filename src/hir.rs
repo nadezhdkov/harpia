@@ -39,6 +39,11 @@ pub enum Type {
     Map(usize),
     /// `set[T]`. The index is in `Program::sets`, which holds `T`.
     Set(usize),
+    /// A C scalar type (`c_int`, `c_char`, ...): a number that crosses to C as it is, with no arithmetic of its
+    /// own; `int(x)` and `c_int(n)` convert. Never `Void`.
+    C(CType),
+    /// `*c_char`, `*c_int`, `*c_void`: a pointer to a C type, as C gives it and takes it back.
+    CPtr(CType),
     /// The type of the literal `{}` until it meets a `map` or `set` that gives it a type.
     EmptyMap,
     /// The built-in `Error` type, made by `error("message")`.
@@ -56,6 +61,74 @@ pub enum Type {
     /// The type of an expression that already produced an error; it matches
     /// anything, so one mistake is reported once.
     Error,
+}
+
+/// The types C has and whope names with a `c_` prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CType {
+    /// Only behind a pointer: `*c_void`.
+    Void,
+    Char,
+    Int,
+    UInt,
+    Long,
+    ULong,
+    /// `size_t`.
+    Size,
+    Float,
+    Double,
+}
+
+impl CType {
+    pub const ALL: [CType; 9] = [
+        CType::Void,
+        CType::Char,
+        CType::Int,
+        CType::UInt,
+        CType::Long,
+        CType::ULong,
+        CType::Size,
+        CType::Float,
+        CType::Double,
+    ];
+
+    /// The name in whope.
+    pub fn name(self) -> &'static str {
+        match self {
+            CType::Void => "c_void",
+            CType::Char => "c_char",
+            CType::Int => "c_int",
+            CType::UInt => "c_uint",
+            CType::Long => "c_long",
+            CType::ULong => "c_ulong",
+            CType::Size => "c_size",
+            CType::Float => "c_float",
+            CType::Double => "c_double",
+        }
+    }
+
+    /// The type in C.
+    pub fn c_name(self) -> &'static str {
+        match self {
+            CType::Void => "void",
+            CType::Char => "char",
+            CType::Int => "int",
+            CType::UInt => "unsigned int",
+            CType::Long => "long",
+            CType::ULong => "unsigned long",
+            CType::Size => "size_t",
+            CType::Float => "float",
+            CType::Double => "double",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<CType> {
+        CType::ALL.into_iter().find(|c| c.name() == name)
+    }
+
+    pub fn is_floating(self) -> bool {
+        matches!(self, CType::Float | CType::Double)
+    }
 }
 
 /// The tables that name the types made of other types.
@@ -97,6 +170,8 @@ impl Type {
             Type::Bool => "bool",
             Type::Str => "string",
             Type::Duration => "Duration",
+            Type::C(c) => c.name(),
+            Type::CPtr(c) => return format!("*{}", c.name()),
             Type::Struct(id) | Type::Class(id) => return structs[id].name.clone(),
             Type::Enum(id) => return enums[id].name.clone(),
             Type::Interface(id) => return names.interfaces[id].clone(),
@@ -135,7 +210,9 @@ impl Type {
     pub fn has_value(self) -> bool {
         matches!(
             self,
-            Type::Int
+            Type::C(_)
+                | Type::CPtr(_)
+                | Type::Int
                 | Type::Float
                 | Type::Bool
                 | Type::Str
@@ -314,6 +391,8 @@ pub struct Function {
     pub dispatch: Option<Vec<(StructId, FuncId)>>,
     /// Whether the body uses `recur`: the emitter then owns the parameters.
     pub uses_recur: bool,
+    /// For `extern "c" fn name(...)`: the name C knows it by. It has no body; calls go through a wrapper.
+    pub c_name: Option<String>,
 }
 
 /// Statements in their own scope, and the value of the block when it is used
@@ -568,6 +647,14 @@ pub enum Builtin {
     ToString(Box<Expr>),
     ToInt(Box<Expr>),
     ToFloat(Box<Expr>),
+    /// `c_int(n)`, `c_double(x)`, ...: an `int` or `float` made into the C type of the expression.
+    ToC(CType, Box<Expr>),
+    /// A `string` lent to C as a `*c_char`: a copy with a NUL at its end, which lives until the statement ends.
+    LendC(Box<Expr>),
+    /// `c_string(p)`: the text a `*c_char` points to, copied into a `string`.
+    FromC(Box<Expr>),
+    /// `is_null(p)`.
+    IsNull(Box<Expr>),
     /// `"a {b} c"`: the parts joined, each converted to a string.
     Interpolate(Vec<Expr>),
     /// `error("message")`
