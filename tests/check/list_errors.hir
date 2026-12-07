@@ -22,7 +22,7 @@ error[E0299]: fixed-size arrays are not supported yet
    |
 11 |     let d: [3]int = [1, 2, 3]
    |            ^^^^^^
-   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
+   = help: this is not scheduled yet; the roadmap lists it under "Not scheduled"
 
 error[E0206]: cannot change `xs[..]`, because `xs` is declared with `let`
   --> tests/check/list_errors.wh:13:5

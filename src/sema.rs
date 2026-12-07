@@ -268,11 +268,13 @@ fn math_signatures(module: &str, name: &str) -> Option<Vec<StdSignature>> {
     }
 }
 
+/// The last roadmap phase that is done. A feature its phase did not deliver is
+/// not scheduled any more: `unsupported` says so instead of naming a past phase.
+const LAST_DONE_PHASE: u8 = 6;
+
 fn phase_name(phase: u8) -> &'static str {
     match phase {
-        4 => "interfaces, generics and the rest of the type system",
-        5 => "runtime: classes, lists and maps",
-        6 => "standard library",
+        7 => "tools",
         8 => "interop",
         9 => "concurrency",
         10 => "attributes",
@@ -888,13 +890,16 @@ impl Checker {
     }
 
     fn unsupported(&mut self, what: &str, phase: u8, span: Span) {
+        let help = if phase <= LAST_DONE_PHASE {
+            "this is not scheduled yet; the roadmap lists it under \"Not scheduled\"".to_string()
+        } else {
+            format!(
+                "this arrives in roadmap phase {phase} ({})",
+                phase_name(phase)
+            )
+        };
         self.report(
-            Diagnostic::error("E0299", format!("{what} not supported yet"), span).with_help(
-                format!(
-                    "this arrives in roadmap phase {phase} ({})",
-                    phase_name(phase)
-                ),
-            ),
+            Diagnostic::error("E0299", format!("{what} not supported yet"), span).with_help(help),
         );
     }
 
@@ -2624,7 +2629,6 @@ impl Checker {
                 }
                 match value.ty {
                     Type::Error => {}
-                    Type::Str => self.unsupported("looping over the characters of a string is", 6, iter.span),
                     ty => self.report(
                         Diagnostic::error("E0221", format!("cannot loop over `{}`", self.tn(ty)), iter.span)
                             .with_help("loop over a list, or over a range of numbers: `for i in 0..n`, or `0..=n` to include `n`"),
@@ -6831,7 +6835,7 @@ impl Checker {
                 self.report(
                     Diagnostic::error("E0209", format!("`{name}` is a function"), span).with_help(
                         format!(
-                            "call it with `{name}(...)`; functions as values arrive in phase 4"
+                            "call it with `{name}(...)`; functions as values are not scheduled yet"
                         ),
                     ),
                 );
@@ -7556,7 +7560,7 @@ impl Checker {
             );
             if value.ty == Type::Str {
                 diagnostic = diagnostic.with_help(
-                    "reading numbers from text can fail; it arrives with error handling in phase 4",
+                    "reading numbers from text is not supported yet; it is not scheduled",
                 );
             }
             self.report(diagnostic);

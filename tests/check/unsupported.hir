@@ -3,21 +3,21 @@ error[E0299]: `std.json` is not supported yet
   |
 1 | import std.json
   | ^^^^^^^^^^^^^^^
-  = help: this arrives in roadmap phase 6 (standard library)
+  = help: this is not scheduled yet; the roadmap lists it under "Not scheduled"
 
 error[E0299]: generic classes are not supported yet
  --> tests/check/unsupported.wh:3:11
   |
 3 | class Box[T] {
   |           ^
-  = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
+  = help: this is not scheduled yet; the roadmap lists it under "Not scheduled"
 
 error[E0299]: generic interfaces are not supported yet
  --> tests/check/unsupported.wh:7:21
   |
 7 | interface Container[T] {
   |                     ^
-  = help: this arrives in roadmap phase 4 (interfaces, generics and the rest of the type system)
+  = help: this is not scheduled yet; the roadmap lists it under "Not scheduled"
 
 error[E0299]: attributes are not supported yet
   --> tests/check/unsupported.wh:11:1
@@ -31,11 +31,11 @@ error[E0299]: fixed-size arrays are not supported yet
    |
 15 |     let fixed: [3]int = [1, 2, 3]
    |                ^^^^^^
-   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
+   = help: this is not scheduled yet; the roadmap lists it under "Not scheduled"
 
 error[E0299]: ranges outside a `for` loop are not supported yet
   --> tests/check/unsupported.wh:16:13
    |
 16 |     let r = 0..3
    |             ^^^^
-   = help: this arrives in roadmap phase 5 (runtime: classes, lists and maps)
+   = help: this is not scheduled yet; the roadmap lists it under "Not scheduled"
