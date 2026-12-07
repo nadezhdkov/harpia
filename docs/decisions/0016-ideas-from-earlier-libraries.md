@@ -23,6 +23,20 @@ Candidates, each one its own pull request when its turn comes, and where it fits
 | Derives and decorators: `@derive(Eq, Hash, Debug)`, `@builder`, a copy with changed fields | Arkhe Komodo | phase 10, generated at compile time |
 | `@memo` for pure functions | Axiom `Memoized` | phase 10 |
 
+Details found when reading the code (Obsidian `obsidian-promise`, Arkhe `komodo`), for when each item starts:
+
+- **Retry** is three small parts: a maximum number of attempts, a delay that depends on the attempt number (none,
+  fixed, exponential with a maximum, with jitter), and a predicate that says which errors are worth another try. In
+  whope the predicate is a plain `fn(Error) -> bool`, which lambdas (0014) make cheap. Two things to do differently:
+  the jitter lived in two places (a wrapper and a flag of the exponential delay), so applying both halves the delay
+  twice; and it drew from a global random source, which makes a test depend on luck. In whope the delay is a pure
+  function of the attempt, and the jitter takes its random number as an argument.
+- **Cancellation** is a token with `is_cancelled`, a reason and a callback; a source creates it and a pre-cancelled
+  and a never-cancelled token exist for the edges. That is the shape `scope` needs in phase 9.
+- **Komodo** generates constructors, `repr`, equality, builder, accessors and copy-with from the fields, at class
+  definition time, with no wrapper at run time. Its `@contract` with `requires`, `ensures` and `invariant` is a
+  second idea worth keeping for phase 10: checks written next to the function and compiled out or kept by a flag.
+
 Rules kept from Axiom's audit:
 
 - A module sits in a graph with no cycles, and depends on another only on purpose.
