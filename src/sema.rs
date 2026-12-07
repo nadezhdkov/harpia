@@ -262,7 +262,7 @@ fn parse_format(spec: &str) -> Result<Format, String> {
 }
 
 /// Standard library modules that exist, and those that are planned.
-pub(crate) const STD_MODULES: &[&str] = &["math", "io", "fs", "time"];
+pub(crate) const STD_MODULES: &[&str] = &["math", "io", "fs", "time", "secrets"];
 pub(crate) const STD_LATER: &[&str] = &[
     "io",
     "fmt",
@@ -291,6 +291,7 @@ pub(crate) fn std_names(module: &str) -> Vec<&'static str> {
             "stdin.read_all",
         ],
         "time" => vec!["clock", "sleep", "unix", "unix_ms"],
+        "secrets" => vec!["get", "wrap", "equal"],
         "fs" => vec![
             "read", "write", "append", "exists", "remove", "list", "mkdir",
         ],
@@ -1060,6 +1061,9 @@ impl Checker {
             (Type::Str, Type::Int | Type::Float | Type::Bool) => {
                 Some("convert it with `string(x)`, or use interpolation: \"{x}\"")
             }
+            (Type::Str, Type::Secret) => Some(
+                "a secret is never turned into text by accident; read it with `.expose()` if you mean to",
+            ),
             _ => None,
         }
     }
@@ -2039,6 +2043,13 @@ impl Checker {
                         self.struct_type(self.struct_ids[name])
                     }
                     name if self.enum_ids.contains_key(name) => Type::Enum(self.enum_ids[name]),
+                    "Secret" if !self.generic_types.contains_key("Secret") => {
+                        self.report(
+                            Diagnostic::error("E0235", "`Secret` needs a type argument", ty.span)
+                                .with_help("write `Secret[string]`"),
+                        );
+                        Type::Error
+                    }
                     name if self.generic_types.contains_key(name) => {
                         let needs = self.generic_params_of(name).join(", ");
                         self.report(
@@ -2108,6 +2119,41 @@ impl Checker {
                         return Type::Error;
                     }
                     return self.map_of(types[0], types[1]);
+                }
+                if name == "Secret"
+                    && self.lookup_type_shadow(&name).is_none()
+                    && !self.struct_ids.contains_key(&name)
+                    && !self.enum_ids.contains_key(&name)
+                    && !self.generic_types.contains_key(&name)
+                {
+                    if types.len() != 1 {
+                        self.report(Diagnostic::error(
+                            "E0235",
+                            format!(
+                                "`Secret` takes 1 type argument, but {} were given",
+                                types.len()
+                            ),
+                            ty.span,
+                        ));
+                        return Type::Error;
+                    }
+                    if types[0] != Type::Str {
+                        self.report(
+                            Diagnostic::error(
+                                "E0322",
+                                format!(
+                                    "`Secret[{}]` is not supported: a secret holds a `string`",
+                                    self.tn(types[0])
+                                ),
+                                args[0].span,
+                            )
+                            .with_help(
+                                "write `Secret[string]`; convert the value with `string(x)` first",
+                            ),
+                        );
+                        return Type::Error;
+                    }
+                    return Type::Secret;
                 }
                 if self.generic_types.contains_key(&name) {
                     return self.instantiate_type(&name, types, ty.span);
@@ -3877,6 +3923,43 @@ impl Checker {
         self.method_call_on(receiver, base, name, args, span)
     }
 
+    /// The methods of `Secret[string]`: `expose()`, the one way out.
+    fn secret_method(
+        &mut self,
+        receiver: Expr,
+        name: &ast::Ident,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        if name.name != "expose" {
+            self.report(
+                Diagnostic::error(
+                    "E0222",
+                    format!("`Secret[string]` has no method named `{}`", name.name),
+                    name.span,
+                )
+                .with_help(
+                    "a secret has one method, `expose()`, which returns the `string` inside",
+                ),
+            );
+            for arg in args {
+                self.expr(&arg.value);
+            }
+            return error_expr(span);
+        }
+        if self
+            .match_args("expose", &[], args, span, ArgsOf::Function)
+            .is_none()
+        {
+            return error_expr(span);
+        }
+        Expr {
+            kind: ExprKind::Builtin(Builtin::Expose(Box::new(receiver))),
+            ty: Type::Str,
+            span,
+        }
+    }
+
     /// `receiver.name(args)`, once `receiver` is checked.
     fn method_call_on(
         &mut self,
@@ -3944,6 +4027,7 @@ impl Checker {
                 return error_expr(span);
             }
             Type::Str => return self.string_method(receiver, name, args, span),
+            Type::Secret => return self.secret_method(receiver, name, args, span),
             Type::Duration => return self.duration_method(receiver, name, args, span),
             Type::List(id) => return self.list_method(receiver, id, base, name, args, span),
             Type::Map(_) | Type::Set(_) => {
@@ -5432,6 +5516,61 @@ impl Checker {
     // Optionals and errors
     // -----------------------------------------------------------------------
 
+    /// Whether a value of `ty` is, or holds, a `Secret`: a struct, enum, optional, result, list, map or set with one
+    /// inside. Such a value can never be shown, compared or turned into text.
+    fn holds_secret(&self, ty: Type) -> bool {
+        self.holds_secret_in(ty, &mut Vec::new())
+    }
+
+    fn holds_secret_in(&self, ty: Type, seen: &mut Vec<Type>) -> bool {
+        match ty {
+            Type::Secret => true,
+            _ if seen.contains(&ty) => false,
+            Type::Struct(id) | Type::Class(id) => {
+                seen.push(ty);
+                self.structs[id]
+                    .fields
+                    .iter()
+                    .any(|f| self.holds_secret_in(f.ty, seen))
+            }
+            Type::Enum(id) => {
+                seen.push(ty);
+                self.enums[id]
+                    .variants
+                    .iter()
+                    .flat_map(|v| &v.fields)
+                    .any(|f| self.holds_secret_in(f.ty, seen))
+            }
+            Type::Optional(id) => self.holds_secret_in(self.optionals[id], seen),
+            Type::Result(id) => self.holds_secret_in(self.results[id], seen),
+            Type::List(id) => self.holds_secret_in(self.lists[id], seen),
+            Type::Set(id) => self.holds_secret_in(self.sets[id], seen),
+            Type::Map(id) => {
+                let (key, value) = self.maps[id];
+                self.holds_secret_in(key, seen) || self.holds_secret_in(value, seen)
+            }
+            _ => false,
+        }
+    }
+
+    /// `print`, interpolation and `string(x)` can show a value of `ty`: it is printable and holds no secret.
+    fn printable(&self, ty: Type) -> bool {
+        ty.is_printable() && !self.holds_secret(ty)
+    }
+
+    /// The error for showing a value that is, or holds, a secret (E0320).
+    fn secret_shown(&self, what: &str, ty: Type, span: Span) -> Diagnostic {
+        let name = self.tn(ty);
+        let message = if ty == Type::Secret {
+            format!("{what} cannot show a `{name}`")
+        } else {
+            format!("{what} cannot show a `{name}`: it holds a `Secret[string]`")
+        };
+        Diagnostic::error("E0320", message, span).with_help(
+            "a secret is never turned into text by accident; read it with `.expose()` if you mean to",
+        )
+    }
+
     /// Types `==` can compare: not `void`, errors or results, and no optional of them.
     fn comparable(&self, ty: Type) -> bool {
         match ty {
@@ -6716,12 +6855,17 @@ impl Checker {
                 }),
                 ast::StrSegment::Interp(expr) => {
                     let value = self.expr(expr);
-                    if self.expect_value(&value) && !value.ty.is_printable() {
-                        self.report(Diagnostic::error(
-                            "E0202",
-                            format!("a `{}` cannot be shown in a string", self.tn(value.ty)),
-                            value.span,
-                        ));
+                    if self.expect_value(&value) && !self.printable(value.ty) {
+                        if self.holds_secret(value.ty) {
+                            let diagnostic = self.secret_shown("a string", value.ty, value.span);
+                            self.report(diagnostic);
+                        } else {
+                            self.report(Diagnostic::error(
+                                "E0202",
+                                format!("a `{}` cannot be shown in a string", self.tn(value.ty)),
+                                value.span,
+                            ));
+                        }
                     }
                     parts.push(value);
                 }
@@ -7043,6 +7187,12 @@ impl Checker {
                 sig(vec![s], ret, c)
             }
             ("fs", "exists") => sig(vec![s], Bool, "fs_exists"),
+            ("secrets", "get") => {
+                let ret = self.result_of(Type::Secret);
+                sig(vec![s], ret, "secrets_get")
+            }
+            ("secrets", "wrap") => sig(vec![s], Type::Secret, "secrets_wrap"),
+            ("secrets", "equal") => sig(vec![Type::Secret, Type::Secret], Bool, "secrets_equal"),
             ("time", "clock") => sig(vec![], Type::Duration, "time_clock"),
             ("time", "sleep") => sig(vec![Type::Duration], Void, "time_sleep"),
             ("time", "unix") => sig(vec![], Type::Int, "time_unix"),
@@ -7346,6 +7496,22 @@ impl Checker {
         if lt == Type::Never || rt == Type::Never {
             let never = if lt == Type::Never { &lhs } else { &rhs };
             self.expect_value(never);
+            return error_expr(span);
+        }
+        if matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq)
+            && (self.holds_secret(lt) || self.holds_secret(rt))
+        {
+            let secret = if self.holds_secret(lt) { lt } else { rt };
+            self.report(
+                Diagnostic::error(
+                    "E0321",
+                    format!("a `{}` cannot be compared with `{}`", self.tn(secret), op.as_str()),
+                    span,
+                )
+                .with_help(
+                    "compare two secrets with `secrets.equal(a, b)`, which takes the same time whatever they hold",
+                ),
+            );
             return error_expr(span);
         }
 
@@ -8101,7 +8267,7 @@ impl Checker {
             span,
         };
         let mut parts = vec![self.assert_header(message, quoted)];
-        if ty.is_printable() {
+        if self.printable(ty) {
             // Strings are quoted, so a stray space shows.
             let quote = if ty == Type::Str { "\"" } else { "" };
             parts.push(Self::str_expr(format!("\n  left:  {quote}"), span));
@@ -8139,7 +8305,11 @@ impl Checker {
             let value = self.expr(&arg.value);
             match arg.name.as_ref().map(|n| n.name.as_str()) {
                 None => {
-                    if self.expect_value(&value) && !value.ty.is_printable() {
+                    let has_value = self.expect_value(&value);
+                    if has_value && self.holds_secret(value.ty) {
+                        let diagnostic = self.secret_shown("`print`", value.ty, value.span);
+                        self.report(diagnostic);
+                    } else if has_value && !value.ty.is_printable() {
                         let mut diagnostic = Diagnostic::error(
                             "E0202",
                             format!("`print` cannot show a `{}`", self.tn(value.ty)),
@@ -8208,7 +8378,7 @@ impl Checker {
             "string" => (
                 Builtin::ToString(Box::new(value.clone())),
                 Type::Str,
-                value.ty.is_printable(),
+                self.printable(value.ty),
             ),
             "int" => (
                 Builtin::ToInt(Box::new(value.clone())),
@@ -8221,6 +8391,11 @@ impl Checker {
                 matches!(value.ty, Type::Int | Type::Float | Type::C(_) | Type::Error),
             ),
         };
+        if !accepted && name == "string" && self.holds_secret(value.ty) {
+            let diagnostic = self.secret_shown("`string`", value.ty, value.span);
+            self.report(diagnostic);
+            return error_expr(span);
+        }
         if !accepted {
             let mut diagnostic = Diagnostic::error(
                 "E0202",

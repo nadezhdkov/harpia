@@ -381,6 +381,7 @@ fn counts(program: &Program, ty: Type, seen: &mut Vec<Type>) -> bool {
         Type::Class(_)
         | Type::Interface(_)
         | Type::Str
+        | Type::Secret
         | Type::Failure
         | Type::List(_)
         | Type::Map(_)
@@ -416,7 +417,7 @@ fn counts(program: &Program, ty: Type, seen: &mut Vec<Type>) -> bool {
 fn ref_op(program: &Program, ty: Type, op: &str, name: &str) -> String {
     match ty {
         Type::Class(_) | Type::Interface(_) => format!("{op}({name});"),
-        Type::Str | Type::Failure => {
+        Type::Str | Type::Secret | Type::Failure => {
             let op = op.strip_prefix("wh_").unwrap_or(op);
             format!("wh_str_{op}({name});")
         }
@@ -1203,6 +1204,9 @@ fn emit_enum(program: &Program, id: EnumId, out: &mut String) {
 fn equal(program: &Program, ty: Type, a: &str, b: &str) -> String {
     match ty {
         Type::Str => format!("wh_str_eq({a}, {b})"),
+        // The checker never lets a program compare secrets with `==`; the derived comparison of a struct that
+        // holds one is still written, and it takes the same time whatever the bytes are.
+        Type::Secret => format!("wh_secrets_equal({a}, {b})"),
         Type::Struct(id) => format!("wh_eq_{}({a}, {b})", ident(&program.structs[id].name)),
         Type::Enum(id) => format!("wh_eq_{}({a}, {b})", ident(&program.enums[id].name)),
         Type::Optional(id) if comparable(program, ty) => format!("wh_eq_opt_{id}({a}, {b})"),
@@ -1223,7 +1227,7 @@ fn c_type(program: &Program, ty: Type) -> String {
         Type::CPtr(c) => format!("{} *", c.c_name()),
         Type::Float => "double".into(),
         Type::Bool => "bool".into(),
-        Type::Str => "wh_str".into(),
+        Type::Str | Type::Secret => "wh_str".into(),
         Type::Struct(id) => struct_name(program, id),
         Type::Class(id) => format!("{} *", struct_name(program, id)),
         Type::Interface(_) => "wh_obj *".to_string(),
@@ -3277,6 +3281,8 @@ impl<'p> FnEmitter<'p> {
                 let text = self.expr(value);
                 format!("({text} == NULL)")
             }
+            // The string inside is the secret's own buffer, as a read of a variable is.
+            Builtin::Expose(value) => self.expr(value),
             Builtin::NewCString(value) => {
                 let text = self.expr(value);
                 format!("wh_new_cstring({text})")
@@ -3304,6 +3310,8 @@ impl<'p> FnEmitter<'p> {
 /// `wh_buf *` named `b`: what `print`, interpolation and `string(x)` show.
 fn put(program: &Program, b: &str, value: &str, ty: Type) -> String {
     match ty {
+        // Never reached by a checked program (E0320); written so a secret can never be shown by this path either.
+        Type::Secret => format!("wh_put_lit({b}, \"Secret[****]\");"),
         Type::Struct(id) => format!("wh_put_{}({b}, {value});", ident(&program.structs[id].name)),
         Type::Class(id) => format!(
             "wh_put_lit({b}, {});",
@@ -3421,6 +3429,7 @@ fn has_effects(expr: &Expr) -> bool {
             | Builtin::FromC(e)
             | Builtin::IsNull(e)
             | Builtin::NewCString(e)
+            | Builtin::Expose(e)
             | Builtin::Error(e)
             | Builtin::ErrorMessage(e) => has_effects(e),
             Builtin::Interpolate(parts) => parts.iter().any(has_effects),

@@ -23,6 +23,9 @@ pub enum Type {
     Class(StructId),
     /// A span of time, held as a number of nanoseconds: `5s`, `100ms`.
     Duration,
+    /// `Secret[string]`: a credential that cannot be shown, compared or written by accident. It is a counted
+    /// string whose buffer is overwritten when the last count goes; `.expose()` is the way out.
+    Secret,
     /// A reference to an object of any class that has the methods of the interface,
     /// by its index in `Program::interfaces`. Method calls pick the class at run time.
     Interface(usize),
@@ -177,6 +180,7 @@ impl Type {
             Type::Bool => "bool",
             Type::Str => "string",
             Type::Duration => "Duration",
+            Type::Secret => "Secret[string]",
             Type::C(c) => c.name(),
             Type::CPtr(c) => return format!("*{}", c.name()),
             Type::Struct(id) | Type::Class(id) => return structs[id].name.clone(),
@@ -223,6 +227,7 @@ impl Type {
                 | Type::Float
                 | Type::Bool
                 | Type::Str
+                | Type::Secret
                 | Type::Duration
                 | Type::Struct(_)
                 | Type::Class(_)
@@ -665,6 +670,8 @@ pub enum Builtin {
     FromC(Box<Expr>),
     /// `is_null(p)`.
     IsNull(Box<Expr>),
+    /// `s.expose()`: the `string` inside a `Secret[string]`. The one way out.
+    Expose(Box<Expr>),
     /// `c_new_string(s)`: a `*c_char` with a copy of the text, made with `malloc`: C frees it.
     NewCString(Box<Expr>),
     /// `c_free(p)`: gives a pointer back to the C allocator.

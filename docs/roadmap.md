@@ -15,7 +15,8 @@ and durations with `std.time`. Structured recursion: `recur` (R1) and `whope ins
 R3 (`@tailrec`) waits for attributes in phase 10. **Phase 7, the tools, has started**: `whope test` (7a) and
 `whope fmt` (7b), the manifest with `whope new` / `init` (7c), importing files (7c2) and the language server (7d,
 7e) are done: **phase 7 is complete**. **Phase 8, interop, has started**: calling C (8a) and exporting
-whope functions to C (8b) are done; bindings (`whope bind`) are next.
+whope functions to C (8b) are done; bindings (`whope bind`) are next. The **secrets** track has started: the type
+and `std.secrets` (S1) are done.
 
 ## Phases
 
@@ -115,7 +116,7 @@ printed or written by accident.
 
 | Part | Content | Status |
 | ---- | ------- | ------ |
-| S1 | `Secret[T]` and `std.secrets` (environment variables): no printing, interpolation or `==`, `.expose()`, wiped on release | planned |
+| S1 | `Secret[string]` and `std.secrets` (environment variables): no printing, interpolation or `==`, `.expose()`, wiped on release | done |
 | S2 | `whope secrets` CLI, an encrypted vault (`age`), `whope run --env <name>`; after the manifest (phase 7) | planned |
 | S3 | `@secret` and `@env` on struct fields, generating `load()`; with attributes (phase 10) | planned |
 | S4 | `whope secrets scan` and a lint for literals that look like keys; with the tools (phase 7) | planned |

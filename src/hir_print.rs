@@ -448,6 +448,7 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             Builtin::LendC(value) => Node::new("lend_c", children(&[value])),
             Builtin::FromC(value) => Node::new("c_string", children(&[value])),
             Builtin::IsNull(value) => Node::new("is_null", children(&[value])),
+            Builtin::Expose(value) => Node::new("expose", children(&[value])),
             Builtin::NewCString(value) => Node::new("c_new_string", children(&[value])),
             Builtin::CFree(value) => Node::new("c_free", children(&[value])),
             Builtin::Interpolate(parts) => Node::new(
