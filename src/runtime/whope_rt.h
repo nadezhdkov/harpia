@@ -101,6 +101,7 @@ typedef struct {
     int64_t strong;
     int64_t weak;
     void (*destroy)(void *);
+    int64_t cls; /* which class: picks the method for a call through an interface */
 } wh_obj;
 
 static void wh_retain(void *p) {

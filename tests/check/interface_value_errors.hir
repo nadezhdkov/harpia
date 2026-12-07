@@ -1,0 +1,41 @@
+error[E0202]: the value should be `Shape`, but this is `Plain`
+  --> tests/check/interface_value_errors.wh:21:20
+   |
+21 |     let a: Shape = Plain(x: 1)
+   |                    ^^^^^^^^^^^
+
+error[E0202]: the value should be `Shape`, but this is `Dot`
+  --> tests/check/interface_value_errors.wh:22:20
+   |
+22 |     let b: Shape = Dot()
+   |                    ^^^^^
+
+error[E0222]: `Shape` has no method named `perimeter`
+  --> tests/check/interface_value_errors.wh:24:13
+   |
+24 |     print(c.perimeter())
+   |             ^^^^^^^^^
+
+error[E0222]: `Shape` has no fields
+  --> tests/check/interface_value_errors.wh:25:13
+   |
+25 |     print(c.side)
+   |             ^^^^
+
+error[E0202]: the argument `s` should be `Shape`, but this is `Plain`
+  --> tests/check/interface_value_errors.wh:26:16
+   |
+26 |     print(show(Plain(x: 2)))
+   |                ^^^^^^^^^^^
+
+error[E0202]: the value should be `Square`, but this is `Shape`
+  --> tests/check/interface_value_errors.wh:27:21
+   |
+27 |     let d: Square = c
+   |                     ^
+
+error[E0202]: the list element should be `Shape`, but this is `Plain`
+  --> tests/check/interface_value_errors.wh:28:40
+   |
+28 |     let e: []Shape = [Square(side: 1), Plain(x: 1)]
+   |                                        ^^^^^^^^^^^

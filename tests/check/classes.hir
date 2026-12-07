@@ -87,5 +87,7 @@ Fn main()
     end("\n")
   print(a, sep(" "), end("\n"))
 
+Fn Named.name(self) -> string
+
 Fn show[User](item: User) -> string
   Return(method User.name:string(item))

@@ -72,6 +72,10 @@ Fn main()
   call show[Square]:void(Square(side: 3.0))
   print(call max[float]:float(1.0, 2.0), sep(" "), end("\n"))
 
+Fn Shape.area(self) -> float
+
+Fn Shape.name(self) -> string
+
 Fn max[int](a: int, b: int) -> int
   If:void
     Cond(>:bool(a, b))

@@ -251,8 +251,8 @@ fn main() {
   and `mut`. `implements` is optional and, when written, is checked.
 - The body of a generic is checked for each set of types it is used with, so an error inside it names the instance
   (`while checking max[Plain]`). A generic that is never used is not checked.
-- Not yet: an interface as the type of a value (`let s: Shape`) comes in phase 5, part 4;
-  generic methods, generic interfaces and default methods in interfaces.
+- An interface is also a type for values; see "Interface values" under Classes.
+- Not yet: generic methods, generic interfaces and default methods in interfaces.
 
 ### Lists
 
@@ -367,9 +367,37 @@ fn main() {
 - `weak` fields (E0248: only in a class, only of type `?Class`) do not count. Reading one gives `none` once the
   object is gone.
 - Cycles of strong references are never freed; use `weak` for back links.
-- Not yet: generic classes, an interface as a value type (phase 5, part 4). Objects kept inside lists and maps
+- Not yet: generic classes. Objects kept inside lists and maps
   are never released (they leak until the program ends).
 - Structs cannot have `deinit` (E0251) or `weak` fields.
+
+### Interface values
+
+```whope
+interface Shape {
+    fn area() -> int
+    mut fn grow(by: int)
+}
+
+class Square implements Shape { /* side, area, grow */ }
+class Rect implements Shape { /* w, h, area, grow */ }
+
+fn describe(s: Shape) -> int = s.area()
+
+fn main() {
+    let shapes: []Shape = [Square(side: 3), Rect(w: 2, h: 5)]
+    for s in shapes { print(describe(s)) }
+    var maybe: ?Shape = Rect(w: 1, h: 1)
+}
+```
+
+- A class that has all the methods of an interface can be used where that interface is expected: a variable, a
+  parameter, a return value, a field, a list or map element, an optional. Any other type gives E0202.
+- A call through an interface runs the method of the object's class. `mut fn` methods can be called through a
+  `let`, as for any reference. Only the interface's methods and nothing else (no fields) can be used.
+- An interface value is a counted reference like a class; `==` compares identity and `print` shows `<Shape>`.
+- A list literal of different classes needs its interface from the context (`let xs: []Shape = [...]`).
+- Not yet: structs and enums as interface values, converting an interface value back to its class.
 
 ## Statements and line breaks
 

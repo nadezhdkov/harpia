@@ -51,12 +51,11 @@ error[E0235]: `int` is not generic
    |            ^^^^^^^^^^^
    = help: remove the type arguments
 
-error[E0240]: `Shape` is an interface, which cannot be the type of a value yet
-  --> tests/check/generics_errors.wh:48:12
+error[E0202]: the value should be `Shape`, but this is `int`
+  --> tests/check/generics_errors.wh:48:20
    |
 48 |     let d: Shape = 1
-   |            ^^^^^
-   = help: use it as a constraint instead: `fn show[T: Shape](item: T)`; values of an interface type need references, which arrive with classes in roadmap phase 5
+   |                    ^
 
 error[E0238]: `Plain` cannot be used for `T`, which must be `Comparable`
   --> tests/check/generics_errors.wh:49:11

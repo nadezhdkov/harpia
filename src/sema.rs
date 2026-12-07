@@ -127,6 +127,7 @@ struct Pending {
 #[derive(Debug, Clone)]
 struct InterfaceMethod {
     name: String,
+    names: Vec<String>,
     mutable: bool,
     params: Vec<Type>,
     ret: Type,
@@ -210,6 +211,9 @@ struct Checker {
     pending: Vec<Pending>,
     interfaces: Vec<InterfaceInfo>,
     interface_ids: HashMap<String, usize>,
+    interface_names: Vec<String>,
+    /// The method of an interface, as a function that dispatches on the class.
+    interface_stubs: HashMap<(usize, String), usize>,
     /// Set once every method is declared; constraints on interfaces wait for it.
     signatures_ready: bool,
     late_bounds: Vec<LateBound>,
@@ -346,6 +350,7 @@ impl Checker {
             lists: &self.lists,
             maps: &self.maps,
             sets: &self.sets,
+            interfaces: &self.interface_names,
         })
     }
 
@@ -435,6 +440,7 @@ impl Checker {
             return true;
         }
         match (from, to) {
+            (Type::Class(_), Type::Interface(i)) => self.implements(from, i).is_ok(),
             (Type::NoneLit, Type::Optional(_))
             | (Type::Failure, Type::Result(_))
             | (Type::EmptyList, Type::List(_))
@@ -519,6 +525,9 @@ impl Checker {
         }
         let wrap = |kind, ty| Expr { kind, ty, span };
         match (expected, expr.ty) {
+            (Type::Interface(_), Type::Class(_)) => {
+                wrap(ExprKind::ToInterface(Box::new(expr)), expected)
+            }
             (Type::Optional(_), Type::NoneLit) => wrap(ExprKind::None, expected),
             (Type::Result(_), Type::Failure) => wrap(ExprKind::Fail(Box::new(expr)), expected),
             (Type::Optional(id), _) => {
@@ -881,6 +890,68 @@ impl Checker {
 
         // Every method is declared: `implements` and constraints can be checked.
         self.signatures_ready = true;
+        let mut stubs: HashMap<usize, Function> = HashMap::new();
+        for interface in 0..self.interfaces.len() {
+            let classes: Vec<StructId> = (0..self.structs.len())
+                .filter(|&c| {
+                    self.structs[c].is_class && self.implements(Type::Class(c), interface).is_ok()
+                })
+                .collect();
+            for method in self.interfaces[interface].methods.clone() {
+                let owner = Type::Interface(interface);
+                let name = format!("{}.{}", self.interface_names[interface], method.name);
+                let receiver = Receiver {
+                    owner,
+                    mutable: method.mutable,
+                };
+                let mut locals = vec![Local {
+                    name: "self".into(),
+                    ty: owner,
+                    mutable: false,
+                }];
+                let mut params = Vec::new();
+                let mut sigs = Vec::new();
+                for (n, &ty) in method.names.iter().zip(&method.params) {
+                    params.push(locals.len());
+                    locals.push(Local {
+                        name: n.clone(),
+                        ty,
+                        mutable: false,
+                    });
+                    sigs.push(ParamSig {
+                        name: n.clone(),
+                        ty,
+                        default: None,
+                    });
+                }
+                let dispatch = classes
+                    .iter()
+                    .map(|&c| (c, self.struct_info[c].methods[&method.name]))
+                    .collect();
+                let id = self.functions.len();
+                self.functions.push(Signature {
+                    name: name.clone(),
+                    span: Span::new(0, 0),
+                    receiver: Some(receiver),
+                    params: sigs,
+                    ret: method.ret,
+                });
+                self.interface_stubs
+                    .insert((interface, method.name.clone()), id);
+                stubs.insert(
+                    id,
+                    Function {
+                        name,
+                        receiver: Some(receiver),
+                        params,
+                        ret: method.ret,
+                        locals,
+                        body: Block::default(),
+                        dispatch: Some(dispatch),
+                    },
+                );
+            }
+        }
         for (ty, interface) in implements {
             self.check_implements(ty, &interface);
         }
@@ -890,7 +961,7 @@ impl Checker {
 
         // Bodies are checked one by one; checking one can make instances of
         // generics, whose bodies join the queue.
-        let mut checked: HashMap<usize, Function> = HashMap::new();
+        let mut checked: HashMap<usize, Function> = stubs;
         while let Some(pending) = self.pending.pop() {
             let before = self.diagnostics.len();
             let function = self.check_fn(pending.id, &pending.decl, pending.env.clone());
@@ -928,6 +999,7 @@ impl Checker {
             lists: self.lists.clone(),
             maps: self.maps.clone(),
             sets: self.sets.clone(),
+            interfaces: self.interface_names.clone(),
             functions,
             main: main?,
         })
@@ -949,7 +1021,7 @@ impl Checker {
         let local = place.local;
         let mut ty = self.locals[local].ty;
         for (i, step) in place.steps.iter().enumerate() {
-            if matches!(ty, Type::Class(_)) && !(i == 0 && self.self_local == Some(local)) {
+            if ty.is_reference() && !(i == 0 && self.self_local == Some(local)) {
                 return true;
             }
             ty = match (step, ty) {
@@ -961,9 +1033,7 @@ impl Checker {
                 _ => return false,
             };
         }
-        method
-            && matches!(ty, Type::Class(_))
-            && !(place.steps.is_empty() && self.self_local == Some(local))
+        method && ty.is_reference() && !(place.steps.is_empty() && self.self_local == Some(local))
     }
 
     /// Every field of a class without a default must be set by `init`, at the
@@ -1408,17 +1478,7 @@ impl Checker {
                         Type::Error
                     }
                     name if self.interface_ids.contains_key(name) => {
-                        self.report(
-                            Diagnostic::error(
-                                "E0240",
-                                format!("`{name}` is an interface, which cannot be the type of a value yet"),
-                                ty.span,
-                            )
-                            .with_help(format!(
-                                "use it as a constraint instead: `fn show[T: {name}](item: T)`; values of an interface type need references, which arrive with classes in roadmap phase 5"
-                            )),
-                        );
-                        Type::Error
+                        Type::Interface(self.interface_ids[name])
                     }
                     name => {
                         let mut diagnostic =
@@ -1853,6 +1913,7 @@ impl Checker {
             ret: sig.ret,
             locals: std::mem::take(&mut self.locals),
             body,
+            dispatch: None,
         }
     }
 
@@ -2953,6 +3014,29 @@ impl Checker {
             };
             return self.call_method(func, receiver, base, name, args, span);
         }
+        if let Type::Interface(interface) = receiver.ty {
+            let Some(&func) = self.interface_stubs.get(&(interface, name.name.clone())) else {
+                let mut diagnostic = Diagnostic::error(
+                    "E0222",
+                    format!(
+                        "`{}` has no method named `{}`",
+                        self.interface_names[interface], name.name
+                    ),
+                    name.span,
+                );
+                let methods = self.interfaces[interface]
+                    .methods
+                    .iter()
+                    .map(|m| m.name.as_str());
+                if let Some(similar) = closest(&name.name, methods) {
+                    diagnostic = diagnostic.with_help(format!("did you mean `{similar}`?"));
+                }
+                self.report(diagnostic);
+                check_args(self);
+                return error_expr(span);
+            };
+            return self.call_method(func, receiver, base, name, args, span);
+        }
         let id = match receiver.ty {
             Type::Struct(id) | Type::Class(id) => id,
             Type::Error => {
@@ -3816,6 +3900,19 @@ impl Checker {
                 self.expect_value(value);
             }
             return error_expr(span);
+        }
+        // Objects of different classes: the list takes the interface it is used
+        // as (`let xs: []Shape = [Square(..), Circle(..)]`) from its context.
+        if values
+            .iter()
+            .all(|v| matches!(v.ty, Type::Class(_) | Type::NoneLit))
+            && values.iter().any(|v| v.ty != elem && v.ty != Type::NoneLit)
+        {
+            return Expr {
+                kind: ExprKind::List(values),
+                ty: Type::EmptyList,
+                span,
+            };
         }
         // `[1, none]` is a list of `?int`.
         let elem =
@@ -4710,6 +4807,7 @@ impl Checker {
             methods: Vec::new(),
         });
         self.interface_ids.insert(name.clone(), id);
+        self.interface_names.push(name.clone());
         Some(id)
     }
 
@@ -4745,6 +4843,7 @@ impl Checker {
             };
             self.interfaces[id].methods.push(InterfaceMethod {
                 name: method.name.name.clone(),
+                names: method.params.iter().map(|p| p.name.name.clone()).collect(),
                 mutable: method.is_mut,
                 params,
                 ret,
@@ -4755,6 +4854,7 @@ impl Checker {
     /// `Ok` when `ty` has every method of the interface; else what is wrong.
     fn implements(&self, ty: Type, interface: usize) -> Result<(), String> {
         let methods = match ty {
+            Type::Interface(i) if i == interface => return Ok(()),
             Type::Struct(id) | Type::Class(id) => &self.struct_info[id].methods,
             Type::Enum(id) => &self.enum_info[id].methods,
             other => {
@@ -6191,6 +6291,7 @@ fn fold(expr: &Expr) -> Result<Expr, Option<Diagnostic>> {
         | ExprKind::Bool(_)
         | ExprKind::Str(_)
         | ExprKind::None => Ok(expr.clone()),
+        ExprKind::ToInterface(_) => fail("a value of an interface type is not a constant"),
         ExprKind::Some(inner) => Ok(Expr {
             kind: ExprKind::Some(Box::new(fold(inner)?)),
             ty: expr.ty,
