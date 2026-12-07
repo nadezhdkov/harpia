@@ -111,3 +111,4 @@ the two differ, the English one is right, and the Portuguese one should be fixed
 4. Structs, enums and `match`, optionals and errors, interfaces and generics ← done
 5. Runtime: lists (**5a, done**), maps and sets (**5b, done**), classes and ARC (**5c, done**), interfaces as values (**5d, done**)
 6. Standard library: string methods (**6a, done**), modules and math (6b), io and files (6c), time and formatting (6d); then tooling, interop, concurrency, attributes
+7. Structured recursion: `recur` and `inspect --recursion` (see [ADR 0006](docs/decisions/0006-structured-recursion.md)), `@tailrec` with attributes
