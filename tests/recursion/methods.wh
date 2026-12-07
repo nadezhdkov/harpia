@@ -1,0 +1,63 @@
+// Methods, objects and interfaces in `whope inspect --recursion`.
+
+class Node {
+    value: int
+    next: ?Node = none
+
+    // A method that calls itself on another object.
+    fn total() -> int = match self.next {
+        Some(n) => self.value + n.total()
+        none => self.value
+    }
+
+    // A tail call, but on another object: `recur` would restart on `self`.
+    fn last() -> int = match self.next {
+        Some(n) => n.last()
+        none => self.value
+    }
+}
+
+// A parameter that holds an object is released after the call returns.
+fn length(node: Node, acc: int = 0) -> int = match node.next {
+    Some(n) => length(n, acc + 1)
+    none => acc + 1
+}
+
+// Recursion through an interface: `Wrap.size` calls `Sized.size`, which can be `Wrap.size` again.
+interface Sized {
+    fn size() -> int
+}
+
+class Leaf implements Sized {
+    fn size() -> int = 1
+}
+
+class Wrap implements Sized {
+    inner: Sized
+    fn size() -> int = 1 + self.inner.size()
+}
+
+// A tail call through an interface: which class runs is known only at run time.
+class Pass implements Sized {
+    inner: Sized
+    fn size() -> int = self.inner.size()
+}
+
+struct Counter {
+    step: int
+
+    fn count(n: int, acc: int = 0) -> int {
+        if n == 0 { return acc }
+        return self.count(
+            n - 1,
+            acc + self.step,
+        )
+    }
+}
+
+fn main() {
+    let list = Node(value: 1, next: Node(value: 2))
+    print(list.total(), list.last(), length(list))
+    let w: Sized = Wrap(inner: Pass(inner: Leaf()))
+    print(w.size(), Counter(step: 2).count(3))
+}

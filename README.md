@@ -114,6 +114,7 @@ whope inspect <file.wh> --tokens      print the tokens
 whope inspect <file.wh> --ast         print the syntax tree
 whope inspect <file.wh> --hir         print the checked program, with types
 whope inspect <file.wh> --emit-c      print the generated C
+whope inspect <file.wh> --recursion   print which functions recurse, and what each recursive call leaves pending
 whope --version
 ```
 
@@ -152,6 +153,19 @@ Fn add(a: int, b: int) -> int
 Fn main()
   Var total: int(call add:int(1, 2))
   print(interpolate("total: ", total), sep(" "), end("\n"))
+```
+
+`--recursion` output: each function that recurses, its kind, and for each call whether it is a tail call or what
+is still pending when it returns:
+
+```text
+factorial: direct recursion, linear, not tail recursive
+  6:16   factorial(n - 1): not a tail call; pending: `*`
+sum_to: direct recursion, linear, tail recursive
+  10:67  sum_to(n - 1, acc + n): tail call; `recur` would make it a loop
+fib: direct recursion, branching (more than one call per step), not tail recursive
+  15:10  fib(n - 1): not a tail call; pending: `+`
+  15:23  fib(n - 2): not a tail call; pending: `+`
 ```
 
 Errors carry a code, a location and a hint:
@@ -196,7 +210,7 @@ the two differ, the English one is right, and the Portuguese one should be fixed
 
 Phases 1 to 6 are done: foundations, a minimal compiler, control flow, composite types, the runtime (lists,
 maps, classes with ARC, interfaces) and the first standard library (strings, math, files, input and output, time).
-Structured recursion (`recur`) comes next; then tools, interop, concurrency, metaprogramming and production
-hardening.
+Structured recursion has `recur` and `whope inspect --recursion`; next come tools, interop, concurrency,
+metaprogramming and production hardening.
 
 The full plan, with the parts of each phase and their status, is in [docs/roadmap.md](docs/roadmap.md).

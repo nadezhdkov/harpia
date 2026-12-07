@@ -1,0 +1,26 @@
+factorial: direct recursion, linear, not tail recursive
+  6:16   factorial(n - 1): not a tail call; pending: `*`
+sum_to: direct recursion, linear, tail recursive
+  10:67  sum_to(n - 1, acc + n): tail call; `recur` would make it a loop
+fib: direct recursion, branching (more than one call per step), not tail recursive
+  15:10  fib(n - 1): not a tail call; pending: `+`
+  15:23  fib(n - 2): not a tail call; pending: `+`
+steps: direct recursion, linear, not tail recursive
+  20:28  steps(n / 2): not a tail call; pending: `+`
+  22:12  steps(3 * n + 1): not a tail call; pending: `+`
+gcd: a loop with `recur`, constant stack
+  28:10  recur(b, a % b): jump to the start, no new stack frame
+is_even: mutual recursion with `is_odd`, linear, tail recursive
+  32:56  is_odd(n - 1): tail call; `recur` cannot restart another function
+is_odd: mutual recursion with `is_even`, linear, tail recursive
+  33:56  is_even(n - 1): tail call; `recur` cannot restart another function
+depth: direct recursion, linear, not tail recursive
+  38:17  depth(n - 1): not a tail call; pending: storing in `below`
+walk: direct recursion, branching (more than one call per step), not tail recursive
+  44:9   walk(i): not a tail call; pending: the loop
+first: direct recursion, linear, tail recursive
+  50:16  first(n - 1): tail call, inside a loop where `recur` is not allowed
+noisy: direct recursion, linear, not tail recursive
+  57:16  noisy(n - 1): not a tail call; pending: the `defer`
+find: direct recursion, linear, not tail recursive
+  64:16  find(n + 1): not a tail call; pending: `?`, then storing in `next`

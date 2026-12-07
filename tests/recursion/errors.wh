@@ -1,0 +1,6 @@
+// A program that does not check reports its errors, not a recursion report.
+fn count(n: int) -> int = 1 + recur(n - 1)
+
+fn main() {
+    print(count(3))
+}
