@@ -444,6 +444,12 @@ pub enum ExprKind {
         field: usize,
     },
     Builtin(Builtin),
+    /// `recur(args)`: starts the current function again with these arguments, in
+    /// parameter order (`order` as for `Call`). Only in tail position; never finishes.
+    Recur {
+        args: Vec<Expr>,
+        order: Vec<usize>,
+    },
     /// `else_branch` is another `If` (for `else if`) or a `Block`.
     If {
         cond: Box<Expr>,

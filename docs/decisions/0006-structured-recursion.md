@@ -40,6 +40,13 @@ Questions of the RFC that this record answers:
 - `when` does not replace `match`; the language already has `match` and `if` as expressions, so no new keyword.
 - `rec` (declarative recursion) is not built.
 
+## Amendment (2026-12-07, R1)
+
+The two errors follow the checker's numbering instead of `E0401`: `E0255` for a `recur` outside tail position and
+`E0256` for a `recur` past a pending `defer` or while a variable holds an object. Objects made while computing
+the arguments are released before the jump, so they are not a reason to reject `recur`. `recur` is a built-in
+name, like `print`: a function cannot be called `recur`, a variable can.
+
 ## Not now
 
 `@pure`, `@memoize` (need effect analysis, key hashing and a cache policy), `@stackless`, `@bottom_up` and

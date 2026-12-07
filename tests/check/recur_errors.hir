@@ -1,0 +1,60 @@
+error[E0255]: `recur` must be the last thing the function does
+ --> tests/check/recur_errors.wh:8:16
+  |
+8 |     return 1 + recur(n - 1)
+  |                ^^^^^^^^^^^^
+  = help: nothing may use its value and no loop may hold it; carry the result in an extra parameter (an accumulator): `recur(n - 1, acc * n)`
+
+error[E0255]: `recur` must be the last thing the function does
+  --> tests/check/recur_errors.wh:14:13
+   |
+14 |     let x = recur(n - 1)
+   |             ^^^^^^^^^^^^
+   = help: nothing may use its value and no loop may hold it; carry the result in an extra parameter (an accumulator): `recur(n - 1, acc * n)`
+
+error[E0255]: `recur` must be the last thing the function does
+  --> tests/check/recur_errors.wh:21:9
+   |
+21 |         recur(n - 1)
+   |         ^^^^^^^^^^^^
+   = help: nothing may use its value and no loop may hold it; carry the result in an extra parameter (an accumulator): `recur(n - 1, acc * n)`
+
+error[E0255]: `recur` must be the last thing the function does
+  --> tests/check/recur_errors.wh:27:16
+   |
+27 |     if n > 0 { recur(n - 1) }
+   |                ^^^^^^^^^^^^
+   = help: nothing may use its value and no loop may hold it; carry the result in an extra parameter (an accumulator): `recur(n - 1, acc * n)`
+
+error[E0256]: `recur` cannot jump past a pending `defer`
+  --> tests/check/recur_errors.wh:34:16
+   |
+34 |     if n > 0 { recur(n - 1) }
+   |                ^^^^^^^^^^^^
+   = help: the deferred code would run once per call; move the `defer` to the caller, or use an ordinary call
+
+error[E0256]: `recur` cannot be used while `node` holds an object
+  --> tests/check/recur_errors.wh:39:16
+   |
+39 |     if n > 0 { recur(node, n - 1) }
+   |                ^^^^^^^^^^^^^^^^^^
+   = help: objects are not counted across a `recur` yet; use an ordinary call
+
+error[E0256]: `recur` cannot be used while `node` holds an object
+  --> tests/check/recur_errors.wh:45:16
+   |
+45 |     if n > 0 { recur(n - 1) }
+   |                ^^^^^^^^^^^^
+   = help: objects are not counted across a `recur` yet; use an ordinary call
+
+error[E0205]: `wrong_count` takes 1 argument, but more were given
+  --> tests/check/recur_errors.wh:51:25
+   |
+51 |     return recur(n - 1, 2)
+   |                         ^
+
+error[E0202]: the argument `n` should be `int`, but this is `string`
+  --> tests/check/recur_errors.wh:57:18
+   |
+57 |     return recur("one")
+   |                  ^^^^^

@@ -11,7 +11,8 @@ split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](de
 ## Where we are
 
 **Phase 6 is done**: string methods, modules with `std.math`, `std.io` with `std.fs`, string indexing with formats,
-and durations with `std.time`. Next is structured recursion (R1: `recur`), then phase 7, the tools.
+and durations with `std.time`. Structured recursion has started: `recur` (R1) is done. Next is phase 7, the tools;
+R2 (`whope inspect --recursion`) can come in between.
 
 ## Phases
 
@@ -71,7 +72,7 @@ A separate track, planned for after phase 6 ([decision 0006](decisions/0006-stru
 
 | Part | Content | Status |
 | ---- | ------- | ------ |
-| R1 | `recur(...)`: restart the current function with new arguments, as a checked loop in the generated C | planned |
+| R1 | `recur(...)`: restart the current function with new arguments, as a checked loop in the generated C | done |
 | R2 | `whope inspect <file> --recursion` | planned |
 | R3 | `@tailrec`, with attributes (phase 10) | planned |
 

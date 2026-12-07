@@ -1030,6 +1030,8 @@ struct FnEmitter<'p> {
     hoisted: Vec<String>,
     /// The result variables that hold their own reference.
     owned_results: HashSet<String>,
+    /// Whether the function uses `recur`, which jumps to a label at its start.
+    recurs: bool,
 }
 
 #[derive(Clone)]
@@ -1073,6 +1075,7 @@ impl<'p> FnEmitter<'p> {
             pending_locals: Vec::new(),
             hoisted: Vec::new(),
             owned_results: HashSet::new(),
+            recurs: false,
         }
     }
 
@@ -1209,6 +1212,9 @@ impl<'p> FnEmitter<'p> {
             return self.emit_dispatch(&targets, out);
         }
         self.block(&self.func.body, None);
+        if self.recurs {
+            self.lines.insert(0, "wh_recur:;".to_string());
+        }
         if self.returns_void_result() {
             // Reaching the end of a `!void` function is success.
             let ok = self.ok_void();
@@ -1431,6 +1437,10 @@ impl<'p> FnEmitter<'p> {
                 self.line(format!("{target} = {value};"));
             }
             Stmt::Expr(expr) => self.effect(expr),
+            // `return recur(...)` jumps; nothing after it runs.
+            Stmt::Return(Some(value)) if matches!(value.kind, ExprKind::Recur { .. }) => {
+                self.effect(value);
+            }
             Stmt::Return(value) => {
                 let deferred = self.deferred_after(0);
                 let value = match value {
@@ -1729,6 +1739,7 @@ impl<'p> FnEmitter<'p> {
     /// An expression used as a statement: only its effects matter.
     fn effect(&mut self, expr: &Expr) {
         match &expr.kind {
+            ExprKind::Recur { args, order } => self.recur(args, order),
             ExprKind::Builtin(Builtin::Print { args, sep, end }) => self.print(args, sep, end),
             ExprKind::Call { .. } | ExprKind::MethodCall { .. }
                 if is_ref(self.program, expr.ty) =>
@@ -2160,6 +2171,10 @@ impl<'p> FnEmitter<'p> {
                 r
             }
             ExprKind::Builtin(builtin) => self.builtin(builtin),
+            ExprKind::Recur { args, order } => {
+                self.recur(args, order);
+                "/* never */".into()
+            }
             ExprKind::None => format!("({}){{ .has = false }}", c_type(self.program, expr.ty)),
             ExprKind::ToInterface(value) => {
                 let value = self.expr(value);
@@ -2254,6 +2269,25 @@ impl<'p> FnEmitter<'p> {
         } else {
             format!("{tmp}.value")
         }
+    }
+
+    /// `recur(args)`: the new arguments are computed first, in the order they were
+    /// written, then given to the parameters together, then the function starts over.
+    fn recur(&mut self, args: &[Expr], order: &[usize]) {
+        let mut values = vec![String::new(); args.len()];
+        for &i in order {
+            let text = self.expr(&args[i]);
+            values[i] = self.temp(args[i].ty, text);
+        }
+        for (&param, value) in self.func.params.iter().zip(values) {
+            let name = self.names[param].clone();
+            self.line(format!("{name} = {value};"));
+        }
+        // Objects made while computing the arguments. The checker allows no
+        // counted variables in scope here, so these are only temporaries.
+        self.release_from(0);
+        self.recurs = true;
+        self.line("goto wh_recur;");
     }
 
     /// `a ?? b`: `b` is computed only when `a` is `none`.
@@ -2803,6 +2837,7 @@ fn has_effects(expr: &Expr) -> bool {
         | ExprKind::Ok(Some(value))
         | ExprKind::Fail(value)
         | ExprKind::ToInterface(value) => has_effects(value),
+        ExprKind::Recur { .. } => true,
         ExprKind::Try(_) | ExprKind::Coalesce { .. } => true,
         ExprKind::Construct { args, .. } | ExprKind::Variant { args, .. } => {
             args.iter().any(has_effects)

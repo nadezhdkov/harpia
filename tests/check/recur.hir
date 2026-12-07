@@ -1,0 +1,59 @@
+Struct Stepper
+  step: int
+
+Fn factorial(n: int, acc: int) -> int
+  Return
+    If:int
+      Cond(<=:bool(n, 1))
+      Then
+        Value(acc)
+      Else
+        Value(recur(-:int(n, 1), *:int(acc, n)))
+
+Fn gcd(a: int, b: int) -> int
+  Return
+    Match:int
+      On(b)
+      Arm 0 => a
+      Arm _ => recur(b, %:int(a, b))
+
+Fn countdown(n: int)
+  If:void
+    Cond(>:bool(n, 0))
+    Then
+      recur(-:int(n, 1))
+
+Fn swap(a: string, b: string, n: int) -> string
+  If:void
+    Cond(==:bool(n, 0))
+    Then
+      Return(+:string(a, b))
+  Return(recur(b, a, -:int(n, 1)))
+
+Fn first_square_over(limit: int, n: int) -> !int
+  If:void
+    Cond(>:bool(n, 1000))
+    Then
+      Return(fail:!int(error:Error("none found")))
+  If:void
+    Cond(>:bool(*:int(n, n), limit))
+    Then
+      Return(ok:!int(n))
+  Return(recur(limit, +:int(n, 1)))
+
+Fn Stepper.total(self, n: int, acc: int) -> int
+  If:void
+    Cond(==:bool(n, 0))
+    Then
+      Return(acc)
+  Return(recur(-:int(n, 1), +:int(acc, .step:int(self))))
+
+Fn main()
+  print
+    call factorial:int(10, 1)
+    call gcd:int(12, 18)
+    call swap:string("a", "b", 3)
+    method Stepper.total:int(Stepper(step: 2), 5, 0)
+    sep(" ")
+    end("\n")
+  call countdown:void(3)
