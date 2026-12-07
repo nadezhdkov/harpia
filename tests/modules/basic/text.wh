@@ -1,0 +1,2 @@
+pub fn helper() -> string = "text helper"
+pub fn shout(s: string) -> string = s.upper() + "!"

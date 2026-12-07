@@ -1,0 +1,20 @@
+import ./api
+
+fn root_helper() {}
+
+struct RootType {}
+
+fn main() {
+    api.hidden()
+    api.nothing()
+    api.fecth()
+    let a: api.Secret = api.make()
+    let b: api.Nope = 1
+    print(math.sqrt(4.0))
+    api.fetch()
+    print(api.LIMIT, api.PRIVATE_LIMIT)
+    match api.shape() {
+        api.Shape.Circle(r) => print(r),
+        api.Hidden.Other => print("other"),
+    }
+}

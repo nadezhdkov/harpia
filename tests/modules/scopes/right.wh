@@ -1,0 +1,17 @@
+import ./lib/shapes
+import ./point
+
+pub fn make() -> string = "right make"
+
+pub fn show(p: point.Point) -> string = "({p.x}, {p.y})"
+
+@test
+fn right_test() {
+    assert_eq(show(point.Point(x: 1, y: 2)), "(1, 2)")
+}
+
+pub struct Triangle implements shapes.Shape {
+    base: float
+    height: float
+    fn area() -> float = self.base * self.height / 2.0
+}

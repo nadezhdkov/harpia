@@ -20,7 +20,10 @@ Support: `diagnostic.rs` (error codes and rendering), `span.rs` (byte spans, lin
 `ast_print.rs`, `hir_print.rs`, `tree.rs` and `inspect.rs` (the output of `whope inspect`). `recursion.rs` reads
 the HIR for `whope inspect --recursion`: it builds the call graph, finds the groups of functions that call each
 other, and walks each recursive function with the checker's notion of tail position to say what is pending after
-each call. `project.rs` reads `whope.toml`, finds the project a command runs in and creates one (`whope new`, `init`).
+each call. `modules.rs` is what `import ./api` needs: `load` reads the files an entry file imports into one `SourceFile` (the
+texts one after the other, so every span is a place in one text, with a table of which file is where), and `link`
+parses them and renames what each module declares to `module.name`, in declarations and uses, following scopes and
+`pub`, so the checker sees one program with no modules. `project.rs` reads `whope.toml`, finds the project a command runs in and creates one (`whope new`, `init`).
 `formatter.rs` is `whope fmt`: it works on tokens, not on the tree (which forgets comments and how
 things were written), and checks that its output has the same tokens as its input.
 

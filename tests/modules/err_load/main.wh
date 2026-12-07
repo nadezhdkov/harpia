@@ -1,0 +1,8 @@
+import ./missing
+import ./both
+import ./empty
+import ./my-lib
+import ./one/util
+import ./two/util
+
+fn main() {}

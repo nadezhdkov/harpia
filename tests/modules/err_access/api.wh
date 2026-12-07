@@ -1,0 +1,32 @@
+import std.time
+
+pub const LIMIT = 10
+const PRIVATE_LIMIT = 1
+
+pub struct Visible {
+    n: int
+}
+
+struct Secret {
+    n: int
+}
+
+pub enum Shape {
+    Circle(r: float)
+}
+
+enum Hidden {
+    Other
+}
+
+fn hidden() {}
+
+pub fn fetch() {
+    root_helper()
+}
+
+pub fn make() -> Secret = Secret(n: 1)
+
+pub fn shape() -> Shape = Shape.Circle(r: 1.0)
+
+pub fn uses_root_type(x: RootType) {}

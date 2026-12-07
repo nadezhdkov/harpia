@@ -37,6 +37,17 @@ pub fn lex(src: &str) -> LexResult {
     }
 }
 
+/// Lexes `src[start..end]` as a whole file, with spans that are offsets into all of `src`: one file of a program
+/// that is the texts of several files one after the other.
+pub fn lex_range(src: &str, start: usize, end: usize) -> LexResult {
+    let mut lexer = Lexer::new(src, start, end, false);
+    lexer.run();
+    LexResult {
+        tokens: lexer.tokens,
+        diagnostics: lexer.diagnostics,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Group {
     Paren,

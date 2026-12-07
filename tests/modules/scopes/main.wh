@@ -1,0 +1,39 @@
+import ./left
+import ./right
+import ./lib/shapes
+import ./lib/deep/counter
+
+// A function of the entry file with the name of a function in a module.
+fn make() -> string = "root make"
+
+fn describe(make: int) -> int {
+    // A parameter hides the function of the same name.
+    return make + 1
+}
+
+fn main() {
+    print(make(), left.make(), right.make())
+    print(describe(41))
+
+    // Both modules import `point`; the type is the same in both.
+    let p = left.origin()
+    print(right.show(p))
+
+    // A variable hides the module name.
+    let left = 5
+    print(left + 1)
+
+    let xs = [3, 1, 2]
+    print(counter.first[int](xs))
+
+    let s = shapes.Square(side: 3.0)
+    print(shapes.total_area([s, shapes.Square(side: 1.0)]))
+    print(shapes.label(s))
+    print(counter.LIMIT)
+    print(right.Triangle(base: 4.0, height: 3.0).area())
+}
+
+@test
+fn root_test() {
+    assert_eq(make(), "root make")
+}

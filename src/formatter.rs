@@ -141,11 +141,23 @@ impl<'a> Formatter<'a> {
 
     fn run(mut self) -> String {
         let mut prev_end = 0;
-        for i in 0..self.items.len() {
+        let mut i = 0;
+        while i < self.items.len() {
             let token = self.items[i].token;
             let gap = &self.src[prev_end..token.span.start];
             self.token(i, gap);
             prev_end = token.span.end;
+            i += 1;
+            // The path of an import (`./api`, `../shared/util`, `github.com/ana/json`) is written as it is.
+            if token.kind == TokenKind::Keyword(Keyword::Import) {
+                let first = i;
+                while i < self.items.len() && !self.items[i].after_terminator {
+                    i += 1;
+                }
+                if i > first {
+                    prev_end = self.raw(first, i);
+                }
+            }
         }
         let tail = &self.src[prev_end..];
         self.comments(tail, None);
@@ -183,6 +195,21 @@ impl<'a> Formatter<'a> {
 
     fn level(&self) -> usize {
         self.groups.iter().filter(|g| g.indents).count()
+    }
+
+    /// Writes the tokens `first..last` as the source has them, after one space; returns where they end.
+    fn raw(&mut self, first: usize, last: usize) -> usize {
+        let start = self.items[first].token.span.start;
+        let end = self.items[last - 1].token.span.end;
+        self.text.push(' ');
+        self.text.push_str(&self.src[start..end]);
+        self.line_empty = false;
+        self.after_opener = false;
+        self.prev = Some(Prev {
+            token: self.items[last - 1].token,
+            role: Role::Operand,
+        });
+        end
     }
 
     // -- comments ---------------------------------------------------------------------------
@@ -594,6 +621,16 @@ mod tests {
         assert_eq!(
             fmt("fn f() {\nlet r = 0 .. 10\n}\n"),
             "fn f() {\n    let r = 0 .. 10\n}\n"
+        );
+    }
+
+    #[test]
+    fn import_paths_are_written_as_they_were() {
+        let src = "import std.math\nimport ./api\nimport ../shared/util\nimport github.com/ana/json // a package\n\nfn main() {}\n";
+        assert_eq!(fmt(src), src);
+        assert_eq!(
+            fmt("import   ./api   \nfn main(){}\n"),
+            "import ./api\nfn main() {}\n"
         );
     }
 

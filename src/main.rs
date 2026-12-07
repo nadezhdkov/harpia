@@ -10,6 +10,7 @@ use whope::diagnostic::Diagnostic;
 use whope::driver::{self, BuildError, WorkDir};
 use whope::formatter::{self, FormatError};
 use whope::inspect::{self, Stage};
+use whope::modules;
 use whope::project::{self, Project, ProjectError};
 use whope::span::SourceFile;
 
@@ -80,6 +81,21 @@ fn main() -> ExitCode {
 fn read_source(path: &str) -> Option<SourceFile> {
     match fs::read_to_string(path) {
         Ok(text) => Some(SourceFile::new(path, text)),
+        Err(err) => {
+            eprintln!("error: cannot read `{path}`: {err}");
+            None
+        }
+    }
+}
+
+/// Reads a file to compile, and the files it imports. Errors in finding them are printed, and there is no file.
+fn load_source(path: &str) -> Option<SourceFile> {
+    match modules::load(path) {
+        Ok(loaded) if loaded.diagnostics.is_empty() => Some(loaded.file),
+        Ok(loaded) => {
+            let _ = report(&loaded.file, &loaded.diagnostics);
+            None
+        }
         Err(err) => {
             eprintln!("error: cannot read `{path}`: {err}");
             None
@@ -159,7 +175,7 @@ fn project_entry(project: &Project) -> Option<SourceFile> {
         );
         return None;
     }
-    read_source(&display_path(&entry))
+    load_source(&display_path(&entry))
 }
 
 fn new_command(args: &[String]) -> ExitCode {
@@ -241,7 +257,7 @@ fn check_command(args: &[String]) -> ExitCode {
             };
             project_entry(&project)
         }
-        [path] => read_source(path),
+        [path] => load_source(path),
         _ => {
             eprintln!("usage: whope check [file.wh]");
             return ExitCode::from(2);
@@ -286,7 +302,7 @@ fn build_command(args: &[String]) -> ExitCode {
         Some(path) => {
             let stem = Path::new(&path).file_stem().unwrap_or_default();
             let output = PathBuf::from(stem).with_extension(env::consts::EXE_EXTENSION);
-            (read_source(&path), output)
+            (load_source(&path), output)
         }
         // In a project, `target/<name>`.
         None => {
@@ -355,7 +371,7 @@ fn test_command(args: &[String]) -> ExitCode {
         }
     };
     let file = match path {
-        Some(path) => read_source(path),
+        Some(path) => load_source(path),
         None => {
             let Some(project) = current_project() else {
                 return ExitCode::FAILURE;
@@ -464,7 +480,7 @@ fn run_command(args: &[String]) -> ExitCode {
         Some((path, rest)) => (Some(path), rest),
     };
     let file = match file {
-        Some(path) => read_source(path),
+        Some(path) => load_source(path),
         None => {
             let Some(project) = current_project() else {
                 return ExitCode::FAILURE;
@@ -532,14 +548,15 @@ fn inspect_command(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
 
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(err) => {
-            eprintln!("error: cannot read `{path}`: {err}");
-            return ExitCode::FAILURE;
-        }
+    // The tokens and the syntax tree are those of the file itself; the rest need the files it imports.
+    let file = if matches!(stage, Stage::Tokens | Stage::Ast) {
+        read_source(path)
+    } else {
+        load_source(path)
     };
-    let file = SourceFile::new(path, text);
+    let Some(file) = file else {
+        return ExitCode::FAILURE;
+    };
     let result = inspect::inspect(&file, stage);
     print!("{}", result.output);
     if result.diagnostics.is_empty() {

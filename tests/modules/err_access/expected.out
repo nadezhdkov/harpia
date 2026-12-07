@@ -1,0 +1,71 @@
+--- stderr
+error[E0263]: `hidden` is private to `api`
+ --> main.wh:8:5
+  |
+8 |     api.hidden()
+  |     ^^^^^^^^^^
+  = help: declare it `pub fn hidden` in the module to use it from here
+
+error[E0262]: `api` has no `nothing`
+ --> main.wh:9:5
+  |
+9 |     api.nothing()
+  |     ^^^^^^^^^^^
+
+error[E0262]: `api` has no `fecth`
+  --> main.wh:10:5
+   |
+10 |     api.fecth()
+   |     ^^^^^^^^^
+   = help: did you mean `api.fetch`?
+
+error[E0263]: `Secret` is private to `api`
+  --> main.wh:11:12
+   |
+11 |     let a: api.Secret = api.make()
+   |            ^^^^^^^^^^
+   = help: declare it `pub struct Secret` in the module to use it from here
+
+error[E0262]: `api` has no `Nope`
+  --> main.wh:12:12
+   |
+12 |     let b: api.Nope = 1
+   |            ^^^^^^^^
+
+error[E0203]: unknown name `math`
+  --> main.wh:13:11
+   |
+13 |     print(math.sqrt(4.0))
+   |           ^^^^
+   = help: to use the standard library module, write `import std.math`
+
+error[E0263]: `PRIVATE_LIMIT` is private to `api`
+  --> main.wh:15:22
+   |
+15 |     print(api.LIMIT, api.PRIVATE_LIMIT)
+   |                      ^^^^^^^^^^^^^^^^^
+   = help: declare it `pub const PRIVATE_LIMIT` in the module to use it from here
+
+error[E0263]: `Hidden` is private to `api`
+  --> main.wh:18:9
+   |
+18 |         api.Hidden.Other => print("other"),
+   |         ^^^^^^^^^^
+   = help: declare it `pub enum Hidden` in the module to use it from here
+
+error[E0203]: unknown name `root_helper`
+  --> api.wh:25:5
+   |
+25 |     root_helper()
+   |     ^^^^^^^^^^^
+   = help: `root_helper` is declared in the entry file, which a module cannot use; move it into a module and import that
+
+error[E0204]: unknown type `RootType`
+  --> api.wh:32:26
+   |
+32 | pub fn uses_root_type(x: RootType) {}
+   |                          ^^^^^^^^
+   = help: `RootType` is declared in the entry file, which a module cannot use; move it into a module and import that
+
+10 errors
+--- exit code 1

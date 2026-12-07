@@ -46,4 +46,4 @@ jobs:
           WHOPE_CC: clang
           WHOPE_CFLAGS: -g -fsanitize=address,undefined -fno-sanitize-recover=undefined
           ASAN_OPTIONS: detect_leaks=1
-        run: cargo test --test golden
+        run: cargo test --test golden --test modules

@@ -1,0 +1,4 @@
+pub fn double(n: int) -> int {
+    let unused: int = "text"
+    return n * 2
+}

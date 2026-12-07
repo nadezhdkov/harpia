@@ -710,7 +710,70 @@ version = "0.1.0"
   `whope build` (writes `target/<name>`, `.exe` on Windows), `whope check` and `whope test` (`whope test add` runs
   the tests whose name contains `add`). `whope fmt` formats every `.wh` file of the project except those in `target/`.
 - A name that ends in `.wh` is a file, and the commands then work as before. `whope fmt` also takes folders.
-- Several files in one project (`import ./api`) are the next part of phase 7.
+- A project of several files: see [Modules](#modules).
+
+### Modules
+
+```text
+weather/
+├── whope.toml
+├── main.wh
+├── api/
+│   ├── client.wh
+│   └── types.wh
+└── util.wh
+```
+
+```whope
+// main.wh
+import ./api
+import ./util
+
+fn main() {
+    let city: api.City = api.City(name: "Lima")
+    match api.fetch(city) {
+        api.Forecast.Sunny(t) => print("sunny, {t} degrees"),
+        api.Forecast.Rain(mm) => print("rain, {mm} mm"),
+    }
+    print(util.shout("done"))
+}
+```
+
+```whope
+// api/types.wh, in the module `api`
+pub struct City {
+    name: string
+}
+
+pub enum Forecast {
+    Sunny(temperature: int)
+    Rain(millimetres: float)
+}
+```
+
+- `import ./api` names the module in `api.wh` or in the folder `api/`, found next to the file that imports it;
+  `import ../shared/util` goes up a folder. A folder is **one module**: its `.wh` files (not those of the folders
+  inside it) share their declarations. It is an error for both `api.wh` and `api/` to exist, or for the folder to
+  have no `.wh` file (E0259).
+- Inside the file the module is called by the last part of the path (`api`, `util`), and what it declares `pub` is
+  reached with that name: `api.fetch(city)` for functions, `api.LIMIT` for constants, `api.City` as a type,
+  `api.Forecast.Sunny(30)` as a value and `api.Forecast.Sunny(t)` as a pattern, the way `math.sqrt` works.
+  Whatever is not `pub` is private to the module (E0263); a name the module does not have is E0262, with a
+  "did you mean" when one is close.
+- Two imports of a file cannot have the same name, a module name must be a name (`my-lib.wh` cannot be imported),
+  and it cannot be the name of something the importing file's module declares or of a standard library module the
+  file imports (E0261). Two modules may declare the same name: `left.make()` and `right.make()` are different
+  functions.
+- A module imports other modules the same way, with the path next to its own file. Imports must not go in a circle
+  (E0260). A module imported from two places is one module: its types are the same in both.
+- A module cannot use what the file that imports it declares (E0203, or E0204 for a type); move what both need into a
+  module. A module uses the standard library with its own `import std.math`.
+- A variable or parameter with the name of a module or of a function hides it, as everywhere else.
+- Errors name the file and line they are in, and the checker calls what a module declares `api.fetch`.
+  `@test` functions of every imported module run with `whope test`, as `api.name`.
+- Not yet: `pub` on fields and methods is read but not checked (a struct's fields can be used wherever the struct
+  can); a file that no import reaches is not part of the program; packages from elsewhere (`import github.com/...`)
+  are not scheduled (E0299).
 
 ## Statements and line breaks
 

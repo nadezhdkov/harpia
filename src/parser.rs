@@ -46,7 +46,12 @@ pub struct ParseResult {
 }
 
 pub fn parse(src: &str) -> ParseResult {
-    let lexed = lexer::lex(src);
+    parse_range(src, 0, src.len())
+}
+
+/// Parses `src[start..end]` as a file; the spans are offsets into all of `src`.
+pub fn parse_range(src: &str, start: usize, end: usize) -> ParseResult {
+    let lexed = lexer::lex_range(src, start, end);
     let mut parser = Parser::new(src, lexed.tokens);
     let program = parser.program();
     let mut diagnostics = lexed.diagnostics;

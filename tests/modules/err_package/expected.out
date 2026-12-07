@@ -1,0 +1,10 @@
+--- stderr
+error[E0299]: importing packages is not supported yet
+ --> main.wh:1:1
+  |
+1 | import github.com/ana/json
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: this is not scheduled yet; the roadmap lists it under "Not scheduled"
+
+1 error
+--- exit code 1
