@@ -60,6 +60,11 @@ fn is_identifier(text: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// A path as shown to the user: with `/` on every system, so messages and expected outputs are the same.
+fn shown(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
+}
+
 /// Removes `.` and folds `..`, without touching the disk, so the path of an imported file reads the way the user
 /// would write it.
 fn normalize(path: &Path) -> PathBuf {
@@ -242,7 +247,7 @@ impl Loader {
             let key = self.fresh_key(&alias);
             self.loaded.insert(real.clone(), key.clone());
             let shown = match &found {
-                Found::File(path) | Found::Folder(path, _) => path.display().to_string(),
+                Found::File(path) | Found::Folder(path, _) => shown(path),
             };
             self.stack.push((real, shown));
             match found {
@@ -262,12 +267,12 @@ impl Loader {
     fn load_file(&mut self, path: &Path, key: &str, at: Span) {
         match fs::read_to_string(path) {
             Ok(text) => {
-                let index = self.add_file(path.display().to_string(), &text, key);
+                let index = self.add_file(shown(path), &text, key);
                 self.process(index);
             }
             Err(err) => self.error(
                 "E0259",
-                format!("cannot read `{}`: {err}", path.display()),
+                format!("cannot read `{}`: {err}", shown(path)),
                 at,
                 None,
             ),
@@ -301,8 +306,8 @@ impl Loader {
                     span,
                     Some(format!(
                         "`{}` and `{}` both exist; rename one of them",
-                        file.display(),
-                        base.display()
+                        shown(&file),
+                        shown(&base)
                     )),
                 );
                 None
@@ -322,7 +327,7 @@ impl Loader {
                 if files.is_empty() {
                     self.error(
                         "E0259",
-                        format!("the folder `{}` has no `.wh` files", base.display()),
+                        format!("the folder `{}` has no `.wh` files", shown(&base)),
                         span,
                         None,
                     );
@@ -337,8 +342,8 @@ impl Loader {
                     span,
                     Some(format!(
                         "looked for the file `{}` and the folder `{}`",
-                        file.display(),
-                        base.display()
+                        shown(&file),
+                        shown(&base)
                     )),
                 );
                 None
