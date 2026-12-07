@@ -1,0 +1,53 @@
+interface Shape {
+    fn area() -> int
+    fn name() -> string
+    mut fn grow(by: int)
+}
+
+class Square implements Shape {
+    side: int
+    fn area() -> int = self.side * self.side
+    fn name() -> string = "square"
+    mut fn grow(by: int) { self.side += by }
+    deinit { print("free square") }
+}
+
+class Rect implements Shape {
+    w: int
+    h: int
+    fn area() -> int = self.w * self.h
+    fn name() -> string = "rect"
+    mut fn grow(by: int) {
+        self.w += by
+        self.h += by
+    }
+}
+
+class Holder {
+    shape: Shape
+    maybe: ?Shape = none
+}
+
+fn describe(s: Shape) -> string = "{s.name()}: {s.area()}"
+
+fn make(big: bool) -> Shape {
+    if big { return Rect(w: 10, h: 20) }
+    return Square(side: 2)
+}
+
+fn main() {
+    let shapes: []Shape = [Square(side: 3), Rect(w: 2, h: 5)]
+    for s in shapes { print(describe(s)) }
+    let a = make(false)
+    a.grow(1)
+    print(describe(a), describe(make(true)))
+    let h = Holder(shape: Square(side: 4))
+    h.maybe = Rect(w: 1, h: 1)
+    h.shape.grow(2)
+    print(h.shape.area(), h.maybe?.area())
+    var m: map[string, Shape] = {}
+    m["x"] = a
+    print(m["x"].name(), a == m["x"])
+    let q: Shape = Square(side: 7)
+    print(q)
+}

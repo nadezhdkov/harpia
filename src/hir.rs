@@ -21,6 +21,9 @@ pub enum Type {
     /// A reference to an object of a `class`, by its index in `Program::structs`
     /// (classes share the table of structs; `StructDef::is_class` tells them apart).
     Class(StructId),
+    /// A reference to an object of any class that has the methods of the interface,
+    /// by its index in `Program::interfaces`. Method calls pick the class at run time.
+    Interface(usize),
     /// `?T`: a `T` or `none`. The index is in `Program::optionals`, which holds `T`;
     /// equal types have equal indices.
     Optional(usize),
@@ -62,9 +65,15 @@ pub struct TypeNames<'a> {
     pub lists: &'a [Type],
     pub maps: &'a [(Type, Type)],
     pub sets: &'a [Type],
+    pub interfaces: &'a [String],
 }
 
 impl Type {
+    /// Classes and interfaces are references to objects.
+    pub fn is_reference(self) -> bool {
+        matches!(self, Type::Class(_) | Type::Interface(_))
+    }
+
     /// The name the programmer writes.
     pub fn name(self, names: &TypeNames) -> String {
         let (structs, enums) = (names.structs, names.enums);
@@ -87,6 +96,7 @@ impl Type {
             Type::Str => "string",
             Type::Struct(id) | Type::Class(id) => return structs[id].name.clone(),
             Type::Enum(id) => return enums[id].name.clone(),
+            Type::Interface(id) => return names.interfaces[id].clone(),
             Type::Void => "void",
             Type::Never => "never",
             Type::Error => "{error}",
@@ -105,6 +115,7 @@ impl Type {
                 | Type::Str
                 | Type::Struct(_)
                 | Type::Class(_)
+                | Type::Interface(_)
                 | Type::Enum(_)
                 | Type::Optional(_)
                 | Type::Result(_)
@@ -126,6 +137,7 @@ impl Type {
                 | Type::Str
                 | Type::Struct(_)
                 | Type::Class(_)
+                | Type::Interface(_)
                 | Type::Enum(_)
                 | Type::Optional(_)
                 | Type::Result(_)
@@ -158,6 +170,8 @@ pub struct Program {
     pub sets: Vec<Type>,
     /// The `T` of every `!T` the program uses.
     pub results: Vec<Type>,
+    /// The name of every interface.
+    pub interfaces: Vec<String>,
     pub functions: Vec<Function>,
     pub main: FuncId,
 }
@@ -172,6 +186,7 @@ impl Program {
             lists: &self.lists,
             maps: &self.maps,
             sets: &self.sets,
+            interfaces: &self.interfaces,
         }
     }
 }
@@ -237,6 +252,9 @@ pub struct Function {
     pub ret: Type,
     pub locals: Vec<Local>,
     pub body: Block,
+    /// For a method of an interface: it has no body, it calls the method of
+    /// whichever class the object is. Each entry is a class and its method.
+    pub dispatch: Option<Vec<(StructId, FuncId)>>,
 }
 
 /// Statements in their own scope, and the value of the block when it is used
@@ -381,6 +399,8 @@ pub enum ExprKind {
         scrutinee: Box<Expr>,
         arms: Vec<Arm>,
     },
+    /// An object of a class made into a value of an interface type it implements.
+    ToInterface(Box<Expr>),
     /// `none`, typed `?T` once it met its `?T`.
     None,
     /// A `T` made into a `?T`.

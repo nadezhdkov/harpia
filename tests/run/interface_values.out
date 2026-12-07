@@ -1,0 +1,8 @@
+square: 9
+rect: 10
+square: 9 rect: 200
+36 Some(1)
+square true
+<Shape>
+free square
+free square

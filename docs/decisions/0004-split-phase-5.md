@@ -13,8 +13,8 @@ It touches memory management, which every earlier phase left out. One pull reque
 | ---- | ------- | ------ |
 | 5a | lists: `[]T`, indexing, slices, `for` over lists, `push` / `pop` / `len` | merged (#10) |
 | 5b | maps and sets: `map[K, V]`, `set[T]` | done |
-| 5c | classes with ARC: `init`, `deinit`, `weak`, shared references | done (pull request open) |
-| 5d | interfaces as the type of a value, over classes | planned |
+| 5c | classes with ARC: `init`, `deinit`, `weak`, shared references | merged (#12) |
+| 5d | interfaces as the type of a value, over classes | done (pull request open) |
 
 Lists come first and have value semantics: the emitter copies a list when a variable is read as a value. This needs
 no reference counting, so it can land before ARC; once classes exist (5c), lists can move to copy-on-write.

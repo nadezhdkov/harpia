@@ -193,9 +193,9 @@ fn type_order(program: &Program) -> Vec<TypeDecl> {
 /// variables are released when the variable goes out of scope.
 fn is_ref(program: &Program, ty: Type) -> bool {
     match ty {
-        Type::Class(_) => true,
-        Type::Optional(id) => matches!(program.optionals[id], Type::Class(_)),
-        Type::Result(id) => matches!(program.results[id], Type::Class(_)),
+        Type::Class(_) | Type::Interface(_) => true,
+        Type::Optional(id) => program.optionals[id].is_reference(),
+        Type::Result(id) => program.results[id].is_reference(),
         _ => false,
     }
 }
@@ -203,7 +203,7 @@ fn is_ref(program: &Program, ty: Type) -> bool {
 /// `wh_retain(x);`, `wh_release(x);`, `wh_weak_retain(x);`... for a value of a type `is_ref` accepts.
 fn ref_op(ty: Type, op: &str, name: &str) -> String {
     match ty {
-        Type::Class(_) => format!("{op}({name});"),
+        Type::Class(_) | Type::Interface(_) => format!("{op}({name});"),
         Type::Optional(_) => format!("if ({name}.has) {op}({name}.value);"),
         _ => format!("if ({name}.ok) {op}({name}.value);"),
     }
@@ -211,11 +211,7 @@ fn ref_op(ty: Type, op: &str, name: &str) -> String {
 
 /// What a `NULL`-like value of a counted type is written as in an initializer.
 fn zero_init(ty: Type) -> &'static str {
-    if matches!(ty, Type::Class(_)) {
-        "NULL"
-    } else {
-        "{0}"
-    }
+    if ty.is_reference() { "NULL" } else { "{0}" }
 }
 
 /// Whether `==` works on `ty` (the checker allows it only then).
@@ -569,7 +565,10 @@ fn emit_class_support(program: &Program, id: StructId, out: &mut String) {
     let _ = writeln!(out, "static {c_name} *wh_new_{name}({params}) {{");
     let _ = writeln!(out, "    {c_name} *self = wh_alloc(sizeof({c_name}));");
     let _ = writeln!(out, "    memset(self, 0, sizeof({c_name}));");
-    let _ = writeln!(out, "    self->hdr = (wh_obj){{1, 0, wh_destroy_{name}}};");
+    let _ = writeln!(
+        out,
+        "    self->hdr = (wh_obj){{1, 0, wh_destroy_{name}, {id}}};"
+    );
     // Defaults, computed like any expression.
     let blank = Function::default();
     let mut emitter = FnEmitter::new(program, &blank);
@@ -830,6 +829,7 @@ fn c_type(program: &Program, ty: Type) -> String {
         Type::Str => "wh_str".into(),
         Type::Struct(id) => struct_name(program, id),
         Type::Class(id) => format!("{} *", struct_name(program, id)),
+        Type::Interface(_) => "wh_obj *".to_string(),
         Type::Enum(id) => format!("wh_e_{}", ident(&program.enums[id].name)),
         Type::Optional(id) => format!("wh_opt_{id}"),
         Type::Result(id) => format!("wh_res_{id}"),
@@ -939,7 +939,7 @@ fn signature(program: &Program, func: &Function, params: &[String]) -> String {
         .map(|(&id, name)| format!("{} {name}", c_type(program, func.locals[id].ty)))
         .collect();
     if let Some(receiver) = func.receiver {
-        let pointer = if receiver.mutable && !matches!(receiver.owner, Type::Class(_)) {
+        let pointer = if receiver.mutable && !receiver.owner.is_reference() {
             "*"
         } else {
             ""
@@ -1055,7 +1055,7 @@ impl<'p> FnEmitter<'p> {
         let mut names = local_names(func);
         if func
             .receiver
-            .is_some_and(|r| r.mutable && !matches!(r.owner, Type::Class(_)))
+            .is_some_and(|r| r.mutable && !r.owner.is_reference())
         {
             // `self` is a pointer in a `mut fn`; whope code uses the value it points at.
             names[0] = "(*self)".into();
@@ -1101,6 +1101,7 @@ impl<'p> FnEmitter<'p> {
             // A variable keeps its object alive; a call's result and a branch
             // result were registered when they were made.
             ExprKind::Local(_)
+            | ExprKind::ToInterface(_)
             | ExprKind::Call { .. }
             | ExprKind::MethodCall { .. }
             | ExprKind::If { .. }
@@ -1124,7 +1125,7 @@ impl<'p> FnEmitter<'p> {
         for entry in entries {
             self.line(ref_op(entry.ty, "wh_release", &entry.name));
             if entry.temp {
-                let zero = if matches!(entry.ty, Type::Class(_)) {
+                let zero = if entry.ty.is_reference() {
                     "NULL".to_string()
                 } else {
                     format!("({}){{0}}", c_type(self.program, entry.ty))
@@ -1170,7 +1171,43 @@ impl<'p> FnEmitter<'p> {
         }
     }
 
+    /// A method of an interface: choose the method by the class of the object.
+    fn emit_dispatch(self, targets: &[(StructId, usize)], out: &mut String) {
+        let params: Vec<String> = self
+            .func
+            .params
+            .iter()
+            .map(|&id| self.names[id].clone())
+            .collect();
+        let _ = writeln!(out, "{} {{", signature(self.program, self.func, &params));
+        let _ = writeln!(out, "    switch (self->cls) {{");
+        for &(class, method) in targets {
+            let callee = fn_name(&self.program.functions[method]);
+            let mut args = vec![format!("({} *)self", struct_name(self.program, class))];
+            args.extend(params.iter().cloned());
+            let call = format!("{callee}({})", args.join(", "));
+            if self.func.ret == Type::Void {
+                let _ = writeln!(out, "    case {class}: {call}; return;");
+            } else {
+                let _ = writeln!(out, "    case {class}: return {call};");
+            }
+        }
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out, "    wh_panic(\"object of an unknown class\");");
+        if self.func.ret != Type::Void {
+            let _ = writeln!(
+                out,
+                "    return ({}){{0}};",
+                c_type(self.program, self.func.ret)
+            );
+        }
+        out.push_str("}\n");
+    }
+
     fn emit(mut self, out: &mut String) {
+        if let Some(targets) = self.func.dispatch.clone() {
+            return self.emit_dispatch(&targets, out);
+        }
         self.block(&self.func.body, None);
         if self.returns_void_result() {
             // Reaching the end of a `!void` function is success.
@@ -1780,9 +1817,7 @@ impl<'p> FnEmitter<'p> {
         let receiver_text = match receiver {
             // A `mut fn` gets the address of its receiver, a variable or a
             // field of one: computing it has no effects, so it can come first.
-            Some(receiver) if mutable && matches!(receiver.ty, Type::Class(_)) => {
-                Some(self.expr(receiver))
-            }
+            Some(receiver) if mutable && receiver.ty.is_reference() => Some(self.expr(receiver)),
             Some(receiver) if mutable => Some(format!("&{}", self.raw(receiver))),
             Some(receiver) => {
                 in_order.insert(0, receiver);
@@ -2079,6 +2114,10 @@ impl<'p> FnEmitter<'p> {
             }
             ExprKind::Builtin(builtin) => self.builtin(builtin),
             ExprKind::None => format!("({}){{ .has = false }}", c_type(self.program, expr.ty)),
+            ExprKind::ToInterface(value) => {
+                let value = self.expr(value);
+                format!("((wh_obj *){value})")
+            }
             ExprKind::Some(value) => {
                 let value = self.expr(value);
                 format!(
@@ -2633,6 +2672,7 @@ fn show(program: &Program, value: String, ty: Type) -> String {
     match ty {
         Type::Struct(id) => format!("wh_show_{}({value})", ident(&program.structs[id].name)),
         Type::Class(id) => format!("WH_STR(\"<{}>\")", program.structs[id].name),
+        Type::Interface(id) => format!("WH_STR(\"<{}>\")", program.interfaces[id]),
         Type::Enum(id) => format!("wh_show_{}({value})", ident(&program.enums[id].name)),
         Type::Optional(id) => format!("wh_show_opt_{id}({value})"),
         Type::Result(id) => format!("wh_show_res_{id}({value})"),
@@ -2700,9 +2740,10 @@ fn has_effects(expr: &Expr) -> bool {
         // They write statements of their own.
         ExprKind::List(_) | ExprKind::Slice { .. } | ExprKind::Map(_) => true,
         ExprKind::None | ExprKind::Ok(None) => false,
-        ExprKind::Some(value) | ExprKind::Ok(Some(value)) | ExprKind::Fail(value) => {
-            has_effects(value)
-        }
+        ExprKind::Some(value)
+        | ExprKind::Ok(Some(value))
+        | ExprKind::Fail(value)
+        | ExprKind::ToInterface(value) => has_effects(value),
         ExprKind::Try(_) | ExprKind::Coalesce { .. } => true,
         ExprKind::Construct { args, .. } | ExprKind::Variant { args, .. } => {
             args.iter().any(has_effects)

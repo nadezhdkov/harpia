@@ -1,0 +1,78 @@
+Struct Square
+  side: int
+
+Struct Rect
+  w: int
+  h: int
+
+Struct Holder
+  shape: Shape
+  maybe: ?Shape
+
+Fn Square.area(self) -> int
+  Return(*:int(.side:int(self), .side:int(self)))
+
+Fn Square.name(self) -> string
+  Return("square")
+
+Fn Square.grow(mut self, by: int)
+  Assign self.side(+:int(.side:int(self), by))
+
+Fn Square.deinit(mut self)
+  print("free square", sep(" "), end("\n"))
+
+Fn Rect.area(self) -> int
+  Return(*:int(.w:int(self), .h:int(self)))
+
+Fn Rect.name(self) -> string
+  Return("rect")
+
+Fn Rect.grow(mut self, by: int)
+  Assign self.w(+:int(.w:int(self), by))
+  Assign self.h(+:int(.h:int(self), by))
+
+Fn describe(s: Shape) -> string
+  Return(interpolate(method Shape.name:string(s), ": ", method Shape.area:int(s)))
+
+Fn make(big: bool) -> Shape
+  If:void
+    Cond(big)
+    Then
+      Return(as-interface:Shape(Rect(w: 10, h: 20)))
+  Return(as-interface:Shape(Square(side: 2)))
+
+Fn main()
+  Let shapes: []Shape
+    list:[]Shape(as-interface:Shape(Square(side: 3)), as-interface:Shape(Rect(w: 2, h: 5)))
+  ForEach s
+    In(shapes)
+    print(call describe:string(s), sep(" "), end("\n"))
+  Let a: Shape(call make:Shape(false))
+  method Shape.grow:void(a, 1)
+  print(call describe:string(a), call describe:string(call make:Shape(true)), sep(" "), end("\n"))
+  Let h: Holder(Holder(shape: as-interface:Shape(Square(side: 4)), maybe: none:?Shape))
+  Assign h.maybe(some:?Shape(as-interface:Shape(Rect(w: 1, h: 1))))
+  method Shape.grow:void(.shape:Shape(h), 2)
+  print
+    method Shape.area:int(.shape:Shape(h))
+    Match:?int
+      On(.maybe:?Shape(h))
+      Arm Some(chain) => some:?int(method Shape.area:int(chain))
+      Arm none => none:?int
+    sep(" ")
+    end("\n")
+  Var m: map[string, Shape](map:map[string, Shape])
+  Assign m["x"](a)
+  print
+    method Shape.name:string(index:Shape(m, "x"))
+    ==:bool(a, index:Shape(m, "x"))
+    sep(" ")
+    end("\n")
+  Let q: Shape(as-interface:Shape(Square(side: 7)))
+  print(q, sep(" "), end("\n"))
+
+Fn Shape.area(self) -> int
+
+Fn Shape.name(self) -> string
+
+Fn Shape.grow(mut self, by: int)

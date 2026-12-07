@@ -1,0 +1,29 @@
+interface Shape {
+    fn area() -> int
+}
+
+class Square implements Shape {
+    side: int
+    fn area() -> int = self.side * self.side
+}
+
+class Plain {
+    x: int
+}
+
+struct Dot implements Shape {
+    fn area() -> int = 0
+}
+
+fn show(s: Shape) -> int = s.area()
+
+fn main() {
+    let a: Shape = Plain(x: 1)
+    let b: Shape = Dot()
+    let c: Shape = Square(side: 2)
+    print(c.perimeter())
+    print(c.side)
+    print(show(Plain(x: 2)))
+    let d: Square = c
+    let e: []Shape = [Square(side: 1), Plain(x: 1)]
+}

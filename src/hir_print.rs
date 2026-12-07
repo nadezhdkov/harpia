@@ -350,6 +350,9 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             }
             Node::block(typed(program, "Match", expr.ty), nodes)
         }
+        ExprKind::ToInterface(value) => {
+            Node::new(typed(program, "as-interface", expr.ty), children(&[value]))
+        }
         ExprKind::None => Node::leaf(typed(program, "none", expr.ty)),
         ExprKind::Some(value) => Node::new(typed(program, "some", expr.ty), children(&[value])),
         ExprKind::Ok(None) => Node::leaf(typed(program, "ok", expr.ty)),
