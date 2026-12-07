@@ -1,0 +1,44 @@
+// One mistake for each way a lambda can go wrong.
+struct Box {
+    f: fn(int) -> int
+}
+
+fn apply(f: fn(int) -> int, x: int) -> int { return f(x) }
+fn takes_two(f: fn(int, int) -> int) { }
+fn method_holder() { }
+
+class Counter {
+    n: int = 0
+    mut fn bump() { self.n += 1 }
+}
+
+fn main() {
+    let no_context = x => x + 1
+    let wrong_count: fn(int) -> int = (a, b) => a + b
+    let wrong_param: fn(int) -> int = (s: string) => 1
+    let wrong_ret: fn(int) -> int = x => "text"
+    takes_two(x => x)
+    apply(5, 1)
+    apply(x => x, 1, 2)
+    apply(f: x => x, x: 1)
+
+    var n = 0
+    let bump = () => { n += 1 }
+    let reassign = () => { n = 5 }
+    let counter = Counter()
+    let ok = () => counter.bump()
+
+    let f = x => x
+    let g = (x: int) => x
+    print(g)
+    print(g == g)
+    let not_callable = 5
+    not_callable(1)
+    g(1, 2)
+    g("s")
+    g(x: 1)
+    let rec = (n: int) => recur(n)
+    let a: fn(int) -> int = print
+    let b: fn(int) -> int = Counter.bump
+    let wrong_return: fn() -> int = () => { return "no" }
+}

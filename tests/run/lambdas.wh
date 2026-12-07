@@ -1,0 +1,80 @@
+// Lambdas capture by value, close over classes, strings and lists, and are values like any other.
+class Counter {
+    count: int = 0
+    step: int = 1
+
+    mut fn bump() { self.count += self.step }
+    fn incrementer() -> fn() -> int {
+        return () => self.count + self.step
+    }
+}
+
+struct Handlers {
+    name: string
+    run: fn(int) -> string
+    after: ?fn() = none
+}
+
+fn counter_closure(start: int) -> fn() -> int {
+    let counter = Counter()
+    counter.count = start
+    return () => {
+        counter.bump()
+        return counter.count
+    }
+}
+
+fn names(items: []string, prefix: string) -> fn(int) -> string {
+    return i => "{prefix}{items[i]}"
+}
+
+fn nested(a: int) -> fn(int) -> fn(int) -> int {
+    return b => c => a * 100 + b * 10 + c
+}
+
+fn twice(f: fn(int) -> int, x: int) -> int { return f(f(x)) }
+
+fn main() {
+    let next = counter_closure(10)
+    print(next(), next(), next())
+
+    let pick = names(["ana", "bia", "caio"], "dr. ")
+    print(pick(0), pick(2))
+
+    print(nested(1)(2)(3))
+
+    // A variable is captured by value: later changes do not reach the lambda.
+    var n = 1
+    let sees_n = () => n * 10
+    n = 99
+    print(sees_n(), n)
+
+    let c = Counter()
+    c.step = 5
+    let inc = c.incrementer()
+    c.bump()
+    print(inc(), c.count)
+
+    let h = Handlers(name: "h", run: i => "run {i}")
+    print(h.name, h.run(3))
+    let with_after = Handlers(name: "w", run: i => "w{i}", after: () => print("after"))
+    if let after = with_after.after { after() }
+
+    var handlers: []Handlers = []
+    for i in 0..3 {
+        let tag = "t{i}"
+        handlers.push(Handlers(name: tag, run: k => "{tag}:{k}"))
+    }
+    for handler in handlers { print(handler.run(1)) }
+
+    print(twice(x => x * 3, 2), twice(x => x + n, 1))
+
+    // Closures made and dropped in a loop leave nothing behind (the sanitizers check it).
+    var total = 0
+    for i in 0..1000 {
+        let word = "w{i}"
+        let f = () => word.len + i
+        total += f()
+    }
+    print(total)
+}

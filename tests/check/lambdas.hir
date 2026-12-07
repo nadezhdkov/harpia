@@ -1,0 +1,72 @@
+Struct Button
+  label: string
+  on_click: fn(string) -> string
+
+Fn apply(f: fn(int) -> int, x: int) -> int
+  Return(call value:int(f, x))
+
+Fn double(n: int) -> int
+  Return(*:int(n, 2))
+
+Fn make_adder(n: int) -> fn(int) -> int
+  Return(lambda make_adder.lambda9:fn(int) -> int(n))
+
+Fn compose(f: fn(int) -> int, g: fn(int) -> int) -> fn(int) -> int
+  Return(lambda compose.lambda8:fn(int) -> int(g, f))
+
+Fn main()
+  Let inc: fn(int) -> int(lambda main.lambda1:fn(int) -> int)
+  print
+    call apply:int(inc, 2)
+    call apply:int(lambda double.value:fn(int) -> int, 21)
+    call apply:int(lambda main.lambda2:fn(int) -> int, 7)
+    sep(" ")
+    end("\n")
+  Let both: fn(int) -> int
+    call compose:fn(int) -> int
+      call make_adder:fn(int) -> int(5)
+      lambda double.value:fn(int) -> int
+  print(call value:int(both, 1), sep(" "), end("\n"))
+  Let greeting: string("hello")
+  Let b: Button(Button(label: "ok", on_click: lambda main.lambda3:fn(string) -> string(greeting)))
+  print(call value:string(.on_click:fn(string) -> string(b), "ana"), sep(" "), end("\n"))
+  Let fs: []fn(int) -> int
+    list:[]fn(int) -> int
+      inc
+      lambda double.value:fn(int) -> int
+      lambda main.lambda4:fn(int) -> int
+  print(len:int(fs), sep(" "), end("\n"))
+  Let show: fn(string)(lambda main.lambda5:fn(string))
+  call value:void(show, "x")
+  Let nested: fn(int) -> fn(int) -> int(lambda main.lambda6:fn(int) -> fn(int) -> int)
+  print(call value:int(call value:fn(int) -> int(nested, 1), 2), sep(" "), end("\n"))
+
+Fn main.lambda1(x: int) -> int
+  Return(+:int(x, 1))
+
+Fn double.value(n: int) -> int
+  Return(call double:int(n))
+
+Fn main.lambda2(x: int) -> int
+  Return(*:int(x, x))
+
+Fn main.lambda3(name: string) -> string
+  Return(interpolate(greeting, ", ", name))
+
+Fn main.lambda4(x: int) -> int
+  Return(-:int(x, 1))
+
+Fn main.lambda5(s: string)
+  print(interpolate("<", s, ">"), sep(" "), end("\n"))
+
+Fn main.lambda6(a: int) -> fn(int) -> int
+  Return(lambda main.lambda7:fn(int) -> int(a))
+
+Fn main.lambda7(b: int) -> int
+  Return(+:int(a, b))
+
+Fn compose.lambda8(x: int) -> int
+  Return(call value:int(g, call value:int(f, x)))
+
+Fn make_adder.lambda9(x: int) -> int
+  Return(+:int(x, n))

@@ -244,6 +244,46 @@ fn main() -> !void {
 - Not yet: an `if` or `match` whose branches are `T` and `none` is not unified (`return` them or give the
   variable a type), and generic `Result[T, E]` with your own error enum comes with generics.
 
+### Lambdas and function types
+
+A function is a value. Its type is written `fn(A, B) -> R` (`fn(A)` when it returns nothing), and a **lambda** makes
+one on the spot: `x => x + 1`, `(a: int, b: int) => a + b`, `s => { print(s) }`.
+
+```whope
+fn apply(f: fn(int) -> int, x: int) -> int {
+    return f(x)
+}
+
+fn double(n: int) -> int { return n * 2 }
+
+fn make_adder(n: int) -> fn(int) -> int {
+    return x => x + n
+}
+
+fn main() {
+    print(apply(x => x * x, 7), apply(double, 21))   // 49 42
+    let add5 = make_adder(5)
+    print(add5(10), make_adder(1)(1))                 // 15 2
+}
+```
+
+- **Types come from the place.** A lambda takes the types of its parameters, and the type it returns, from where it
+  is written: an argument, a `let` with a type, a field, a `return`, an element of a list or a value of a map. With no
+  such place, write them: `let inc = (x: int) => x + 1` (E0330 otherwise). The lambda has no return type syntax: its
+  body gives it.
+- **A named function is a value**: `apply(double, 21)`. Methods and C functions are not: wrap them in a lambda.
+- **Captures are copies.** A lambda keeps a copy of each variable it uses, made when the lambda is made, so a later
+  change to the variable does not reach it, and the lambda cannot change it (E0206, with a help). An object of a
+  `class` is shared, not copied, so what is done to it through the lambda is seen by everyone; to share a counter, keep
+  it in a class or a list. A lambda in a method can use `self`. Lambdas can be nested and keep what the ones around them
+  captured.
+- **Calling**: `f(x)` for a variable, `make_adder(1)(1)` for any value, `button.on_click(x)` for a field that holds
+  a function. The arguments are by position, and the number and types are checked (E0205, E0202).
+- Values of a function type can be stored in structs, lists, maps and optionals, passed, returned and captured. They
+  cannot be printed or compared (`==`), and a lambda cannot `recur` (E0332) or refer to itself.
+- Not yet: generic functions that infer their type parameters from a lambda (the lambda needs its types written),
+  and a whope function given to C as a callback.
+
 ### Generics and interfaces
 
 ```whope

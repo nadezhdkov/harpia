@@ -1,0 +1,49 @@
+// Lambdas in generic functions, nested, with early returns, in maps and optionals, and in defer.
+struct Point {
+    x: int
+    y: int
+}
+
+fn wrap[T](x: T) -> fn() -> T {
+    return () => x
+}
+
+fn pick(limit: int) -> fn(int) -> string {
+    return n => {
+        if n > limit { return "big" }
+        return "small"
+    }
+}
+
+fn chain(f: fn() -> int) -> fn() -> int {
+    return () => f() + 1
+}
+
+fn main() {
+    print(wrap(5)(), wrap("s")())
+    let p = wrap(Point(x: 1, y: 2))
+    print(p().x + p().y)
+    let pk = pick(10)
+    print(pk(5), pk(50))
+    let c3 = chain(chain(chain(() => 0)))
+    print(c3())
+
+    var xs = [1, 2, 3]
+    let sum = () => {
+        var t = 0
+        for v in xs { t += v }
+        return t
+    }
+    xs.push(4)
+    print(sum(), xs.len)
+
+    let say: fn(string) = s => print("say {s}")
+    defer say("bye")
+    let make_point: fn(int, int) -> Point = (a, b) => Point(x: a, y: b)
+    print(make_point(3, 4))
+    let maybe: ?fn(int) -> int = x => x + 1
+    if let f = maybe { print(f(1)) }
+    let fns: map[string, fn(int) -> int] = {"dbl": x => x * 2}
+    print(fns["dbl"](4))
+    print("end")
+}

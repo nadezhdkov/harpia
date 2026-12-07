@@ -1,0 +1,37 @@
+// Function types, lambdas whose parameter types come from their place, captures, and functions as values.
+struct Button {
+    label: string
+    on_click: fn(string) -> string
+}
+
+fn apply(f: fn(int) -> int, x: int) -> int {
+    return f(x)
+}
+
+fn double(n: int) -> int {
+    return n * 2
+}
+
+fn make_adder(n: int) -> fn(int) -> int {
+    return x => x + n
+}
+
+fn compose(f: fn(int) -> int, g: fn(int) -> int) -> fn(int) -> int {
+    return x => g(f(x))
+}
+
+fn main() {
+    let inc = (x: int) => x + 1
+    print(apply(inc, 2), apply(double, 21), apply(x => x * x, 7))
+    let both = compose(make_adder(5), double)
+    print(both(1))
+    let greeting = "hello"
+    let b = Button(label: "ok", on_click: name => "{greeting}, {name}")
+    print(b.on_click("ana"))
+    let fs: []fn(int) -> int = [inc, double, x => x - 1]
+    print(fs.len)
+    let show: fn(string) = s => print("<{s}>")
+    show("x")
+    let nested: fn(int) -> fn(int) -> int = a => b => a + b
+    print(nested(1)(2))
+}

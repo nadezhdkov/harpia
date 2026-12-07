@@ -1,0 +1,5 @@
+running 2 tests
+test a_lambda_is_called ... ok
+test a_lambda_keeps_what_it_captured ... ok
+
+test result: ok. 2 passed; 0 failed; 0 filtered out

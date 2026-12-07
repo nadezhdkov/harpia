@@ -447,6 +447,16 @@ static void wh_weak_release(void *p) {
     if (--o->weak == 0 && o->strong == 0) free(p);
 }
 
+/* ---- Functions as values ----------------------------------------------------
+ * A lambda, or a function used as a value, is a function pointer and the environment it was closed over: a counted
+ * object (a `wh_obj` followed by the captured values) or NULL when it captured nothing. The pointer is kept as a
+ * generic function pointer and cast back to its real type to call it. The function takes the environment first. */
+
+typedef struct {
+    void (*call)(void);
+    void *env;
+} wh_closure;
+
 /* ---- int: overflow and division by zero stop the program --------------- */
 
 static int64_t wh_add(int64_t a, int64_t b) {

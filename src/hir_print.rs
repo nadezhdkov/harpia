@@ -273,6 +273,25 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             ),
             args.iter().map(|a| expr_node(program, func, a)).collect(),
         ),
+        ExprKind::Lambda {
+            func: lambda,
+            captures,
+        } => Node::new(
+            typed(
+                program,
+                format!("lambda {}", program.functions[*lambda].name),
+                expr.ty,
+            ),
+            captures
+                .iter()
+                .map(|c| expr_node(program, func, c))
+                .collect(),
+        ),
+        ExprKind::CallValue { callee, args } => {
+            let mut nodes = vec![expr_node(program, func, callee)];
+            nodes.extend(args.iter().map(|a| expr_node(program, func, a)));
+            Node::new(typed(program, "call value", expr.ty), nodes)
+        }
         ExprKind::MethodCall {
             func: callee,
             receiver,

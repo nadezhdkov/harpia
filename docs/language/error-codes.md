@@ -92,6 +92,9 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0320 | Showing a `Secret[string]`, or a value that holds one, with `print`, interpolation or `string(x)` |
 | E0321 | Comparing a `Secret[string]`, or a value that holds one, with `==`, `!=` or an ordering |
 | E0322 | `Secret[T]` with a `T` that is not `string` |
+| E0330 | A lambda parameter whose type cannot be known: no annotation and no function type where the lambda is written |
+| E0331 | A lambda with a different number of parameters than the function type it is written for |
+| E0332 | `recur` inside a lambda |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it, or says it is not scheduled) |
 | E0301 | `whope.toml` that is not TOML, has a key or table the manifest does not have, misses `[package]`, `name` or `version`, or has a value of the wrong type |
 | E0302 | `name`, `version`, `whope` or a `[link]` library or folder of the manifest not written the way it asks |
