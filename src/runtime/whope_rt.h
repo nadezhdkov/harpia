@@ -59,13 +59,20 @@ static void *wh_alloc(size_t size) {
 
 typedef struct {
     int64_t rc;
-    int64_t pad; /* keeps the data 16-byte aligned */
+    int64_t wipe; /* bytes to overwrite when the buffer is freed (a secret), else 0; keeps the data 16-byte aligned */
 } wh_hdr;
 
 static void *wh_block(size_t size) {
     wh_hdr *h = wh_alloc(sizeof(wh_hdr) + size);
     h->rc = 1;
+    h->wipe = 0;
     return h + 1;
+}
+
+/* Overwrites memory in a way the C compiler may not remove. */
+static void wh_wipe(void *p, size_t n) {
+    volatile unsigned char *v = p;
+    while (n--) *v++ = 0;
 }
 
 static wh_hdr *wh_hdr_of(void *data) { return (wh_hdr *)data - 1; }
@@ -84,7 +91,11 @@ static void wh_str_retain(wh_str s) {
 }
 
 static void wh_str_release(wh_str s) {
-    if (s.rc && --*s.rc == 0) free(s.rc);
+    if (s.rc && --*s.rc == 0) {
+        wh_hdr *h = (wh_hdr *)s.rc; /* the count is the first field of the header */
+        if (h->wipe) wh_wipe(h + 1, (size_t)h->wipe);
+        free(h);
+    }
 }
 
 /* A new string of `len` bytes, to be filled in; its one count goes to the caller. */
@@ -924,6 +935,41 @@ static wh_str wh_os_error(const char *what, wh_str path) {
     wh_put_lit(&b, ": ");
     wh_put_lit(&b, reason);
     return wh_buf_done(&b);
+}
+
+/* ---- Secrets ---------------------------------------------------------------
+ * A secret is a counted string whose buffer is overwritten when the last count goes. Best effort: what was copied
+ * out of it by other means (bytes written elsewhere) is not wiped. */
+
+static wh_str wh_secrets_wrap(wh_str s) {
+    if (s.len == 0) return WH_STR("");
+    wh_str r = wh_str_new((size_t)s.len);
+    memcpy((char *)r.ptr, s.ptr, (size_t)s.len);
+    wh_hdr_of((void *)r.ptr)->wipe = s.len;
+    return r;
+}
+
+static wh_try_str wh_secrets_get(wh_str name) {
+    char *c = wh_cstr(name);
+    const char *v = getenv(c);
+    free(c);
+    if (!v) {
+        wh_buf b = {0};
+        wh_put_lit(&b, "the secret `");
+        wh_put_str(&b, name);
+        wh_put_lit(&b, "` is not set in the environment");
+        return (wh_try_str){false, {"", 0, NULL}, wh_buf_done(&b)};
+    }
+    wh_str text = {v, (int64_t)strlen(v), NULL};
+    return (wh_try_str){true, wh_secrets_wrap(text), {"", 0, NULL}};
+}
+
+/* Takes the same time whatever the bytes are, when the lengths match. */
+static bool wh_secrets_equal(wh_str a, wh_str b) {
+    if (a.len != b.len) return false;
+    unsigned char diff = 0;
+    for (int64_t i = 0; i < a.len; i++) diff |= (unsigned char)a.ptr[i] ^ (unsigned char)b.ptr[i];
+    return diff == 0;
 }
 
 static void wh_io_stdout_write(wh_str s) { fwrite(s.ptr, 1, (size_t)s.len, stdout); }

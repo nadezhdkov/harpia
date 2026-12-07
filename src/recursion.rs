@@ -467,6 +467,7 @@ impl Walk<'_> {
             Builtin::LendC(e) => self.under("argument lent to C", e),
             Builtin::FromC(e) => self.under("argument of `c_string`", e),
             Builtin::IsNull(e) => self.under("argument of `is_null`", e),
+            Builtin::Expose(e) => self.under("receiver of `expose`", e),
             Builtin::NewCString(e) => self.under("argument of `c_new_string`", e),
             Builtin::CFree(e) => self.under("argument of `c_free`", e),
             Builtin::Interpolate(parts) => self.under_all("string interpolation", parts),

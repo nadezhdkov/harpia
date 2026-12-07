@@ -68,6 +68,19 @@ Rules for S1:
 - The runtime overwrites the memory of a secret when its last reference is released (best effort; copies made after
   `.expose()` are ordinary values).
 
+S1 as built (2026-12-07):
+
+- Only `Secret[string]` exists; `Secret[int]` and the rest are E0322. Environment variables are strings, and a type
+  parameter would need a rule for each `T`.
+- `std.secrets` also has `secrets.wrap(s)`, which makes a secret from a `string`: a value read from a prompt, a file
+  or another program has to enter the type somewhere, and tests have nothing to read from the environment.
+- The errors have codes of their own: E0320 (shown), E0321 (compared). A secret passed where a `string` is wanted is
+  the usual E0202, with the help naming `.expose()`.
+- The wiping is in the header of the counted buffer (`wipe`, the number of bytes to overwrite when the count reaches
+  zero), so it happens whoever lets go last, the secret or a `string` from `.expose()`. The overwrite is a loop over
+  a `volatile` pointer, which the C compiler may not remove.
+- `secrets.equal` compares the bytes in constant time when the lengths are equal; the length itself is not hidden.
+
 Rules for S2:
 
 - Decryption happens in `whope`, the Rust tool, never in the C runtime. `whope run --env dev` opens the vault and

@@ -597,6 +597,38 @@ fn main() {
   1970-01-01 UTC.
 - Not yet: dates, time zones, calendars; `Duration` as a map key.
 
+### Secrets and `std.secrets`
+
+A credential is a `Secret[string]`: it cannot be shown, compared or written to a file by accident. The protection is
+the type, so it follows the value through `let copy = key`, function calls, fields, lists and everything else the
+checker looks at.
+
+```whope
+import std.secrets
+
+fn main() -> !void {
+    let key = secrets.get("API_KEY")?          // !Secret[string]: an error naming the variable if it is not set
+    print("key has {key.expose().len} bytes")  // .expose() is the one way out
+    print(secrets.equal(key, secrets.wrap("expected")))
+    print(key)                                  // error E0320: a secret is never shown
+}
+```
+
+- **`secrets.get(name)`** reads an environment variable as a `!Secret[string]`; **`secrets.wrap(s)`** makes a secret from
+  a `string` (a value read from a prompt or a file); **`secrets.equal(a, b)`** compares two secrets in time that does not
+  depend on where they differ (it does depend on their length).
+- **`s.expose()`** returns the `string` inside. It is the one way out, explicit and easy to search for: a program that
+  calls it and sends the value away does so on purpose.
+- A secret cannot be printed, interpolated (`"{key}"`) or converted with `string(key)` (E0320), and
+  neither can anything that holds one: a struct, enum, optional, result, list, map or set with a `Secret[string]` inside.
+  A secret does not pass for a `string` (E0202, with the way out in the help), so `error(key)`, `io.stdout.write(key)`
+  and `fs.write(path, key)` are mistakes too.
+- A secret has no `==`, `!=` or ordering, and neither does what holds one (E0321): use `secrets.equal`.
+- The memory of a secret is overwritten when its last reference is released. Best effort: a `string` from
+  `.expose()` shares the buffer (so it is wiped with it), but bytes copied by other means are not.
+- Only `Secret[string]` exists (E0322 for another type). Loading from a vault, `@secret` on fields and a scanner are the
+  next parts of the track; see the roadmap.
+
 ### Tests and assertions
 
 ```whope

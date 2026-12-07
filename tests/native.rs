@@ -397,3 +397,83 @@ fn the_exports_are_in_the_unit_without_system_headers() {
     assert!(unit.contains("void whope_free(void *p) { free(p); }"));
     assert!(!unit.contains("#include <stdio.h>"), "{unit}");
 }
+
+// ---- Secrets (S1): the memory of a secret is overwritten when it is freed ----
+
+/// A C program that includes the runtime with a `free` that looks at what it frees.
+const WIPE_C: &str = r#"
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+static void spy_free(void *p);
+#define free(p) spy_free(p)
+#include "whope_rt.h"
+#undef free
+static int secrets_freed = 0, secrets_clean = 0, plain_freed = 0;
+static void spy_free(void *p) {
+    wh_hdr *h = p;
+    if (h->wipe) {
+        const unsigned char *data = (const unsigned char *)(h + 1);
+        int clean = 1;
+        for (int64_t i = 0; i < h->wipe; i++) if (data[i] != 0) clean = 0;
+        secrets_freed++;
+        secrets_clean += clean;
+    } else {
+        plain_freed++;
+    }
+    free(p);
+}
+int main(void) {
+    /* One owner: wiped when released. */
+    wh_str a = wh_secrets_wrap(WH_STR("hunter2"));
+    wh_str_release(a);
+    /* Two owners: nothing is freed, nor wiped, until the last lets go. */
+    wh_str b = wh_secrets_wrap(WH_STR("another secret"));
+    wh_str_retain(b);
+    wh_str_release(b);
+    printf("after one release: %d\n", secrets_freed);
+    wh_str_release(b);
+    /* An ordinary string is not touched. */
+    wh_str c = wh_str_new(5);
+    wh_str_release(c);
+    /* Equal lengths take the compare path; different lengths are not equal. */
+    wh_str x = wh_secrets_wrap(WH_STR("abc")), y = wh_secrets_wrap(WH_STR("abd"));
+    printf("equal: %d %d %d\n", wh_secrets_equal(x, x), wh_secrets_equal(x, y), wh_secrets_equal(x, WH_STR("ab")));
+    wh_str_release(x);
+    wh_str_release(y);
+    printf("secrets freed %d, clean %d, plain %d\n", secrets_freed, secrets_clean, plain_freed);
+    return 0;
+}
+"#;
+
+#[test]
+fn the_memory_of_a_secret_is_overwritten_when_it_is_freed() {
+    let Some(cc) = driver::c_compiler() else {
+        return;
+    };
+    let work = WorkDir::new().ok().unwrap();
+    fs::write(work.path.join("wipe.c"), WIPE_C).unwrap();
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime");
+    let exe = work
+        .path
+        .join(format!("wipe{}", std::env::consts::EXE_SUFFIX));
+    let built = Command::new(&cc)
+        .args(["-std=c11", "-w", "-I"])
+        .arg(&runtime)
+        .arg("-o")
+        .arg(&exe)
+        .arg(work.path.join("wipe.c"))
+        .args(cflags())
+        .arg("-lm")
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let ran = Command::new(&exe).output().unwrap();
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert_eq!(
+        text(&ran.stdout),
+        "after one release: 1\nequal: 1 0 0\nsecrets freed 4, clean 4, plain 1\n"
+    );
+}
