@@ -27,7 +27,8 @@ time: POSIX calls on Linux and macOS, and on Windows the C runtime's wide functi
 included, so its macros cannot clash with names in programs). On Windows `main` also puts the standard streams in
 binary mode and the console in UTF-8. The C compiler must accept GNU-style flags (`-std=c11 -O2 -o`), so MinGW-w64
 gcc or clang; `-lm` is passed only outside Windows. CI (`.github/workflows/ci.yml`) runs `cargo test`, golden and
-run tests included, on Linux, macOS and Windows.
+run tests included, on Linux, macOS and Windows, and once more on Linux with AddressSanitizer, UBSan and leak
+detection (`WHOPE_CFLAGS`), so a leak or a memory error fails the build.
 
 ## Invariants
 
@@ -46,7 +47,14 @@ run tests included, on Linux, macOS and Windows.
   references to heap objects counted by `wh_retain` / `wh_release` (see the reference, "Classes"). A value that
   holds objects (a struct, enum, optional, result, list or map with one inside) is counted too: `emit_counting`
   gives its type `wh_retain_X` / `wh_release_X`, which go through what it holds; `is_ref` and `ref_op` treat it
-  like a reference. The memory of strings, lists and maps themselves is not freed yet.
+  like a reference.
+- **Memory is counted** ([decision 0007](../decisions/0007-memory.md)). Strings, lists, maps and sets keep their
+  contents in counted buffers (`wh_hdr`); a `wh_str` carries a pointer to its buffer's count, `NULL` for a
+  literal. Every value the emitter holds is either borrowed (a variable, a literal) or owned by a temporary
+  released when the statement ends (`hold`, `is_new`); storing a value takes a count, leaving a scope or
+  overwriting releases one. Text for `print`, interpolation and `string(x)` is built in one `wh_buf` by the
+  `wh_put_*` functions. A list or map changes only through the variable that owns it, so its buffer then has a
+  count of one (`wh_unique` checks it).
 - **Integer overflow and division by zero stop the program** (`panic:`, exit code 101).
 
 ## How to add a language feature

@@ -3,9 +3,9 @@
  * Pasted at the top of every generated C file, so a program is one
  * translation unit with no library to link besides libc and libm.
  *
- * Strings are immutable (pointer, length) pairs. Phase 2 has no memory
- * management yet: strings built at run time are never freed. ARC arrives
- * in roadmap phase 5.
+ * Strings are immutable (pointer, length, count) triples. Memory is counted:
+ * objects, strings, lists and maps are freed when the last value using them
+ * goes away (see Memory below and decision 0007).
  */
 /* clock_gettime, nanosleep, opendir and mkdir are POSIX; -std=c11 hides them otherwise. */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
@@ -22,16 +22,18 @@
 typedef struct {
     const char *ptr;
     int64_t len;
+    int64_t *rc; /* the count of the buffer holding the bytes; NULL for a literal */
 } wh_str;
 
-#define WH_STR(text) ((wh_str){(text), sizeof(text) - 1})
+#define WH_STR(text) ((wh_str){(text), sizeof(text) - 1, NULL})
 
 /* ---- Errors ---------------------------------------------------------- */
 
 static void wh_panic(const char *message) {
     fflush(stdout);
     fprintf(stderr, "panic: %s\n", message);
-    exit(101);
+    /* At once, without the exit handlers: nothing is released on the way out. */
+    _Exit(101);
 }
 
 static void *wh_alloc(size_t size) {
@@ -40,12 +42,103 @@ static void *wh_alloc(size_t size) {
     return memory;
 }
 
+/* ---- Memory ----------------------------------------------------------------
+ * Strings, lists and maps keep their contents in counted buffers: a header
+ * with the count, then the data. Each value that keeps a buffer holds one
+ * count; the last one to let go frees it (and, for lists and maps, releases
+ * what they hold first; the compiler writes those functions). String literals
+ * have no buffer and are never freed. A list or map is only changed through
+ * the variable that owns it, so its buffer then has a count of one. */
+
+typedef struct {
+    int64_t rc;
+    int64_t pad; /* keeps the data 16-byte aligned */
+} wh_hdr;
+
+static void *wh_block(size_t size) {
+    wh_hdr *h = wh_alloc(sizeof(wh_hdr) + size);
+    h->rc = 1;
+    return h + 1;
+}
+
+static wh_hdr *wh_hdr_of(void *data) { return (wh_hdr *)data - 1; }
+
+static void wh_block_free(void *data) {
+    if (data) free(wh_hdr_of(data));
+}
+
+/* A buffer about to change must not be seen by any other value. */
+static void wh_unique(void *data) {
+    if (data && wh_hdr_of(data)->rc != 1) wh_panic("internal error: a shared buffer was changed");
+}
+
+static void wh_str_retain(wh_str s) {
+    if (s.rc) ++*s.rc;
+}
+
+static void wh_str_release(wh_str s) {
+    if (s.rc && --*s.rc == 0) free(s.rc);
+}
+
+/* A new string of `len` bytes, to be filled in; its one count goes to the caller. */
+static wh_str wh_str_new(size_t len) {
+    if (len == 0) return WH_STR("");
+    char *data = wh_block(len);
+    return (wh_str){data, (int64_t)len, &wh_hdr_of(data)->rc};
+}
+
+/* `len` bytes of `s` from byte `at`, sharing its buffer. */
+static wh_str wh_str_view(wh_str s, int64_t at, int64_t len) {
+    if (len == 0) return WH_STR("");
+    wh_str_retain(s);
+    return (wh_str){s.ptr + at, len, s.rc};
+}
+
+static wh_str wh_copy(const char *text, size_t len) {
+    wh_str r = wh_str_new(len);
+    if (len) memcpy((char *)r.ptr, text, len);
+    return r;
+}
+
+/* Text built piece by piece: `print`, interpolation, `string(x)`. */
+typedef struct {
+    char *data;
+    int64_t len;
+    int64_t cap;
+} wh_buf;
+
+static void wh_buf_add(wh_buf *b, const char *p, size_t n) {
+    if (b->len + (int64_t)n > b->cap) {
+        int64_t cap = b->cap ? b->cap * 2 : 32;
+        while (cap < b->len + (int64_t)n) cap *= 2;
+        char *data = wh_block((size_t)cap);
+        if (b->len) memcpy(data, b->data, (size_t)b->len);
+        wh_block_free(b->data);
+        b->data = data;
+        b->cap = cap;
+    }
+    if (n) memcpy(b->data + b->len, p, n);
+    b->len += (int64_t)n;
+}
+
+static void wh_put_str(wh_buf *b, wh_str s) { wh_buf_add(b, s.ptr, (size_t)s.len); }
+static void wh_put_lit(wh_buf *b, const char *text) { wh_buf_add(b, text, strlen(text)); }
+
+/* The text built so far, as a string that owns the buffer. */
+static wh_str wh_buf_done(wh_buf *b) {
+    if (b->len == 0) {
+        wh_block_free(b->data);
+        return WH_STR("");
+    }
+    return (wh_str){b->data, b->len, &wh_hdr_of(b->data)->rc};
+}
+
 /* ---- Lists ----------------------------------------------------------------
  * One C type for every `[]T`: the length, the room, and the elements. The
  * element size is passed where it matters. A list has value semantics: the
  * compiler copies it (wh_clone_*) whenever a variable is read as a value, so
- * two variables never share elements. Growing a list never frees the old
- * buffer (list memory is not freed yet; objects in a list are counted). */
+ * two variables never share elements. The elements live in a counted buffer
+ * (see Memory) that owns what they hold. */
 
 typedef struct {
     int64_t len;
@@ -64,7 +157,8 @@ static void *wh_at(wh_list l, int64_t i, size_t size) {
 }
 
 static wh_list wh_list_new(int64_t n, size_t size) {
-    return (wh_list){n, n, wh_alloc((size_t)n * size)};
+    if (n == 0) return (wh_list){0, 0, NULL};
+    return (wh_list){n, n, wh_block((size_t)n * size)};
 }
 
 static wh_list wh_list_copy(wh_list l, size_t size) {
@@ -76,9 +170,11 @@ static wh_list wh_list_copy(wh_list l, size_t size) {
 static void wh_list_reserve(wh_list *l, size_t size) {
     if (l->len < l->cap) return;
     if (l->cap > INT64_MAX / 2 / (int64_t)size) wh_panic("list too large");
+    wh_unique(l->data);
     int64_t cap = l->cap ? l->cap * 2 : 4;
-    void *data = wh_alloc((size_t)cap * size);
+    void *data = wh_block((size_t)cap * size);
     if (l->len) memcpy(data, l->data, (size_t)l->len * size);
+    wh_block_free(l->data);
     l->data = data;
     l->cap = cap;
 }
@@ -96,10 +192,6 @@ static wh_list wh_slice(wh_list l, bool has_start, int64_t start, bool has_end, 
 }
 
 /* String methods. Strings are UTF-8 bytes; offsets and lengths count bytes. */
-
-static wh_str wh_str_new(size_t len) {
-    return (wh_str){wh_alloc(len), (int64_t)len};
-}
 
 static int64_t wh_str_find(wh_str s, wh_str needle, int64_t from) {
     if (needle.len == 0) return from <= s.len ? from : -1;
@@ -129,7 +221,7 @@ static wh_str wh_str_trim(wh_str s) {
     int64_t a = 0, b = s.len;
     while (a < b && (s.ptr[a] == ' ' || (s.ptr[a] >= '\t' && s.ptr[a] <= '\r'))) a++;
     while (b > a && (s.ptr[b - 1] == ' ' || (s.ptr[b - 1] >= '\t' && s.ptr[b - 1] <= '\r'))) b--;
-    return (wh_str){s.ptr + a, b - a};
+    return wh_str_view(s, a, b - a);
 }
 
 /* Only ASCII letters change case. */
@@ -152,10 +244,14 @@ static wh_str wh_str_lower(wh_str s) {
 }
 
 static wh_str wh_str_replace(wh_str s, wh_str from, wh_str to) {
-    if (from.len == 0) return s;
     int64_t count = 0;
-    for (int64_t i = wh_str_find(s, from, 0); i >= 0; i = wh_str_find(s, from, i + from.len)) count++;
-    if (count == 0) return s;
+    if (from.len > 0) {
+        for (int64_t i = wh_str_find(s, from, 0); i >= 0; i = wh_str_find(s, from, i + from.len)) count++;
+    }
+    if (count == 0) {
+        wh_str_retain(s);
+        return s;
+    }
     wh_str r = wh_str_new((size_t)(s.len + count * (to.len - from.len)));
     char *out = (char *)r.ptr;
     int64_t pos = 0;
@@ -204,17 +300,17 @@ static wh_list wh_str_split(wh_str s, wh_str sep) {
         for (int64_t i = 0; i < s.len;) {
             int64_t n = 1;
             while (i + n < s.len && ((unsigned char)s.ptr[i + n] & 0xC0) == 0x80) n++;
-            wh_str_push(&l, (wh_str){s.ptr + i, n});
+            wh_str_push(&l, wh_str_view(s, i, n));
             i += n;
         }
         return l;
     }
     int64_t pos = 0;
     for (int64_t i = wh_str_find(s, sep, 0); i >= 0; i = wh_str_find(s, sep, pos)) {
-        wh_str_push(&l, (wh_str){s.ptr + pos, i - pos});
+        wh_str_push(&l, wh_str_view(s, pos, i - pos));
         pos = i + sep.len;
     }
-    wh_str_push(&l, (wh_str){s.ptr + pos, s.len - pos});
+    wh_str_push(&l, wh_str_view(s, pos, s.len - pos));
     return l;
 }
 
@@ -381,10 +477,10 @@ static int64_t wh_float_to_int(double value) {
 /* ---- Strings ------------------------------------------------------------ */
 
 static wh_str wh_concat(wh_str a, wh_str b) {
-    char *ptr = wh_alloc((size_t)(a.len + b.len));
-    memcpy(ptr, a.ptr, (size_t)a.len);
-    memcpy(ptr + a.len, b.ptr, (size_t)b.len);
-    return (wh_str){ptr, a.len + b.len};
+    wh_str r = wh_str_new((size_t)(a.len + b.len));
+    if (a.len) memcpy((char *)r.ptr, a.ptr, (size_t)a.len);
+    if (b.len) memcpy((char *)r.ptr + a.len, b.ptr, (size_t)b.len);
+    return r;
 }
 
 static int wh_str_cmp(wh_str a, wh_str b) {
@@ -456,6 +552,7 @@ static int64_t wh_map_find(wh_map m, int kind, size_t ks, const void *key) {
 static void wh_map_reindex(wh_map *m, int kind, size_t ks, int64_t want) {
     int64_t icap = 8;
     while (icap < want * 2) icap *= 2;
+    free(m->index);
     m->index = wh_alloc((size_t)icap * sizeof(int64_t));
     memset(m->index, 0, (size_t)icap * sizeof(int64_t));
     m->icap = icap;
@@ -471,18 +568,23 @@ static void wh_map_reindex(wh_map *m, int kind, size_t ks, int64_t want) {
 static void *wh_map_slot(wh_map *m, int kind, size_t ks, size_t vs, const void *key) {
     int64_t e = wh_map_find(*m, kind, ks, key);
     if (e < 0) {
+        wh_unique(m->keys);
         if (m->len == m->cap) {
             int64_t cap = m->cap ? m->cap * 2 : 4;
-            void *keys = wh_alloc((size_t)cap * ks);
+            void *keys = wh_block((size_t)cap * ks);
             if (m->len) memcpy(keys, m->keys, (size_t)m->len * ks);
+            wh_block_free(m->keys);
             m->keys = keys;
             if (vs) {
                 void *vals = wh_alloc((size_t)cap * vs);
                 if (m->len) memcpy(vals, m->vals, (size_t)m->len * vs);
+                free(m->vals);
                 m->vals = vals;
             }
             m->cap = cap;
         }
+        /* The map keeps its own count of a string key. */
+        if (kind == WH_K_STR) wh_str_retain(*(const wh_str *)key);
         if ((m->len + 1) * 2 > m->icap) wh_map_reindex(m, kind, ks, m->len + 1);
         e = m->len++;
         memcpy((char *)m->keys + (size_t)e * ks, key, ks);
@@ -505,6 +607,8 @@ static void *wh_map_at(wh_map m, int kind, size_t ks, size_t vs, const void *key
 static bool wh_map_remove(wh_map *m, int kind, size_t ks, size_t vs, const void *key) {
     int64_t e = wh_map_find(*m, kind, ks, key);
     if (e < 0) return false;
+    wh_unique(m->keys);
+    if (kind == WH_K_STR) wh_str_release(((wh_str *)m->keys)[e]);
     int64_t after = m->len - e - 1;
     if (after) {
         memmove((char *)m->keys + (size_t)e * ks, (char *)m->keys + (size_t)(e + 1) * ks, (size_t)after * ks);
@@ -515,36 +619,53 @@ static bool wh_map_remove(wh_map *m, int kind, size_t ks, size_t vs, const void 
     return true;
 }
 
+/* A copy with buffers of its own; the compiler takes care of the values. */
 static wh_map wh_map_copy(wh_map m, int kind, size_t ks, size_t vs) {
-    wh_map r = {m.len, m.len, wh_alloc((size_t)m.len * ks), NULL, NULL, 0};
-    if (m.len) memcpy(r.keys, m.keys, (size_t)m.len * ks);
+    if (m.len == 0) return (wh_map){0};
+    wh_map r = {m.len, m.len, wh_block((size_t)m.len * ks), NULL, NULL, 0};
+    memcpy(r.keys, m.keys, (size_t)m.len * ks);
+    if (kind == WH_K_STR) {
+        for (int64_t i = 0; i < m.len; i++) wh_str_retain(((wh_str *)m.keys)[i]);
+    }
     if (vs) {
         r.vals = wh_alloc((size_t)m.len * vs);
         if (m.len) memcpy(r.vals, m.vals, (size_t)m.len * vs);
     }
-    if (m.len) wh_map_reindex(&r, kind, ks, m.len);
+    wh_map_reindex(&r, kind, ks, m.len);
     return r;
 }
 
-static wh_str wh_copy(const char *text, size_t len) {
-    char *ptr = wh_alloc(len);
-    memcpy(ptr, text, len);
-    return (wh_str){ptr, (int64_t)len};
+/* Frees the buffers of a map whose last count is gone; its values were released already. */
+static void wh_map_free(wh_map m, int kind) {
+    if (kind == WH_K_STR) {
+        for (int64_t i = 0; i < m.len; i++) wh_str_release(((wh_str *)m.keys)[i]);
+    }
+    wh_block_free(m.keys);
+    free(m.vals);
+    free(m.index);
+}
+
+static void wh_put_int(wh_buf *b, int64_t value) {
+    char buffer[32];
+    int len = snprintf(buffer, sizeof buffer, "%" PRId64, value);
+    wh_buf_add(b, buffer, (size_t)len);
 }
 
 static wh_str wh_int_str(int64_t value) {
-    char buffer[32];
-    int len = snprintf(buffer, sizeof buffer, "%" PRId64, value);
-    return wh_copy(buffer, (size_t)len);
+    wh_buf b = {0};
+    wh_put_int(&b, value);
+    return wh_buf_done(&b);
 }
 
 /* The shortest text that reads back as the same float, written like Python
  * does: fixed notation for exponents from -4 to 15 (0.1, 100.0), scientific
  * otherwise (1e+21, 1.5e-07). There is always a `.` or an exponent, so a
  * float never looks like an int. */
-static wh_str wh_float_str(double value) {
-    if (isnan(value)) return WH_STR("nan");
-    if (isinf(value)) return value > 0 ? WH_STR("inf") : WH_STR("-inf");
+static void wh_put_float(wh_buf *b, double value) {
+    if (isnan(value) || isinf(value)) {
+        wh_put_lit(b, isnan(value) ? "nan" : value > 0 ? "inf" : "-inf");
+        return;
+    }
     char buffer[64];
     int digits = 1;
     for (; digits < 17; digits++) {
@@ -563,8 +684,16 @@ static wh_str wh_float_str(double value) {
             buffer[len++] = '0';
         }
     }
-    return wh_copy(buffer, (size_t)len);
+    wh_buf_add(b, buffer, (size_t)len);
 }
+
+static wh_str wh_float_str(double value) {
+    wh_buf b = {0};
+    wh_put_float(&b, value);
+    return wh_buf_done(&b);
+}
+
+static void wh_put_bool(wh_buf *b, bool value) { wh_put_lit(b, value ? "true" : "false"); }
 
 static wh_str wh_bool_str(bool value) {
     return value ? WH_STR("true") : WH_STR("false");
@@ -576,23 +705,33 @@ static void wh_write(wh_str text) {
     fwrite(text.ptr, 1, (size_t)text.len, stdout);
 }
 
+/* Writes what was built, then frees it. */
+static void wh_buf_print(wh_buf *b) {
+    fwrite(b->data, 1, (size_t)b->len, stdout);
+    wh_block_free(b->data);
+}
+
+/* One line from a stream, without its line break; `*any` tells whether anything was read. */
+static wh_str wh_read_line(FILE *f, bool *any) {
+    wh_buf b = {0};
+    int c;
+    *any = false;
+    while ((c = getc(f)) != EOF) {
+        *any = true;
+        if (c == '\n') break;
+        char ch = (char)c;
+        wh_buf_add(&b, &ch, 1);
+    }
+    if (b.len > 0 && b.data[b.len - 1] == '\r') b.len--;
+    return wh_buf_done(&b);
+}
+
 /* One line from standard input, without its line break; "" at end of input. */
 static wh_str wh_input(wh_str prompt) {
     wh_write(prompt);
     fflush(stdout);
-    size_t capacity = 64, len = 0;
-    char *ptr = wh_alloc(capacity);
-    int c;
-    while ((c = getchar()) != EOF && c != '\n') {
-        if (len == capacity) {
-            capacity *= 2;
-            ptr = realloc(ptr, capacity);
-            if (!ptr) wh_panic("out of memory");
-        }
-        ptr[len++] = (char)c;
-    }
-    if (len > 0 && ptr[len - 1] == '\r') len--;
-    return (wh_str){ptr, (int64_t)len};
+    bool any;
+    return wh_read_line(stdin, &any);
 }
 
 /* ---- std.io and std.fs -----------------------------------------------------
@@ -616,6 +755,7 @@ typedef struct { bool ok; wh_str value; wh_str error; } wh_try_str;
 typedef struct { bool ok; wh_str error; } wh_try_void;
 typedef struct { bool ok; wh_list value; wh_str error; } wh_try_list;
 
+/* A C string the caller frees. */
 static char *wh_cstr(wh_str s) {
     char *p = wh_alloc((size_t)s.len + 1);
     memcpy(p, s.ptr, (size_t)s.len);
@@ -624,7 +764,7 @@ static char *wh_cstr(wh_str s) {
 }
 
 #ifdef _WIN32
-/* UTF-8 to UTF-16, for the wide functions of the C runtime. */
+/* UTF-8 to UTF-16, for the wide functions of the C runtime; the caller frees it. */
 static wchar_t *wh_wide(wh_str s) {
     wchar_t *w = wh_alloc(((size_t)s.len + 1) * sizeof(wchar_t));
     size_t n = 0;
@@ -651,7 +791,7 @@ static wchar_t *wh_wide(wh_str s) {
 /* UTF-16 to UTF-8, for names the system gives back. */
 static wh_str wh_narrow(const wchar_t *w) {
     size_t len = wcslen(w);
-    char *p = wh_alloc(len * 3 + 1);
+    char *p = wh_alloc(len * 3 + 1); /* freed below, once the length is known */
     size_t n = 0;
     for (size_t i = 0; i < len; i++) {
         uint32_t cp = (uint16_t)w[i];
@@ -674,49 +814,85 @@ static wh_str wh_narrow(const wchar_t *w) {
             p[n++] = (char)(0x80 | (cp & 0x3F));
         }
     }
-    return (wh_str){p, (int64_t)n};
+    wh_str r = wh_copy(p, n);
+    free(p);
+    return r;
 }
 
 static FILE *wh_open(wh_str path, const char *mode) {
     wchar_t wmode[4] = {0};
     for (int i = 0; i < 3 && mode[i]; i++) wmode[i] = (wchar_t)mode[i];
-    return _wfopen(wh_wide(path), wmode);
+    wchar_t *w = wh_wide(path);
+    FILE *f = _wfopen(w, wmode);
+    free(w);
+    return f;
 }
 
 static bool wh_sys_exists(wh_str path) {
     struct _stat64 st;
-    return _wstat64(wh_wide(path), &st) == 0;
+    wchar_t *w = wh_wide(path);
+    bool found = _wstat64(w, &st) == 0;
+    free(w);
+    return found;
 }
 
 /* Like POSIX remove(): a file, or an empty directory. */
 static int wh_sys_remove(wh_str path) {
     wchar_t *w = wh_wide(path);
     struct _stat64 st;
-    if (_wstat64(w, &st) == 0 && (st.st_mode & _S_IFDIR)) return _wrmdir(w);
-    return _wremove(w);
+    int r = _wstat64(w, &st) == 0 && (st.st_mode & _S_IFDIR) ? _wrmdir(w) : _wremove(w);
+    free(w);
+    return r;
 }
 
-static int wh_sys_mkdir(wh_str path) { return _wmkdir(wh_wide(path)); }
+static int wh_sys_mkdir(wh_str path) {
+    wchar_t *w = wh_wide(path);
+    int r = _wmkdir(w);
+    free(w);
+    return r;
+}
 #else
-static FILE *wh_open(wh_str path, const char *mode) { return fopen(wh_cstr(path), mode); }
+static FILE *wh_open(wh_str path, const char *mode) {
+    char *c = wh_cstr(path);
+    FILE *f = fopen(c, mode);
+    free(c);
+    return f;
+}
 
 static bool wh_sys_exists(wh_str path) {
     struct stat st;
-    return stat(wh_cstr(path), &st) == 0;
+    char *c = wh_cstr(path);
+    bool found = stat(c, &st) == 0;
+    free(c);
+    return found;
 }
 
-static int wh_sys_remove(wh_str path) { return remove(wh_cstr(path)); }
-static int wh_sys_mkdir(wh_str path) { return mkdir(wh_cstr(path), 0777); }
+static int wh_sys_remove(wh_str path) {
+    char *c = wh_cstr(path);
+    int r = remove(c);
+    free(c);
+    return r;
+}
+
+static int wh_sys_mkdir(wh_str path) {
+    char *c = wh_cstr(path);
+    int r = mkdir(c, 0777);
+    free(c);
+    return r;
+}
 #endif
 
 /* "cannot <what> <path>: <reason>" */
 static wh_str wh_os_error(const char *what, wh_str path) {
     const char *reason = strerror(errno);
-    wh_str r = wh_concat(WH_STR("cannot "), wh_copy(what, strlen(what)));
-    r = wh_concat(r, WH_STR(" "));
-    r = wh_concat(r, path);
-    r = wh_concat(r, WH_STR(": "));
-    return wh_concat(r, wh_copy(reason, strlen(reason)));
+    wh_buf b = {0};
+    wh_put_lit(&b, "cannot ");
+    wh_put_lit(&b, what);
+    wh_put_lit(&b, " ");
+    wh_put_str(&b, path);
+    wh_put_lit(&b, ": ");
+    wh_put_lit(&b, reason);
+    return wh_buf_done(&b);
 }
 
 static void wh_io_stdout_write(wh_str s) { fwrite(s.ptr, 1, (size_t)s.len, stdout); }
@@ -729,38 +905,18 @@ static void wh_io_stderr_write(wh_str s) {
 /* A line without its line break; not ok at the end of input. */
 static wh_try_str wh_io_stdin_read_line(void) {
     fflush(stdout);
-    size_t cap = 64, len = 0;
-    char *p = wh_alloc(cap);
-    int c;
-    bool any = false;
-    while ((c = getchar()) != EOF) {
-        any = true;
-        if (c == '\n') break;
-        if (len == cap) {
-            cap *= 2;
-            p = realloc(p, cap);
-            if (!p) wh_panic("out of memory");
-        }
-        p[len++] = (char)c;
-    }
-    if (!any) return (wh_try_str){false, {"", 0}, {"", 0}};
-    if (len > 0 && p[len - 1] == '\r') len--;
-    return (wh_try_str){true, {p, (int64_t)len}, {"", 0}};
+    bool any;
+    wh_str line = wh_read_line(stdin, &any);
+    if (!any) return (wh_try_str){false, {"", 0, NULL}, {"", 0, NULL}};
+    return (wh_try_str){true, line, {"", 0, NULL}};
 }
 
 static wh_str wh_read_stream(FILE *f) {
-    size_t cap = 4096, len = 0;
-    char *p = wh_alloc(cap);
+    wh_buf b = {0};
+    char chunk[4096];
     size_t n;
-    while ((n = fread(p + len, 1, cap - len, f)) > 0) {
-        len += n;
-        if (len == cap) {
-            cap *= 2;
-            p = realloc(p, cap);
-            if (!p) wh_panic("out of memory");
-        }
-    }
-    return (wh_str){p, (int64_t)len};
+    while ((n = fread(chunk, 1, sizeof chunk, f)) > 0) wh_buf_add(&b, chunk, n);
+    return wh_buf_done(&b);
 }
 
 static wh_str wh_io_stdin_read_all(void) {
@@ -770,12 +926,15 @@ static wh_str wh_io_stdin_read_all(void) {
 
 static wh_try_str wh_fs_read(wh_str path) {
     FILE *f = wh_open(path, "rb");
-    if (!f) return (wh_try_str){false, {"", 0}, wh_os_error("read", path)};
+    if (!f) return (wh_try_str){false, {"", 0, NULL}, wh_os_error("read", path)};
     wh_str text = wh_read_stream(f);
     bool failed = ferror(f);
     fclose(f);
-    if (failed) return (wh_try_str){false, {"", 0}, wh_os_error("read", path)};
-    return (wh_try_str){true, text, {"", 0}};
+    if (failed) {
+        wh_str_release(text);
+        return (wh_try_str){false, {"", 0, NULL}, wh_os_error("read", path)};
+    }
+    return (wh_try_str){true, text, {"", 0, NULL}};
 }
 
 static wh_try_void wh_fs_put(wh_str path, wh_str text, const char *mode, const char *what) {
@@ -783,7 +942,7 @@ static wh_try_void wh_fs_put(wh_str path, wh_str text, const char *mode, const c
     if (!f) return (wh_try_void){false, wh_os_error(what, path)};
     size_t n = fwrite(text.ptr, 1, (size_t)text.len, f);
     if (fclose(f) != 0 || n != (size_t)text.len) return (wh_try_void){false, wh_os_error(what, path)};
-    return (wh_try_void){true, {"", 0}};
+    return (wh_try_void){true, {"", 0, NULL}};
 }
 
 static wh_try_void wh_fs_write(wh_str path, wh_str text) { return wh_fs_put(path, text, "wb", "write"); }
@@ -795,12 +954,12 @@ static bool wh_fs_exists(wh_str path) {
 
 static wh_try_void wh_fs_remove(wh_str path) {
     if (wh_sys_remove(path) != 0) return (wh_try_void){false, wh_os_error("remove", path)};
-    return (wh_try_void){true, {"", 0}};
+    return (wh_try_void){true, {"", 0, NULL}};
 }
 
 static wh_try_void wh_fs_mkdir(wh_str path) {
     if (wh_sys_mkdir(path) != 0) return (wh_try_void){false, wh_os_error("create the directory", path)};
-    return (wh_try_void){true, {"", 0}};
+    return (wh_try_void){true, {"", 0, NULL}};
 }
 
 static int wh_str_sort(const void *a, const void *b) {
@@ -811,8 +970,11 @@ static int wh_str_sort(const void *a, const void *b) {
 static wh_try_list wh_fs_list(wh_str path) {
 #ifdef _WIN32
     wh_str pattern = wh_concat(path, WH_STR("\\*"));
+    wchar_t *wide = wh_wide(pattern);
+    wh_str_release(pattern);
     struct _wfinddata64_t found;
-    intptr_t h = _wfindfirst64(wh_wide(pattern), &found);
+    intptr_t h = _wfindfirst64(wide, &found);
+    free(wide);
     if (h == -1) return (wh_try_list){false, {0, 0, NULL}, wh_os_error("list", path)};
     wh_list l = {0, 0, NULL};
     do {
@@ -821,7 +983,9 @@ static wh_try_list wh_fs_list(wh_str path) {
     } while (_wfindnext64(h, &found) == 0);
     _findclose(h);
 #else
-    DIR *d = opendir(wh_cstr(path));
+    char *c = wh_cstr(path);
+    DIR *d = opendir(c);
+    free(c);
     if (!d) return (wh_try_list){false, {0, 0, NULL}, wh_os_error("list", path)};
     wh_list l = {0, 0, NULL};
     struct dirent *e;
@@ -832,7 +996,7 @@ static wh_try_list wh_fs_list(wh_str path) {
     closedir(d);
 #endif
     if (l.len > 1) qsort(l.data, (size_t)l.len, sizeof(wh_str), wh_str_sort);
-    return (wh_try_list){true, l, {"", 0}};
+    return (wh_try_list){true, l, {"", 0, NULL}};
 }
 
 /* ---- Indexing strings and formats ------------------------------------------ */
@@ -848,7 +1012,7 @@ static wh_str wh_str_at(wh_str s, int64_t i) {
     if (!wh_str_boundary(s, at)) wh_panic("string index in the middle of a character");
     int64_t n = 1;
     while (at + n < s.len && ((unsigned char)s.ptr[at + n] & 0xC0) == 0x80) n++;
-    return (wh_str){s.ptr + at, n};
+    return wh_str_view(s, at, n);
 }
 
 static wh_str wh_str_slice(wh_str s, bool has_start, int64_t start, bool has_end, int64_t end) {
@@ -860,14 +1024,16 @@ static wh_str wh_str_slice(wh_str s, bool has_start, int64_t start, bool has_end
     if (!wh_str_boundary(s, start) || !wh_str_boundary(s, end)) {
         wh_panic("slice in the middle of a character");
     }
-    return (wh_str){s.ptr + start, end - start};
+    return wh_str_view(s, start, end - start);
 }
 
 static wh_str wh_fmt_fixed(double x, int64_t digits) {
     int n = snprintf(NULL, 0, "%.*f", (int)digits, x);
     char *p = wh_alloc((size_t)n + 1);
     snprintf(p, (size_t)n + 1, "%.*f", (int)digits, x);
-    return (wh_str){p, n};
+    wh_str r = wh_copy(p, (size_t)n);
+    free(p);
+    return r;
 }
 
 static wh_str wh_fmt_radix(int64_t x, int64_t base, bool upper) {
@@ -892,7 +1058,10 @@ static int64_t wh_str_chars(wh_str s) {
 /* Pads to `width` characters with `fill`: align 0 left, 1 right, 2 centre. */
 static wh_str wh_fmt_pad(wh_str s, int64_t width, int64_t align, wh_str fill) {
     int64_t missing = width - wh_str_chars(s);
-    if (missing <= 0) return s;
+    if (missing <= 0) {
+        wh_str_retain(s);
+        return s;
+    }
     int64_t before = align == 1 ? missing : align == 2 ? missing / 2 : 0;
     int64_t after = missing - before;
     wh_str r = wh_str_new((size_t)(s.len + missing * fill.len));
@@ -907,7 +1076,10 @@ static wh_str wh_fmt_pad(wh_str s, int64_t width, int64_t align, wh_str fill) {
 /* Zeros after the sign: -0042. */
 static wh_str wh_fmt_zero(wh_str s, int64_t width) {
     int64_t missing = width - s.len;
-    if (missing <= 0) return s;
+    if (missing <= 0) {
+        wh_str_retain(s);
+        return s;
+    }
     int64_t sign = s.len > 0 && s.ptr[0] == '-';
     wh_str r = wh_str_new((size_t)width);
     char *out = (char *)r.ptr;
@@ -935,8 +1107,11 @@ static void wh_dur_part(char *buf, size_t size, uint64_t whole, uint64_t fractio
 }
 
 /* 1h30min, 1.5s, 250ms, 0s */
-static wh_str wh_dur_str(int64_t d) {
-    if (d == 0) return WH_STR("0s");
+static void wh_put_dur(wh_buf *b, int64_t d) {
+    if (d == 0) {
+        wh_put_lit(b, "0s");
+        return;
+    }
     char buf[96];
     char *out = buf;
     size_t left = sizeof buf;
@@ -960,7 +1135,13 @@ static wh_str wh_dur_str(int64_t d) {
         if (m || (h && (s || ns))) n += snprintf(out + n, left - (size_t)n, "%" PRIu64 "min", m);
         if (s || ns) wh_dur_part(out + n, left - (size_t)n, s, ns, 9, "s");
     }
-    return wh_copy(buf, strlen(buf));
+    wh_put_lit(b, buf);
+}
+
+static wh_str wh_dur_str(int64_t d) {
+    wh_buf b = {0};
+    wh_put_dur(&b, d);
+    return wh_buf_done(&b);
 }
 
 static double wh_dur_seconds(int64_t d) { return (double)d / 1e9; }

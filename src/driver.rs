@@ -78,6 +78,10 @@ pub fn build(file: &SourceFile, output: &Path) -> Result<(), BuildError> {
         .args(["-std=c11", "-O2", "-w", "-o"])
         .arg(output)
         .arg(&c_path);
+    // Extra flags for the C compiler, such as sanitizers: `WHOPE_CFLAGS="-fsanitize=address"`.
+    if let Ok(flags) = env::var("WHOPE_CFLAGS") {
+        command.args(flags.split_whitespace());
+    }
     // The maths library is separate on Unix; on Windows it is part of the C runtime.
     if !cfg!(windows) {
         command.arg("-lm");

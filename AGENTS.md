@@ -14,6 +14,7 @@ cargo fmt --check
 ./target/debug/whope run <file.wh>   # compile and run
 ./target/debug/whope inspect <file.wh> --tokens | --ast | --hir | --emit-c
 WHOPE_BLESS=1 cargo test --test golden   # regenerate golden files; review `git diff tests/`
+make sanitize                        # run tests under ASAN, UBSan and leak detection (needs clang)
 ```
 
 ## Rules

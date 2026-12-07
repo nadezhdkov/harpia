@@ -4,7 +4,7 @@ WHOPE := ./target/debug/whope
 FILE  ?= examples/fizzbuzz.wh
 
 .DEFAULT_GOAL := help
-.PHONY: help build release test fmt fmt-check clippy check run tokens ast hir emit-c bless examples clean
+.PHONY: help build release test fmt fmt-check clippy check sanitize run tokens ast hir emit-c bless examples clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -43,6 +43,10 @@ hir: build ## Print the HIR of FILE
 
 emit-c: build ## Print the C generated for FILE
 	$(WHOPE) inspect $(FILE) --emit-c
+
+sanitize: ## Run the run tests with AddressSanitizer, UBSan and leak detection (needs clang)
+	WHOPE_CC=clang WHOPE_CFLAGS="-g -fsanitize=address,undefined -fno-sanitize-recover=undefined" \
+		ASAN_OPTIONS=detect_leaks=1 cargo test --test golden
 
 bless: ## Regenerate golden files; review `git diff tests/` afterwards
 	WHOPE_BLESS=1 cargo test --test golden

@@ -50,8 +50,8 @@ Structured recursion (`recur`) is a separate track, described [below](#structure
 | 5c | classes with ARC: `init`, `deinit`, `weak`, shared references | done |
 | 5d | interfaces as the type of a value | done |
 
-Known limits, to be lifted later: cycles of strong references are not collected, the memory of strings, lists
-and maps is not freed, and generic classes report `E0299`.
+Known limits, to be lifted later: cycles of strong references are not collected (use `weak`), and generic classes
+report `E0299`.
 
 ### Phase 6: standard library
 

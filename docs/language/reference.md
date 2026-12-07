@@ -31,7 +31,8 @@ fn main() {
 - `+` joins strings; `==` and `<` compare them byte by byte; `"{expr}"` interpolates.
 - `print(values..., sep: " ", end: "\n")` and `input(prompt)`.
 - Arguments and operands run left to right, in the order they are written.
-- Strings built at run time are not freed yet (they live until the program ends).
+- Memory is managed by reference counting, without a garbage collector: a string, list, map or object is freed
+  as soon as the last value using it goes away. Only cycles of objects need care (see Classes).
 
 ### Control flow
 
@@ -321,7 +322,6 @@ fn main() {
 - `for x in xs` walks a copy of the list, so the body can change `xs`. The loop variables cannot change.
 - `==` and `!=` compare lists element by element; `print` shows `[1, 2, 3]` (strings in quotes).
 - Generics work over lists: `fn first[T](xs: []T) -> T`.
-- The memory of lists and maps is not freed yet (like strings); objects kept in them are (see Classes).
 - Not yet: fixed-size arrays `[N]T`, a step in slices (`xs[::-1]`), `+` on lists,
   ranges as lists, and list comprehensions.
 
@@ -402,6 +402,7 @@ fn main() {
 - An object kept inside a struct, enum, optional, list or map counts as one more holder: it is released when
   what holds it goes out of scope, is overwritten, or loses it (`clear`, `remove`, `pop`), and when an object
   holding it is freed.
+- A `panic` stops the program at once: nothing is released and no `deinit` runs.
 - Not yet: generic classes.
 - Structs cannot have `deinit` (E0251) or `weak` fields.
 

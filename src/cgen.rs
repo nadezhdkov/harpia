@@ -94,9 +94,10 @@ pub fn emit(program: &Program) -> String {
         // `main` can fail: the error goes to standard error and the exit code is 1.
         let _ = write!(
             out,
-            "\nint main(void) {{\n    wh_init();\n    {} result = {}();\n    if (!result.ok) {{\n        fflush(stdout);\n        fprintf(stderr, \"error: %.*s\\n\", (int)result.error.len, result.error.ptr);\n        return 1;\n    }}\n    return 0;\n}}\n",
+            "\nint main(void) {{\n    wh_init();\n    {} result = {}();\n    int code = 0;\n    if (!result.ok) {{\n        fflush(stdout);\n        fprintf(stderr, \"error: %.*s\\n\", (int)result.error.len, result.error.ptr);\n        code = 1;\n    }}\n    {}\n    return code;\n}}\n",
             c_type(program, main.ret),
-            fn_name(main)
+            fn_name(main),
+            ref_op(program, main.ret, "wh_release", "result")
         );
     } else {
         let _ = write!(
@@ -194,36 +195,64 @@ fn type_order(program: &Program) -> Vec<TypeDecl> {
 /// holds one. Values of these types in variables are released when the variable
 /// goes out of scope.
 fn is_ref(program: &Program, ty: Type) -> bool {
-    holds_reference(
-        &TypeTables {
-            structs: &program.structs,
-            enums: &program.enums,
-            optionals: &program.optionals,
-            results: &program.results,
-            lists: &program.lists,
-            maps: &program.maps,
-        },
-        ty,
-    )
+    counts(program, ty, &mut Vec::new())
+}
+
+/// Counted: objects, and strings, lists, maps and sets, whose contents live in
+/// counted buffers; a result always holds a string (its error). `seen` stops at a
+/// type already being looked at: `struct Tree { kids: []Tree }`.
+fn counts(program: &Program, ty: Type, seen: &mut Vec<Type>) -> bool {
+    match ty {
+        Type::Class(_)
+        | Type::Interface(_)
+        | Type::Str
+        | Type::Failure
+        | Type::List(_)
+        | Type::Map(_)
+        | Type::Set(_)
+        | Type::Result(_) => true,
+        _ if seen.contains(&ty) => false,
+        Type::Struct(id) => {
+            seen.push(ty);
+            program.structs[id]
+                .fields
+                .iter()
+                .any(|f| !f.weak && counts(program, f.ty, seen))
+        }
+        Type::Enum(id) => {
+            seen.push(ty);
+            program.enums[id]
+                .variants
+                .iter()
+                .flat_map(|v| &v.fields)
+                .any(|f| counts(program, f.ty, seen))
+        }
+        Type::Optional(id) => {
+            seen.push(ty);
+            counts(program, program.optionals[id], seen)
+        }
+        _ => false,
+    }
 }
 
 /// `wh_retain(x);`, `wh_release(x);`, `wh_weak_retain(x);`... for a value of a type `is_ref` accepts.
-/// A struct, enum, list or map, or an optional or result of one, has functions of
-/// its own that go through what it holds (`emit_counting`).
+/// Strings use `wh_str_retain` / `wh_str_release`; a struct, enum, optional,
+/// result, list, map or set has functions of its own (`emit_counting`).
 fn ref_op(program: &Program, ty: Type, op: &str, name: &str) -> String {
     match ty {
         Type::Class(_) | Type::Interface(_) => format!("{op}({name});"),
+        Type::Str | Type::Failure => {
+            let op = op.strip_prefix("wh_").unwrap_or(op);
+            format!("wh_str_{op}({name});")
+        }
         Type::Optional(id) if program.optionals[id].is_reference() => {
             format!("if ({name}.has) {op}({name}.value);")
-        }
-        Type::Result(id) if program.results[id].is_reference() => {
-            format!("if ({name}.ok) {op}({name}.value);")
         }
         _ => format!("{op}_{}({name});", count_suffix(ty)),
     }
 }
 
-/// `wh_retain_s3`, `wh_release_l0`...: the counting functions of a type that holds references.
+/// `wh_retain_s3`, `wh_release_l0`...: the counting functions of a container.
 fn count_suffix(ty: Type) -> String {
     match ty {
         Type::Struct(id) => format!("s{id}"),
@@ -232,52 +261,53 @@ fn count_suffix(ty: Type) -> String {
         Type::Result(id) => format!("r{id}"),
         Type::List(id) => format!("l{id}"),
         Type::Map(id) => format!("m{id}"),
+        Type::Set(id) => format!("t{id}"),
         _ => unreachable!("only containers have counting functions"),
     }
 }
 
-/// The types that get counting functions: containers of references that are not
-/// covered by `ref_op` directly.
+/// Whether `ty` gets `wh_retain_X` / `wh_release_X`: a counted container that
+/// `ref_op` does not handle directly.
+fn has_counting(program: &Program, ty: Type) -> bool {
+    match ty {
+        Type::Struct(id) => !program.structs[id].is_class && is_ref(program, ty),
+        Type::Optional(id) => !program.optionals[id].is_reference() && is_ref(program, ty),
+        Type::Enum(_) => is_ref(program, ty),
+        Type::Result(_) | Type::List(_) | Type::Map(_) | Type::Set(_) => true,
+        _ => false,
+    }
+}
+
+/// Declares the counting functions of `ty`, if it has them.
+fn emit_count_prototypes(program: &Program, ty: Type, out: &mut String) {
+    if !has_counting(program, ty) {
+        return;
+    }
+    let (ct, suffix) = (c_type(program, ty), count_suffix(ty));
+    for op in ["wh_retain", "wh_release"] {
+        let _ = writeln!(out, "static void {op}_{suffix}({ct} v);");
+    }
+}
+
+/// The types with counting functions.
 fn counted_containers(program: &Program) -> Vec<Type> {
     let mut all: Vec<Type> = Vec::new();
-    all.extend(
-        (0..program.structs.len())
-            .filter(|&id| !program.structs[id].is_class)
-            .map(Type::Struct),
-    );
+    all.extend((0..program.structs.len()).map(Type::Struct));
     all.extend((0..program.enums.len()).map(Type::Enum));
-    all.extend(
-        (0..program.optionals.len())
-            .filter(|&id| !program.optionals[id].is_reference())
-            .map(Type::Optional),
-    );
-    all.extend(
-        (0..program.results.len())
-            .filter(|&id| !program.results[id].is_reference())
-            .map(Type::Result),
-    );
+    all.extend((0..program.optionals.len()).map(Type::Optional));
+    all.extend((0..program.results.len()).map(Type::Result));
     all.extend((0..program.lists.len()).map(Type::List));
     all.extend((0..program.maps.len()).map(Type::Map));
-    all.retain(|&ty| is_ref(program, ty));
+    all.extend((0..program.sets.len()).map(Type::Set));
+    all.retain(|&ty| has_counting(program, ty));
     all
 }
 
-/// `wh_retain_X` and `wh_release_X` for each container of references: they
-/// retain or release every reference the value holds, the elements of a list
-/// included. They never copy or free the container itself.
+/// `wh_retain_X` and `wh_release_X`. A struct, enum, optional or result passes
+/// them on to what it holds. A list, map or set counts its buffer: the last
+/// release lets go of the elements and frees it.
 fn emit_counting(program: &Program, out: &mut String) {
-    let types = counted_containers(program);
-    if types.is_empty() {
-        return;
-    }
-    for &ty in &types {
-        let (ct, suffix) = (c_type(program, ty), count_suffix(ty));
-        for op in ["wh_retain", "wh_release"] {
-            let _ = writeln!(out, "static void {op}_{suffix}({ct} v);");
-        }
-    }
-    out.push('\n');
-    for &ty in &types {
+    for ty in counted_containers(program) {
         let (ct, suffix) = (c_type(program, ty), count_suffix(ty));
         for op in ["wh_retain", "wh_release"] {
             let mut body = Vec::new();
@@ -320,21 +350,52 @@ fn emit_counting(program: &Program, out: &mut String) {
                 }
                 Type::Result(id) => {
                     let mut inner = Vec::new();
-                    each(program.results[id], "v.value", &mut inner);
-                    body.push(format!("if (v.ok) {{ {} }}", inner.join(" ")));
+                    if program.results[id] != Type::Void {
+                        each(program.results[id], "v.value", &mut inner);
+                    }
+                    if !inner.is_empty() {
+                        body.push(format!("if (v.ok) {{ {} }}", inner.join(" ")));
+                    }
+                    let op = op.strip_prefix("wh_").unwrap();
+                    body.push(format!("wh_str_{op}(v.error);"));
                 }
-                Type::List(id) | Type::Map(id) => {
-                    let (elem, data) = match ty {
-                        Type::List(_) => (program.lists[id], "data"),
-                        _ => (program.maps[id].1, "vals"),
-                    };
-                    let et = c_type(program, elem);
-                    let mut inner = Vec::new();
-                    each(elem, &format!("(({et} *)v.{data})[i]"), &mut inner);
-                    body.push(format!(
-                        "for (int64_t i = 0; i < v.len; i++) {{ {} }}",
-                        inner.join(" ")
-                    ));
+                Type::List(id) => {
+                    let elem = program.lists[id];
+                    if op == "wh_retain" {
+                        body.push("if (v.data) wh_hdr_of(v.data)->rc++;".into());
+                    } else {
+                        body.push("if (!v.data || --wh_hdr_of(v.data)->rc > 0) return;".into());
+                        let et = c_type(program, elem);
+                        let mut inner = Vec::new();
+                        each(elem, &format!("(({et} *)v.data)[i]"), &mut inner);
+                        if !inner.is_empty() {
+                            body.push(format!(
+                                "for (int64_t i = 0; i < v.len; i++) {{ {} }}",
+                                inner.join(" ")
+                            ));
+                        }
+                        body.push("wh_block_free(v.data);".into());
+                    }
+                }
+                Type::Map(_) | Type::Set(_) => {
+                    let (key, value, _) = map_parts(program, ty);
+                    if op == "wh_retain" {
+                        body.push("if (v.keys) wh_hdr_of(v.keys)->rc++;".into());
+                    } else {
+                        body.push("if (!v.keys || --wh_hdr_of(v.keys)->rc > 0) return;".into());
+                        if let Some(value) = value {
+                            let vt = c_type(program, value);
+                            let mut inner = Vec::new();
+                            each(value, &format!("(({vt} *)v.vals)[i]"), &mut inner);
+                            if !inner.is_empty() {
+                                body.push(format!(
+                                    "for (int64_t i = 0; i < v.len; i++) {{ {} }}",
+                                    inner.join(" ")
+                                ));
+                            }
+                        }
+                        body.push(format!("wh_map_free(v, {});", key_kind(key)));
+                    }
                 }
                 _ => unreachable!(),
             }
@@ -344,6 +405,18 @@ fn emit_counting(program: &Program, out: &mut String) {
             }
             let _ = writeln!(out, "}}\n");
         }
+    }
+}
+
+/// Makes a value that was copied byte for byte (`v`) own what it holds: the
+/// lists inside are copied, everything else counted is retained.
+fn own_text(program: &Program, ty: Type, place: &str) -> Option<String> {
+    if needs_clone(program, ty) {
+        Some(format!("{place} = {};", clone_text(program, ty, place)))
+    } else if is_ref(program, ty) {
+        Some(ref_op(program, ty, "wh_retain", place))
+    } else {
+        None
     }
 }
 
@@ -410,8 +483,10 @@ fn clone_text(program: &Program, ty: Type, value: &str) -> String {
 /// Declares what structs may call before the lists are defined.
 fn emit_list_prototypes(program: &Program, id: usize, out: &mut String) {
     let ty = Type::List(id);
-    let _ = writeln!(out, "static wh_str wh_show_list_{id}(wh_list v);");
+    let _ = writeln!(out, "static void wh_put_list_{id}(wh_buf *b, wh_list v);");
     let _ = writeln!(out, "static wh_list wh_clone_list_{id}(wh_list v);");
+    let _ = writeln!(out, "static void wh_own_list_{id}(wh_list v);");
+    emit_count_prototypes(program, ty, out);
     if comparable(program, ty) {
         let _ = writeln!(out, "static bool wh_eq_list_{id}(wh_list a, wh_list b);");
     }
@@ -444,8 +519,9 @@ fn emit_map_prototypes(program: &Program, ty: Type, out: &mut String) {
         Type::Map(id) | Type::Set(id) => id,
         _ => unreachable!(),
     };
-    let _ = writeln!(out, "static wh_str wh_show_{word}_{id}(wh_map v);");
+    let _ = writeln!(out, "static void wh_put_{word}_{id}(wh_buf *b, wh_map v);");
     let _ = writeln!(out, "static wh_map wh_clone_{word}_{id}(wh_map v);");
+    emit_count_prototypes(program, ty, out);
     if comparable(program, ty) {
         let _ = writeln!(out, "static bool wh_eq_{word}_{id}(wh_map a, wh_map b);");
     }
@@ -472,15 +548,8 @@ fn emit_map(program: &Program, ty: Type, out: &mut String) {
         out,
         "static wh_map wh_clone_{word}_{id}(wh_map v) {{\n    wh_map r = wh_map_copy(v, {kind}, sizeof({kt}), {vs});"
     );
-    if let Some(value) = value
-        && needs_clone(program, value)
-    {
-        let item = val_at("r");
-        let cloned = clone_text(program, value, &item);
-        let _ = writeln!(
-            out,
-            "    for (int64_t i = 0; i < r.len; i++) {item} = {cloned};"
-        );
+    if let Some(own) = value.and_then(|value| own_text(program, value, &val_at("r"))) {
+        let _ = writeln!(out, "    for (int64_t i = 0; i < r.len; i++) {own}");
     }
     let _ = writeln!(out, "    return r;\n}}\n");
     if comparable(program, ty) {
@@ -503,17 +572,14 @@ fn emit_map(program: &Program, ty: Type, out: &mut String) {
             key_at("a")
         );
     }
-    let shown_key = show_quoted(program, key_at("v"), key);
-    let entry = match value {
-        Some(value) => {
-            let shown = show_quoted(program, val_at("v"), value);
-            format!("wh_concat(wh_concat({shown_key}, WH_STR(\": \")), {shown})")
-        }
-        None => shown_key,
-    };
+    let mut entry = put_quoted(program, "b", &key_at("v"), key);
+    if let Some(value) = value {
+        entry.push_str(" wh_put_lit(b, \": \"); ");
+        entry.push_str(&put_quoted(program, "b", &val_at("v"), value));
+    }
     let _ = writeln!(
         out,
-        "static wh_str wh_show_{word}_{id}(wh_map v) {{\n    wh_str r = WH_STR(\"{{\");\n    for (int64_t i = 0; i < v.len; i++) {{\n        if (i) r = wh_concat(r, WH_STR(\", \"));\n        r = wh_concat(r, {entry});\n    }}\n    return wh_concat(r, WH_STR(\"}}\"));\n}}\n"
+        "static void wh_put_{word}_{id}(wh_buf *b, wh_map v) {{\n    wh_put_lit(b, \"{{\");\n    for (int64_t i = 0; i < v.len; i++) {{\n        if (i) wh_put_lit(b, \", \");\n        {entry}\n    }}\n    wh_put_lit(b, \"}}\");\n}}\n"
     );
 }
 
@@ -522,19 +588,15 @@ fn emit_list(program: &Program, id: usize, out: &mut String) {
     let elem = program.lists[id];
     let ct = c_type(program, elem);
     let at = |list: &str| format!("(({ct} *){list}.data)[i]");
+    // The elements of a list copied byte for byte become its own.
+    let own = own_text(program, elem, &at("v"))
+        .map(|own| format!("\n    for (int64_t i = 0; i < v.len; i++) {own}"))
+        .unwrap_or_default();
+    let _ = writeln!(out, "static void wh_own_list_{id}(wh_list v) {{{own}\n}}\n");
     let _ = writeln!(
         out,
-        "static wh_list wh_clone_list_{id}(wh_list v) {{\n    wh_list r = wh_list_copy(v, sizeof({ct}));"
+        "static wh_list wh_clone_list_{id}(wh_list v) {{\n    wh_list r = wh_list_copy(v, sizeof({ct}));\n    wh_own_list_{id}(r);\n    return r;\n}}\n"
     );
-    if needs_clone(program, elem) {
-        let item = at("r");
-        let cloned = clone_text(program, elem, &item);
-        let _ = writeln!(
-            out,
-            "    for (int64_t i = 0; i < r.len; i++) {item} = {cloned};"
-        );
-    }
-    let _ = writeln!(out, "    return r;\n}}\n");
     if comparable(program, Type::List(id)) {
         let eq = equal(program, elem, &at("a"), &at("b"));
         let _ = writeln!(
@@ -542,10 +604,10 @@ fn emit_list(program: &Program, id: usize, out: &mut String) {
             "static bool wh_eq_list_{id}(wh_list a, wh_list b) {{\n    if (a.len != b.len) return false;\n    for (int64_t i = 0; i < a.len; i++) if (!({eq})) return false;\n    return true;\n}}\n"
         );
     }
-    let shown = show_quoted(program, at("v"), elem);
+    let shown = put_quoted(program, "b", &at("v"), elem);
     let _ = writeln!(
         out,
-        "static wh_str wh_show_list_{id}(wh_list v) {{\n    wh_str r = WH_STR(\"[\");\n    for (int64_t i = 0; i < v.len; i++) {{\n        if (i) r = wh_concat(r, WH_STR(\", \"));\n        r = wh_concat(r, {shown});\n    }}\n    return wh_concat(r, WH_STR(\"]\"));\n}}\n"
+        "static void wh_put_list_{id}(wh_buf *b, wh_list v) {{\n    wh_put_lit(b, \"[\");\n    for (int64_t i = 0; i < v.len; i++) {{\n        if (i) wh_put_lit(b, \", \");\n        {shown}\n    }}\n    wh_put_lit(b, \"]\");\n}}\n"
     );
 }
 
@@ -574,17 +636,18 @@ fn emit_optional(program: &Program, id: usize, out: &mut String) {
             "static bool wh_eq_opt_{id}({c_name} a, {c_name} b) {{\n    return a.has == b.has && (!a.has || {eq});\n}}\n"
         );
     }
+    emit_count_prototypes(program, Type::Optional(id), out);
     if let Some(header) = clone_fn_header(program, Type::Optional(id), &c_name) {
-        let value = clone_text(program, inner, "v.value");
+        let own = own_text(program, inner, "v.value").unwrap_or_default();
         let _ = writeln!(
             out,
-            "{header} {{\n    if (v.has) v.value = {value};\n    return v;\n}}\n"
+            "{header} {{\n    if (v.has) {{ {own} }}\n    return v;\n}}\n"
         );
     }
-    let shown = show_quoted(program, "v.value".to_string(), inner);
+    let shown = put_quoted(program, "b", "v.value", inner);
     let _ = writeln!(
         out,
-        "static wh_str wh_show_opt_{id}({c_name} v) {{\n    return v.has ? wh_concat(WH_STR(\"Some(\"), wh_concat({shown}, WH_STR(\")\"))) : WH_STR(\"none\");\n}}\n"
+        "static void wh_put_opt_{id}(wh_buf *b, {c_name} v) {{\n    if (!v.has) {{ wh_put_lit(b, \"none\"); return; }}\n    wh_put_lit(b, \"Some(\");\n    {shown}\n    wh_put_lit(b, \")\");\n}}\n"
     );
 }
 
@@ -601,30 +664,31 @@ fn emit_result(program: &Program, id: usize, out: &mut String) {
         out,
         "typedef struct {{\n    bool ok;\n{value}    wh_str error;\n}} {c_name};\n"
     );
+    emit_count_prototypes(program, Type::Result(id), out);
     if let Some(header) = clone_fn_header(program, Type::Result(id), &c_name) {
-        let value = clone_text(program, ok, "v.value");
+        let own = own_text(program, ok, "v.value").unwrap_or_default();
         let _ = writeln!(
             out,
-            "{header} {{\n    if (v.ok) v.value = {value};\n    return v;\n}}\n"
+            "{header} {{\n    if (v.ok) {{ {own} }}\n    wh_str_retain(v.error);\n    return v;\n}}\n"
         );
     }
     let ok_text = if ok == Type::Void {
-        "WH_STR(\"Ok\")".to_string()
+        "wh_put_lit(b, \"Ok\");".to_string()
     } else {
-        let shown = show_quoted(program, "v.value".to_string(), ok);
-        format!("wh_concat(WH_STR(\"Ok(\"), wh_concat({shown}, WH_STR(\")\")))")
+        let shown = put_quoted(program, "b", "v.value", ok);
+        format!("wh_put_lit(b, \"Ok(\"); {shown} wh_put_lit(b, \")\");")
     };
     let _ = writeln!(
         out,
-        "static wh_str wh_show_res_{id}({c_name} v) {{\n    return v.ok ? {ok_text} : wh_concat(WH_STR(\"Err(\"), wh_concat(v.error, WH_STR(\")\")));\n}}\n"
+        "static void wh_put_res_{id}(wh_buf *b, {c_name} v) {{\n    if (v.ok) {{ {ok_text} return; }}\n    wh_put_lit(b, \"Err(\");\n    wh_put_str(b, v.error);\n    wh_put_lit(b, \")\");\n}}\n"
     );
 }
 
-/// Like `show`, with strings in quotes: how a value looks inside `Some(..)` and `Ok(..)`.
-fn show_quoted(program: &Program, value: String, ty: Type) -> String {
-    let text = show(program, value, ty);
+/// `put`, with strings in quotes: how a value looks inside `Some(..)`, a list or a struct.
+fn put_quoted(program: &Program, b: &str, value: &str, ty: Type) -> String {
+    let text = put(program, b, value, ty);
     if ty == Type::Str {
-        format!("wh_concat(WH_STR(\"\\\"\"), wh_concat({text}, WH_STR(\"\\\"\")))")
+        format!("wh_put_lit({b}, \"\\\"\"); {text} wh_put_lit({b}, \"\\\"\");")
     } else {
         text
     }
@@ -811,29 +875,32 @@ fn emit_struct(program: &Program, id: StructId, out: &mut String) {
         ident(&def.name)
     );
 
+    emit_count_prototypes(program, Type::Struct(id), out);
     if let Some(header) = clone_fn_header(program, Type::Struct(id), &c_name) {
         let _ = writeln!(out, "{header} {{");
-        for field in def.fields.iter().filter(|f| needs_clone(program, f.ty)) {
-            let name = field_name(&field.name);
-            let value = clone_text(program, field.ty, &format!("v.{name}"));
-            let _ = writeln!(out, "    v.{name} = {value};");
+        for field in &def.fields {
+            if let Some(own) =
+                own_text(program, field.ty, &format!("v.{}", field_name(&field.name)))
+            {
+                let _ = writeln!(out, "    {own}");
+            }
         }
         let _ = writeln!(out, "    return v;\n}}\n");
     }
 
-    let text = show_record(program, &def.name, &def.fields, false, |field| {
+    let text = put_record(program, &def.name, &def.fields, false, |field| {
         format!("v.{}", field_name(field))
     });
     let _ = writeln!(
         out,
-        "static wh_str wh_show_{}({c_name} v) {{\n    return {text};\n}}\n",
+        "static void wh_put_{}(wh_buf *b, {c_name} v) {{\n    {text}\n}}\n",
         ident(&def.name)
     );
 }
 
-/// The C expression for the text of a struct or variant: `Point(x: 1, y: 2)`,
-/// strings in quotes. A variant without fields shows as its bare name.
-fn show_record(
+/// The C statements that add the text of a struct or variant to `b`:
+/// `Point(x: 1, y: 2)`, strings in quotes. A variant without fields shows as its bare name.
+fn put_record(
     program: &Program,
     name: &str,
     fields: &[FieldDef],
@@ -841,31 +908,21 @@ fn show_record(
     access: impl Fn(&str) -> String,
 ) -> String {
     if fields.is_empty() && bare_when_empty {
-        return format!("WH_STR({})", c_string(name));
+        return format!("wh_put_lit(b, {});", c_string(name));
     }
     // Literal text waits in `pending`, so neighbouring pieces become one literal.
-    let mut text: Option<String> = None;
+    let mut parts: Vec<String> = Vec::new();
     let mut pending = format!("{name}(");
-    let join = |text: Option<String>, piece: String| match text {
-        Some(text) => format!("wh_concat({text}, {piece})"),
-        None => piece,
-    };
     for (i, field) in fields.iter().enumerate() {
         let sep = if i == 0 { "" } else { ", " };
         pending.push_str(&format!("{sep}{}: ", field.name));
-        if field.ty == Type::Str {
-            pending.push('"');
-        }
-        text = Some(join(text, format!("WH_STR({})", c_string(&pending))));
+        parts.push(format!("wh_put_lit(b, {});", c_string(&pending)));
         pending.clear();
-        let value = show(program, access(&field.name), field.ty);
-        text = Some(join(text, value));
-        if field.ty == Type::Str {
-            pending.push('"');
-        }
+        parts.push(put_quoted(program, "b", &access(&field.name), field.ty));
     }
     pending.push(')');
-    join(text, format!("WH_STR({})", c_string(&pending)))
+    parts.push(format!("wh_put_lit(b, {});", c_string(&pending)));
+    parts.join(" ")
 }
 
 /// The C enum: a tag and a union with the fields of each variant, its `==`
@@ -929,17 +986,24 @@ fn emit_enum(program: &Program, id: EnumId, out: &mut String) {
     }
     let _ = writeln!(out, "        default: return true;\n    }}\n}}\n");
 
+    emit_count_prototypes(program, Type::Enum(id), out);
     if let Some(header) = clone_fn_header(program, Type::Enum(id), &c_name) {
         let _ = writeln!(out, "{header} {{\n    switch (v.tag) {{");
         for (variant, tag) in def.variants.iter().zip(&tags) {
-            if !variant.fields.iter().any(|f| needs_clone(program, f.ty)) {
+            let owns: Vec<String> = variant
+                .fields
+                .iter()
+                .filter_map(|field| {
+                    let place = format!("v.as.v_{}.{}", variant.name, field_name(&field.name));
+                    own_text(program, field.ty, &place)
+                })
+                .collect();
+            if owns.is_empty() {
                 continue;
             }
             let _ = writeln!(out, "        case {tag}:");
-            for field in variant.fields.iter().filter(|f| needs_clone(program, f.ty)) {
-                let place = format!("v.as.v_{}.{}", variant.name, field_name(&field.name));
-                let value = clone_text(program, field.ty, &place);
-                let _ = writeln!(out, "            {place} = {value};");
+            for own in owns {
+                let _ = writeln!(out, "            {own}");
             }
             let _ = writeln!(out, "            break;");
         }
@@ -948,16 +1012,16 @@ fn emit_enum(program: &Program, id: EnumId, out: &mut String) {
 
     let _ = writeln!(
         out,
-        "static wh_str wh_show_{}({c_name} v) {{\n    switch (v.tag) {{",
+        "static void wh_put_{}(wh_buf *b, {c_name} v) {{\n    switch (v.tag) {{",
         ident(&def.name)
     );
     for (variant, tag) in def.variants.iter().zip(&tags) {
-        let text = show_record(program, &variant.name, &variant.fields, true, |field| {
+        let text = put_record(program, &variant.name, &variant.fields, true, |field| {
             format!("v.as.v_{}.{}", variant.name, field_name(field))
         });
-        let _ = writeln!(out, "        case {tag}: return {text};");
+        let _ = writeln!(out, "        case {tag}: {text} break;");
     }
-    let _ = writeln!(out, "        default: return WH_STR(\"\");\n    }}\n}}\n");
+    let _ = writeln!(out, "        default: break;\n    }}\n}}\n");
 }
 
 /// `a == b` in C for two values of type `ty`.
@@ -1257,9 +1321,10 @@ impl<'p> FnEmitter<'p> {
     /// The value of an expression of a counted type, good until the statement ends.
     fn hold(&mut self, expr: &Expr, text: String) -> String {
         match &expr.kind {
-            // A variable keeps its object alive; a call's result and a branch
-            // result were registered when they were made.
+            // A variable keeps its value alive, a literal lives for good, and a
+            // call's result and a branch result were registered when they were made.
             ExprKind::Local(_)
+            | ExprKind::Str(_)
             | ExprKind::ToInterface(_)
             | ExprKind::Call { .. }
             | ExprKind::MethodCall { .. }
@@ -1267,18 +1332,38 @@ impl<'p> FnEmitter<'p> {
             | ExprKind::Block(_)
             | ExprKind::Loop(_)
             | ExprKind::Match { .. } => text,
-            // A new object or container comes with its own references, and so
-            // does what `pop` takes out of a list.
-            ExprKind::Construct { .. }
-            | ExprKind::Variant { .. }
-            | ExprKind::List(_)
-            | ExprKind::Map(_)
-            | ExprKind::Builtin(Builtin::Pop(_)) => self.rc_temp(expr.ty, text),
+            _ if self.is_new(expr) => self.rc_temp(expr.ty, text),
             _ => {
                 let temp = self.rc_temp(expr.ty, text);
                 self.line(ref_op(self.program, expr.ty, "wh_retain", &temp));
                 temp
             }
+        }
+    }
+
+    /// Whether the C text of `expr` makes a new value that comes with its own
+    /// counts: an object or container built here, a string computed here, or
+    /// what `pop` takes out of a list. Anything else is borrowed.
+    fn is_new(&self, expr: &Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Construct { .. }
+            | ExprKind::Variant { .. }
+            | ExprKind::List(_)
+            | ExprKind::Map(_)
+            | ExprKind::Slice { .. } => true,
+            // `+` on strings: the only operator with a counted result.
+            ExprKind::Binary { .. } => true,
+            ExprKind::Builtin(builtin) => match builtin {
+                Builtin::Pop(_)
+                | Builtin::Input { .. }
+                | Builtin::Interpolate(_)
+                | Builtin::StrOp { .. }
+                | Builtin::Std { .. }
+                | Builtin::MapGet { .. } => true,
+                Builtin::ToString(value) => value.ty != Type::Str,
+                _ => false,
+            },
+            _ => false,
         }
     }
 
@@ -1372,9 +1457,26 @@ impl<'p> FnEmitter<'p> {
         if let Some(targets) = self.func.dispatch.clone() {
             return self.emit_dispatch(&targets, out);
         }
+        if self.func.uses_recur {
+            // `recur` gives the parameters new values, so the function owns them:
+            // a count for each, released on the way out.
+            for &param in &self.func.params {
+                let ty = self.func.locals[param].ty;
+                if is_ref(self.program, ty) {
+                    let name = self.names[param].clone();
+                    self.line(ref_op(self.program, ty, "wh_retain", &name));
+                    self.owned.push(Owned {
+                        name,
+                        ty,
+                        temp: false,
+                    });
+                }
+            }
+        }
+        let start = self.lines.len();
         self.block(&self.func.body, None);
         if self.recurs {
-            self.lines.insert(0, "wh_recur:;".to_string());
+            self.lines.insert(start, "wh_recur:;".to_string());
         }
         if self.returns_void_result() {
             // Reaching the end of a `!void` function is success.
@@ -1409,8 +1511,15 @@ impl<'p> FnEmitter<'p> {
     }
 
     fn line(&mut self, text: impl AsRef<str>) {
+        // Counting a string literal does nothing: leave it out.
+        let text = text.as_ref();
+        if (text.starts_with("wh_str_retain(WH_STR(") || text.starts_with("wh_str_release(WH_STR("))
+            && text.matches("WH_STR(").count() == 1
+        {
+            return;
+        }
         self.lines
-            .push(format!("{}{}", "    ".repeat(self.indent), text.as_ref()));
+            .push(format!("{}{}", "    ".repeat(self.indent), text));
     }
 
     fn fresh(&mut self) -> String {
@@ -1938,36 +2047,44 @@ impl<'p> FnEmitter<'p> {
         }
     }
 
+    /// `print`: the values are computed first, then their text is built in
+    /// one buffer and written at once.
     fn print(&mut self, args: &[Expr], sep: &Expr, end: &Expr) {
         let mut all: Vec<&Expr> = args.iter().collect();
         all.extend([sep, end]);
-        let mut values = self.ordered(&all);
+        let mut values = self.ordered_with(&all, true);
         let end = values.pop().unwrap();
         let sep = values.pop().unwrap();
-        let parts: Vec<String> = values
-            .into_iter()
-            .zip(args)
-            .map(|(v, a)| show(self.program, v, a.ty))
-            .collect();
-        // A separator that is not a plain literal is computed once.
-        let sep = if parts.len() > 2 && !sep.starts_with("WH_STR(") {
-            self.temp(Type::Str, sep)
-        } else {
-            sep
-        };
-        for (i, part) in parts.iter().enumerate() {
+        let b = self.fresh();
+        self.line(format!("wh_buf {b} = {{0}};"));
+        let buf = format!("&{b}");
+        for (i, (value, arg)) in values.iter().zip(args).enumerate() {
             if i > 0 {
-                self.line(format!("wh_write({sep});"));
+                self.line(format!("wh_put_str({buf}, {sep});"));
             }
-            self.line(format!("wh_write({part});"));
+            self.line(put(self.program, &buf, value, arg.ty));
         }
-        self.line(format!("wh_write({end});"));
+        self.line(format!("wh_put_str({buf}, {end});"));
+        self.line(format!("wh_buf_print({buf});"));
     }
 
-    /// The text `print` and interpolation show for a value.
+    /// `string(x)`: a string is itself; anything else is shown in a new string.
     fn string_of(&mut self, expr: &Expr) -> String {
         let value = self.view(expr);
-        show(self.program, value, expr.ty)
+        if expr.ty == Type::Str {
+            return value;
+        }
+        self.build_text(&[(value, expr.ty)])
+    }
+
+    /// A new string with the text of each value, one after the other.
+    fn build_text(&mut self, parts: &[(String, Type)]) -> String {
+        let b = self.fresh();
+        self.line(format!("wh_buf {b} = {{0}};"));
+        for (value, ty) in parts {
+            self.line(put(self.program, &format!("&{b}"), value, *ty));
+        }
+        format!("wh_buf_done(&{b})")
     }
 
     /// A function or method call, or a struct value: `(wh_s_Point){1, 2}`.
@@ -2107,18 +2224,16 @@ impl<'p> FnEmitter<'p> {
     fn expr(&mut self, expr: &Expr) -> String {
         let text = self.raw(expr);
         if is_ref(self.program, expr.ty) {
-            // A copy of a list or map read from a variable shares the objects in
-            // it, so it takes references of its own.
+            // A list or map read from a variable is copied, so the value is independent of it.
             if needs_clone(self.program, expr.ty)
                 && matches!(
                     expr.kind,
                     ExprKind::Local(_) | ExprKind::Field { .. } | ExprKind::Index { .. }
                 )
             {
+                // The copy owns its buffers and what is in them.
                 let copy = clone_text(self.program, expr.ty, &text);
-                let temp = self.rc_temp(expr.ty, copy);
-                self.line(ref_op(self.program, expr.ty, "wh_retain", &temp));
-                return temp;
+                return self.rc_temp(expr.ty, copy);
             }
             return self.hold(expr, text);
         }
@@ -2130,17 +2245,10 @@ impl<'p> FnEmitter<'p> {
         }
     }
 
-    /// Like `raw`, for a value that is only looked at. A new object made here
+    /// Like `raw`, for a value that is only looked at. A new value made here
     /// is held as a temporary, so it is released when the statement ends.
     fn view(&mut self, expr: &Expr) -> String {
-        let fresh = matches!(
-            expr.kind,
-            ExprKind::Construct { .. }
-                | ExprKind::Variant { .. }
-                | ExprKind::List(_)
-                | ExprKind::Map(_)
-        );
-        if fresh && is_ref(self.program, expr.ty) {
+        if is_ref(self.program, expr.ty) && self.is_new(expr) {
             self.expr(expr)
         } else {
             self.raw(expr)
@@ -2281,12 +2389,12 @@ impl<'p> FnEmitter<'p> {
                     end.is_some(),
                     end.unwrap_or_else(|| "0".into()),
                 );
-                let slice = if needs_clone(self.program, elem) {
-                    format!("wh_clone_list_{id}({slice})")
-                } else {
-                    slice
-                };
-                self.temp(expr.ty, slice)
+                // The elements copied into the slice become its own.
+                let slice = self.temp(expr.ty, slice);
+                if is_ref(self.program, elem) {
+                    self.line(format!("wh_own_list_{id}({slice});"));
+                }
+                slice
             }
             ExprKind::Field { expr: base, field } => {
                 let value = self.view(base);
@@ -2452,6 +2560,10 @@ impl<'p> FnEmitter<'p> {
         };
         self.line(format!("if ({test}) {{"));
         self.indent += 1;
+        if matches!(value.ty, Type::Result(_)) {
+            // The caller gets the error; what holds it here is released below.
+            self.line(format!("wh_str_retain({tmp}.error);"));
+        }
         let deferred = self.deferred_after(0);
         self.run_deferred(deferred.iter());
         self.release_from(0);
@@ -2472,14 +2584,18 @@ impl<'p> FnEmitter<'p> {
         for &i in order {
             let text = self.expr(&args[i]);
             values[i] = self.temp(args[i].ty, text);
+            // The parameters own their values (see `emit`): take counts for the new ones.
+            if is_ref(self.program, args[i].ty) {
+                self.line(ref_op(self.program, args[i].ty, "wh_retain", &values[i]));
+            }
         }
+        // Let go of the old parameters, the variables and the temporaries; the
+        // checker allows no objects among them, so no `deinit` runs early.
+        self.release_from(0);
         for (&param, value) in self.func.params.iter().zip(values) {
             let name = self.names[param].clone();
             self.line(format!("{name} = {value};"));
         }
-        // Objects made while computing the arguments. The checker allows no
-        // counted variables in scope here, so these are only temporaries.
-        self.release_from(0);
         self.recurs = true;
         self.line("goto wh_recur;");
     }
@@ -2876,9 +2992,9 @@ impl<'p> FnEmitter<'p> {
                     key_kind(kt)
                 ));
                 self.line(format!("{optional} {r} = {{ .has = false }};"));
-                let found = clone_text(self.program, value, &format!("(({vt} *){m}.vals)[{e}]"));
+                let own = own_text(self.program, value, &format!("{r}.value")).unwrap_or_default();
                 self.line(format!(
-                    "if ({e} >= 0) {{ {r}.has = true; {r}.value = {found}; }}"
+                    "if ({e} >= 0) {{ {r}.has = true; {r}.value = (({vt} *){m}.vals)[{e}]; {own} }}"
                 ));
                 r
             }
@@ -2954,36 +3070,42 @@ impl<'p> FnEmitter<'p> {
             }
             Builtin::Interpolate(parts) => {
                 let refs: Vec<&Expr> = parts.iter().collect();
-                let values = self.ordered(&refs);
-                let program = self.program;
-                let mut texts = values
+                let values = self.ordered_with(&refs, true);
+                let parts: Vec<(String, Type)> = values
                     .into_iter()
                     .zip(parts)
-                    .map(|(v, p)| show(program, v, p.ty));
-                let first = texts.next().unwrap_or_else(|| "WH_STR(\"\")".into());
-                texts.fold(first, |acc, text| format!("wh_concat({acc}, {text})"))
+                    .map(|(v, p)| (v, p.ty))
+                    .collect();
+                self.build_text(&parts)
             }
         }
     }
 }
 
-/// The text `print` and interpolation show for a value of type `ty`.
-fn show(program: &Program, value: String, ty: Type) -> String {
+/// The C statement that adds the text of `value` (of type `ty`) to the
+/// `wh_buf *` named `b`: what `print`, interpolation and `string(x)` show.
+fn put(program: &Program, b: &str, value: &str, ty: Type) -> String {
     match ty {
-        Type::Struct(id) => format!("wh_show_{}({value})", ident(&program.structs[id].name)),
-        Type::Class(id) => format!("WH_STR(\"<{}>\")", program.structs[id].name),
-        Type::Interface(id) => format!("WH_STR(\"<{}>\")", program.interfaces[id]),
-        Type::Enum(id) => format!("wh_show_{}({value})", ident(&program.enums[id].name)),
-        Type::Optional(id) => format!("wh_show_opt_{id}({value})"),
-        Type::Result(id) => format!("wh_show_res_{id}({value})"),
-        Type::List(id) => format!("wh_show_list_{id}({value})"),
-        Type::Map(id) => format!("wh_show_map_{id}({value})"),
-        Type::Set(id) => format!("wh_show_set_{id}({value})"),
-        Type::Int => format!("wh_int_str({value})"),
-        Type::Duration => format!("wh_dur_str({value})"),
-        Type::Float => format!("wh_float_str({value})"),
-        Type::Bool => format!("wh_bool_str({value})"),
-        _ => value,
+        Type::Struct(id) => format!("wh_put_{}({b}, {value});", ident(&program.structs[id].name)),
+        Type::Class(id) => format!(
+            "wh_put_lit({b}, {});",
+            c_string(&format!("<{}>", program.structs[id].name))
+        ),
+        Type::Interface(id) => format!(
+            "wh_put_lit({b}, {});",
+            c_string(&format!("<{}>", program.interfaces[id]))
+        ),
+        Type::Enum(id) => format!("wh_put_{}({b}, {value});", ident(&program.enums[id].name)),
+        Type::Optional(id) => format!("wh_put_opt_{id}({b}, {value});"),
+        Type::Result(id) => format!("wh_put_res_{id}({b}, {value});"),
+        Type::List(id) => format!("wh_put_list_{id}({b}, {value});"),
+        Type::Map(id) => format!("wh_put_map_{id}({b}, {value});"),
+        Type::Set(id) => format!("wh_put_set_{id}({b}, {value});"),
+        Type::Int => format!("wh_put_int({b}, {value});"),
+        Type::Duration => format!("wh_put_dur({b}, {value});"),
+        Type::Float => format!("wh_put_float({b}, {value});"),
+        Type::Bool => format!("wh_put_bool({b}, {value});"),
+        _ => format!("wh_put_str({b}, {value});"),
     }
 }
 

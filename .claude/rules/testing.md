@@ -9,3 +9,5 @@
   and a run test that compiles and executes it.
 - A parser or checker bug gets a regression test.
 - The robustness test cuts every test program at every character: the parser and checker must never crash or hang.
+- `make sanitize` runs the run tests with AddressSanitizer, UBSan and leak detection (CI does too): a change to
+  the emitter or the runtime must leave no leak and no memory error.

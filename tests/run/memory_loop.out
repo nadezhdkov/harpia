@@ -1,0 +1,3 @@
+174310 098765432109876543210987654321
+Person(name: "z", tags: ["t"], scores: {"s": 1})
+[Word(text: "hi"), Num(value: 2), End]
