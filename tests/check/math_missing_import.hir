@@ -1,0 +1,13 @@
+error[E0203]: unknown name `math`
+ --> tests/check/math_missing_import.wh:2:11
+  |
+2 |     print(math.sqrt(4.0))
+  |           ^^^^
+  = help: to use the standard library module, write `import std.math`
+
+error[E0203]: unknown name `math`
+ --> tests/check/math_missing_import.wh:3:11
+  |
+3 |     print(math.PI)
+  |           ^^^^
+  = help: to use the standard library module, write `import std.math`

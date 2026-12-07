@@ -13,7 +13,7 @@ pull request.
 | Part | Content | Status |
 | ---- | ------- | ------ |
 | 6a | string methods: `contains`, `split`, `join`, `trim`, `replace`, ... | done (pull request open) |
-| 6b | `import std.x` and module paths; `std.math` | planned |
+| 6b | `import std.x` and module paths; `std.math` | done (pull request open) |
 | 6c | `std.io` and `std.fs` (streams, files, `!T` errors) | planned |
 | 6d | `std.time` durations, string indexing and iteration, `std.fmt` | planned |
 

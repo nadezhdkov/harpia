@@ -420,6 +420,10 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
                 all.extend(args.iter());
                 Node::new(typed(program, op, expr.ty), children(&all))
             }
+            Builtin::Std { name, args } => {
+                let all: Vec<&Expr> = args.iter().collect();
+                Node::new(typed(program, name, expr.ty), children(&all))
+            }
             Builtin::Len(list) => Node::new("len:int", children(&[list])),
             Builtin::MapGet { map, key } => {
                 Node::new(typed(program, "get", expr.ty), children(&[map, key]))

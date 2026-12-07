@@ -11,10 +11,10 @@ fn main() {
 }
 ```
 
-> **Status:** roadmap phase 6, part 1 of 4. whope compiles small programs to native executables
+> **Status:** roadmap phase 6, part 2 of 4. whope compiles small programs to native executables
 > through C: variables, functions, `int` / `float` / `bool` / `string`, operators, `print`,
 > control flow (`if`, `while`, `for`, `loop`, `break`, `continue`, `defer`), structs with
-> methods, enums with `match`, optionals and errors (`?T`, `!T`), generics and interfaces, lists, maps and sets, classes with reference counting, interfaces as value types, string methods. The parser already reads the whole language; the compiler names the roadmap phase
+> methods, enums with `match`, optionals and errors (`?T`, `!T`), generics and interfaces, lists, maps and sets, classes with reference counting, interfaces as value types, string methods, `import std.math`. The parser already reads the whole language; the compiler names the roadmap phase
 > that brings each feature it does not support yet.
 
 The language design lives in the *whope — Language Design v0.3* document.
@@ -110,4 +110,4 @@ the two differ, the English one is right, and the Portuguese one should be fixed
 3. **Control flow: `if`, `while`, `for`, `loop`, `break`, `continue`, `defer`** ← done
 4. Structs, enums and `match`, optionals and errors, interfaces and generics ← done
 5. Runtime: lists (**5a, done**), maps and sets (**5b, done**), classes and ARC (**5c, done**), interfaces as values (**5d, done**)
-6. Standard library: string methods (**6a, done**), modules and math (6b), io and files (6c), time and formatting (6d); then tooling, interop, concurrency, attributes
+6. Standard library: string methods (**6a, done**), modules and math (**6b, done**), io and files (6c), time and formatting (6d); then tooling, interop, concurrency, attributes

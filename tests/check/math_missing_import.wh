@@ -1,0 +1,4 @@
+fn main() {
+    print(math.sqrt(4.0))
+    print(math.PI)
+}

@@ -2528,6 +2528,10 @@ impl<'p> FnEmitter<'p> {
                 }
                 format!("wh_str_{op}({})", texts.join(", "))
             }
+            Builtin::Std { name, args } => {
+                let texts: Vec<String> = args.iter().map(|a| self.expr(a)).collect();
+                format!("wh_{name}({})", texts.join(", "))
+            }
             Builtin::Len(value) => {
                 let text = self.raw(value);
                 format!("({text}).len")
@@ -2789,7 +2793,7 @@ fn has_effects(expr: &Expr) -> bool {
             Builtin::MapGet { map: a, key: b } | Builtin::Has { coll: a, key: b } => {
                 has_effects(a) || has_effects(b)
             }
-            Builtin::StrOp { .. } => true,
+            Builtin::StrOp { .. } | Builtin::Std { .. } => true,
             Builtin::Len(e) => has_effects(e),
             Builtin::ToString(e)
             | Builtin::ToInt(e)

@@ -516,6 +516,11 @@ pub enum Builtin {
         recv: Box<Expr>,
         args: Vec<Expr>,
     },
+    /// A function of the standard library, run by the runtime function `wh_<name>`.
+    Std {
+        name: &'static str,
+        args: Vec<Expr>,
+    },
     /// `.len` of a list, string, map or set.
     Len(Box<Expr>),
     /// `map.get(key)`: the value, or `none`.

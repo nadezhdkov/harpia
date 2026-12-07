@@ -228,6 +228,46 @@ static wh_str wh_str_join(wh_list l, wh_str sep) {
     return r;
 }
 
+/* ---- std.math ----------------------------------------------------------- */
+
+#include <math.h>
+
+static double wh_math_sqrt(double x) { return sqrt(x); }
+static double wh_math_sin(double x) { return sin(x); }
+static double wh_math_cos(double x) { return cos(x); }
+static double wh_math_tan(double x) { return tan(x); }
+static double wh_math_asin(double x) { return asin(x); }
+static double wh_math_acos(double x) { return acos(x); }
+static double wh_math_atan(double x) { return atan(x); }
+static double wh_math_exp(double x) { return exp(x); }
+static double wh_math_ln(double x) { return log(x); }
+static double wh_math_log10(double x) { return log10(x); }
+static double wh_math_log2(double x) { return log2(x); }
+static double wh_math_floor(double x) { return floor(x); }
+static double wh_math_ceil(double x) { return ceil(x); }
+static double wh_math_round(double x) { return round(x); }
+static double wh_math_trunc(double x) { return trunc(x); }
+static double wh_math_atan2(double y, double x) { return atan2(y, x); }
+static double wh_math_pow(double x, double y) { return pow(x, y); }
+static double wh_math_hypot(double x, double y) { return hypot(x, y); }
+static double wh_math_abs(double x) { return fabs(x); }
+static double wh_math_min(double a, double b) { return (a != a || b != b) ? NAN : (a < b ? a : b); }
+static double wh_math_max(double a, double b) { return (a != a || b != b) ? NAN : (a > b ? a : b); }
+static double wh_math_clamp(double x, double lo, double hi) {
+    if (lo > hi) wh_panic("clamp: the lower bound is above the upper bound");
+    return wh_math_min(wh_math_max(x, lo), hi);
+}
+static int64_t wh_math_abs_int(int64_t x) {
+    if (x == INT64_MIN) wh_panic("integer overflow in abs");
+    return x < 0 ? -x : x;
+}
+static int64_t wh_math_min_int(int64_t a, int64_t b) { return a < b ? a : b; }
+static int64_t wh_math_max_int(int64_t a, int64_t b) { return a > b ? a : b; }
+static int64_t wh_math_clamp_int(int64_t x, int64_t lo, int64_t hi) {
+    if (lo > hi) wh_panic("clamp: the lower bound is above the upper bound");
+    return x < lo ? lo : (x > hi ? hi : x);
+}
+
 /* ---- Objects (classes) ------------------------------------------------------
  * Every class object starts with this header. `strong` counts the references
  * that keep it alive; when it reaches zero `destroy` runs `deinit` and releases
