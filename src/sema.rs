@@ -44,8 +44,24 @@ const BUILTINS: &[&str] = &["print", "input", "string", "int", "float", "error"]
 /// Type names the language defines, which a struct cannot take.
 const BUILTIN_TYPES: &[&str] = &[
     "int", "i64", "float", "f64", "bool", "string", "void", "Error", "i8", "i16", "i32", "u8",
-    "u16", "u32", "u64", "usize", "uint", "byte", "f32", "char", "map", "set",
+    "u16", "u32", "u64", "usize", "uint", "byte", "f32", "char", "map", "set", "Duration",
 ];
+
+/// The nanoseconds of a duration literal (`1500ms`, digits already without `_`).
+fn duration_nanos(text: &str) -> Option<i64> {
+    let split = text.find(|c: char| !c.is_ascii_digit())?;
+    let (digits, unit) = text.split_at(split);
+    let per: i64 = match unit {
+        "ns" => 1,
+        "us" => 1_000,
+        "ms" => 1_000_000,
+        "s" => 1_000_000_000,
+        "min" => 60_000_000_000,
+        "h" => 3_600_000_000_000,
+        _ => return None,
+    };
+    digits.parse::<i64>().ok()?.checked_mul(per)
+}
 
 /// A format in `{value:spec}`.
 struct Format {
@@ -126,13 +142,12 @@ fn parse_format(spec: &str) -> Result<Format, String> {
 }
 
 /// Standard library modules that exist, and those that are planned.
-const STD_MODULES: &[&str] = &["math", "io", "fs"];
+const STD_MODULES: &[&str] = &["math", "io", "fs", "time"];
 const STD_LATER: &[&str] = &[
     "io",
     "fmt",
     "collections",
     "strings",
-    "time",
     "json",
     "net",
     "http",
@@ -155,6 +170,7 @@ fn std_names(module: &str) -> Vec<&'static str> {
             "stdin.read_line",
             "stdin.read_all",
         ],
+        "time" => vec!["clock", "sleep", "unix", "unix_ms"],
         "fs" => vec![
             "read", "write", "append", "exists", "remove", "list", "mkdir",
         ],
@@ -1595,6 +1611,7 @@ impl Checker {
                     "float" | "f64" => Type::Float,
                     "bool" => Type::Bool,
                     "string" => Type::Str,
+                    "Duration" => Type::Duration,
                     "void" => Type::Void,
                     "Error" => Type::Failure,
                     name @ ("map" | "set") => {
@@ -2862,7 +2879,24 @@ impl Checker {
                 self.binary(*op, lhs, rhs, span)
             }
             ast::ExprKind::Call { callee, args } => self.call(callee, args, span),
-            ast::ExprKind::Duration(_) => self.unsupported_expr("durations are", 6, span),
+            ast::ExprKind::Duration(text) => match duration_nanos(text) {
+                Some(nanos) => Expr {
+                    kind: ExprKind::Int(nanos),
+                    ty: Type::Duration,
+                    span,
+                },
+                None => {
+                    self.report(
+                        Diagnostic::error(
+                            "E0210",
+                            format!("the duration `{text}` is too long"),
+                            span,
+                        )
+                        .with_help("a `Duration` holds up to about 292 years"),
+                    );
+                    error_expr(span)
+                }
+            },
             ast::ExprKind::Char(_) => self.unsupported_expr("the `char` type is", 4, span),
             ast::ExprKind::None => literal(ExprKind::None, Type::NoneLit),
             ast::ExprKind::SelfValue => match self.self_local {
@@ -3244,6 +3278,7 @@ impl Checker {
                 return error_expr(span);
             }
             Type::Str => return self.string_method(receiver, name, args, span),
+            Type::Duration => return self.duration_method(receiver, name, args, span),
             Type::List(id) => return self.list_method(receiver, id, base, name, args, span),
             Type::Map(_) | Type::Set(_) => {
                 return self.map_method(receiver, base, name, args, span);
@@ -4319,6 +4354,50 @@ impl Checker {
                 .map(|(v, &ty)| self.coerce(v, ty, "the argument"))
                 .collect(),
         )
+    }
+
+    /// `d.seconds()`, `d.millis()`, `d.nanos()`
+    fn duration_method(
+        &mut self,
+        receiver: Expr,
+        name: &ast::Ident,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        let (ret, c) = match name.name.as_str() {
+            "seconds" => (Type::Float, "dur_seconds"),
+            "millis" => (Type::Int, "dur_millis"),
+            "nanos" => (Type::Int, "dur_nanos"),
+            other => {
+                let mut diagnostic = Diagnostic::error(
+                    "E0222",
+                    format!("`Duration` has no method named `{other}`"),
+                    name.span,
+                );
+                diagnostic = match closest(other, ["seconds", "millis", "nanos"].into_iter()) {
+                    Some(similar) => diagnostic.with_help(format!("did you mean `{similar}`?")),
+                    None => {
+                        diagnostic.with_help("durations have `seconds()`, `millis()` and `nanos()`")
+                    }
+                };
+                self.report(diagnostic);
+                for arg in args {
+                    self.expr(&arg.value);
+                }
+                return error_expr(span);
+            }
+        };
+        if self.builtin_args(name, args, &[], span).is_none() {
+            return error_expr(span);
+        }
+        Expr {
+            kind: ExprKind::Builtin(Builtin::Std {
+                name: c,
+                args: vec![receiver],
+            }),
+            ty: ret,
+            span,
+        }
     }
 
     fn string_method(
@@ -6149,6 +6228,10 @@ impl Checker {
                 sig(vec![s], ret, c)
             }
             ("fs", "exists") => sig(vec![s], Bool, "fs_exists"),
+            ("time", "clock") => sig(vec![], Type::Duration, "time_clock"),
+            ("time", "sleep") => sig(vec![Type::Duration], Void, "time_sleep"),
+            ("time", "unix") => sig(vec![], Type::Int, "time_unix"),
+            ("time", "unix_ms") => sig(vec![], Type::Int, "time_unix_ms"),
             ("fs", "list") => {
                 let list = self.list_of(Str);
                 let ret = self.result_of(list);
@@ -6262,6 +6345,14 @@ impl Checker {
                     .all(|(p, _, _)| !p.contains(&Type::Int) && p.contains(&Type::Float))
             {
                 diagnostic = diagnostic.with_help("convert an `int` with `float(x)`");
+            }
+            if types.contains(&Type::Int)
+                && signatures
+                    .iter()
+                    .all(|(p, _, _)| p.contains(&Type::Duration))
+            {
+                diagnostic = diagnostic
+                    .with_help("write a duration with its unit: `5s`, `100ms`, or `n * 1s`");
             }
             self.report(diagnostic);
             return error_expr(span);
@@ -6385,7 +6476,7 @@ impl Checker {
         let operand = self.expr(operand);
         let ty = match (op, operand.ty) {
             (_, Type::Error) => Type::Error,
-            (UnaryOp::Neg, Type::Int | Type::Float) => operand.ty,
+            (UnaryOp::Neg, Type::Int | Type::Float | Type::Duration) => operand.ty,
             (UnaryOp::Not, Type::Bool) => Type::Bool,
             (UnaryOp::BitNot, Type::Int) => Type::Int,
             (op, ty) => {
@@ -6445,11 +6536,23 @@ impl Checker {
             match op {
                 Add if lt == Type::Str && rt == Type::Str => Some(Type::Str),
                 Add | Sub | Mul | Div | Rem | Pow if lt == rt && numeric(lt) => Some(lt),
+                Add | Sub if lt == Type::Duration && rt == Type::Duration => Some(Type::Duration),
+                Mul if matches!(
+                    (lt, rt),
+                    (Type::Duration, Type::Int) | (Type::Int, Type::Duration)
+                ) =>
+                {
+                    Some(Type::Duration)
+                }
+                Div if lt == Type::Duration && rt == Type::Int => Some(Type::Duration),
+                Div if lt == Type::Duration && rt == Type::Duration => Some(Type::Int),
                 BitAnd | BitOr | BitXor | Shl | Shr if lt == Type::Int && rt == Type::Int => {
                     Some(Type::Int)
                 }
                 Eq | NotEq if lt == rt && comparable => Some(Type::Bool),
-                Lt | LtEq | Gt | GtEq if lt == rt && (numeric(lt) || lt == Type::Str) => {
+                Lt | LtEq | Gt | GtEq
+                    if lt == rt && (numeric(lt) || lt == Type::Str || lt == Type::Duration) =>
+                {
                     Some(Type::Bool)
                 }
                 And | Or if lt == Type::Bool && rt == Type::Bool => Some(Type::Bool),
@@ -6469,7 +6572,9 @@ impl Checker {
                 }
                 _ => format!("cannot use `{}` on `{lname}` and `{rname}`", op.as_str()),
             };
-            let help = if numeric(lt) && numeric(rt) {
+            let help = if lt == Type::Duration || rt == Type::Duration {
+                Some("durations add and subtract with durations, and multiply or divide by an `int`: `n * 1s`, `d / 2`")
+            } else if numeric(lt) && numeric(rt) {
                 Some("convert one side so both match: `float(x)` or `int(x)`")
             } else if op == Add && (lt == Type::Str || rt == Type::Str) {
                 Some("join text with interpolation instead: \"{a}{b}\"")
@@ -6993,7 +7098,7 @@ fn fold(expr: &Expr) -> Result<Expr, Option<Diagnostic>> {
         ExprKind::Error => Err(None),
         ExprKind::Unary { op, expr: operand } => match (op, fold(operand)?.kind) {
             (UnaryOp::Neg, ExprKind::Int(v)) => match v.checked_neg() {
-                Some(v) => make(ExprKind::Int(v), Type::Int),
+                Some(v) => make(ExprKind::Int(v), expr.ty),
                 None => fail("this constant overflows `int`"),
             },
             (UnaryOp::Neg, ExprKind::Float(v)) => make(ExprKind::Float(-v), Type::Float),

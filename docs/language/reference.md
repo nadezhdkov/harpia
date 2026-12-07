@@ -483,7 +483,7 @@ fn main() {
 - There are no implicit conversions: `math.sqrt(2)` is an error, write `math.sqrt(float(2))`. `floor`, `ceil`,
   `round` and `trunc` give a `float`; use `int(...)` to get an `int`. `float` functions follow IEEE 754
   (`math.sqrt(-1.0)` is `NaN`); `math.abs` of the smallest `int` and `clamp` with `lo > hi` stop the program.
-- An unknown module is E0252, an unknown member E0253. `std.time`, `std.fmt`, `std.json` and the other planned
+- An unknown module is E0252, an unknown member E0253. `std.json`, `std.net` and the other planned
   modules, and imports of packages or files (`import ./api`), are reported as `E0299`.
 
 ### `std.io` and `std.fs`
@@ -518,6 +518,39 @@ fn main() -> !void {
   rest of the input. `print` and `input` still work and share the same streams.
 - Files are read and written as bytes; paths are relative to the directory the program runs in.
 - Not yet: opening a file and reading it piece by piece, file metadata, paths as a type, working directories.
+
+### Durations and `std.time`
+
+```whope
+import std.time
+
+const TIMEOUT = 2min
+
+fn main() {
+    let d = 3 * 1500ms
+    print(d, d / 2, d / 1s, d > 4s)        // 4.5s 2.25s 4 true
+    print(1h + 30min, 90s, 250us)          // 1h30min 1min30s 250us
+    print(d.seconds(), d.millis())         // 4.5 4500
+
+    let start = time.clock()
+    time.sleep(20ms)
+    print(time.clock() - start >= 20ms)    // true
+    print(time.unix())                     // seconds since 1970
+}
+```
+
+- `Duration` is a built-in type. Its literals are an integer with a unit: `ns`, `us`, `ms`, `s`, `min`, `h`
+  (`1_500ms` works too). It holds nanoseconds, up to about 292 years; a longer literal is E0210.
+- Durations add and subtract with durations, multiply by an `int` (`n * 1s`), divide by an `int` (a
+  `Duration`) or by another duration (an `int`: how many times it fits), compare with `<`, `==` and the rest,
+  and negate. Overflow stops the program, like for `int`. There is no conversion between `int` and `Duration`
+  other than through a unit: `n * 1ms`, `d.millis()`.
+- `print` shows the largest units that fit: `1h30min`, `1.5s`, `250ms`, `0s`.
+- `d.seconds()` is a `float`, `d.millis()` and `d.nanos()` are `int`s.
+- `std.time` has `time.clock()`, a monotonic `Duration` (only the difference between two readings means
+  something), `time.sleep(d)`, and `time.unix()` and `time.unix_ms()`, the seconds and milliseconds since
+  1970-01-01 UTC.
+- Not yet: dates, time zones, calendars; `Duration` as a map key.
 
 ## Statements and line breaks
 

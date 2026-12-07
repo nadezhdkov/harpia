@@ -1,0 +1,19 @@
+import std.time
+
+const TIMEOUT = 2min
+
+fn total(parts: []Duration) -> Duration {
+    var sum = 0s
+    for p in parts { sum += p }
+    return sum
+}
+
+fn main() {
+    print(5s, 1500ms, 90s, 1h, 3h, 3601s, 250us, 7ns, 0s, -2s, 1h + 500ms, TIMEOUT)
+    let d = 3 * 1500ms
+    print(d, d / 2, d / 1s, d > 4s, d == 4500ms, -d)
+    print(d.seconds(), d.millis(), d.nanos())
+    print(total([1s, 2s, 300ms]))
+    let maybe: ?Duration = 3s
+    print(maybe, "{d}")
+}

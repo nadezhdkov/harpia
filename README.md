@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-phase%206-38bdf8" alt="Status: phase 6">
+  <img src="https://img.shields.io/badge/status-phase%206%20done-38bdf8" alt="Status: phase 6 done">
   <img src="https://img.shields.io/badge/rust-%E2%89%A5%201.85-dea584?logo=rust&logoColor=white" alt="Rust 1.85 or later">
   <img src="https://img.shields.io/badge/backend-C11-64748b" alt="Backend: C11">
   <img src="https://img.shields.io/badge/ARC-no%20GC-34d399" alt="Reference counted, no garbage collector">
@@ -29,9 +29,9 @@ enums with `match`, optionals and errors as types (`?T`, `!T`), generics, interf
 working with C, Rust, Go, Python, Java and Kotlin.
 
 > [!NOTE]
-> **Status: roadmap phase 6, part 4 of 5.** The compiler handles real programs today: variables, functions,
+> **Status: roadmap phases 1 to 6 done.** The compiler handles real programs today: variables, functions,
 > control flow, structs, enums and `match`, optionals and errors, generics and interfaces, lists, maps and sets,
-> classes with reference counting, interfaces as value types, string methods, indexing and formats, and the `std.math`, `std.io` and `std.fs` modules. The parser already reads the
+> classes with reference counting, interfaces as value types, string methods, indexing and formats, durations, and the `std.math`, `std.io`, `std.fs` and `std.time` modules. The parser already reads the
 > whole language; what the compiler does not support yet is reported as `E0299`, naming the roadmap phase that
 > brings it. Details: [language reference](docs/language/reference.md).
 
@@ -191,8 +191,9 @@ the two differ, the English one is right, and the Portuguese one should be fixed
 
 ## Roadmap
 
-Phases 1 to 5 are done: foundations, a minimal compiler, control flow, composite types and the runtime (lists,
-maps, classes with ARC, interfaces). Phase 6, the standard library, is in progress; tools, interop, concurrency,
-metaprogramming and production hardening follow, with structured recursion (`recur`) after phase 6.
+Phases 1 to 6 are done: foundations, a minimal compiler, control flow, composite types, the runtime (lists,
+maps, classes with ARC, interfaces) and the first standard library (strings, math, files, input and output, time).
+Structured recursion (`recur`) comes next; then tools, interop, concurrency, metaprogramming and production
+hardening.
 
 The full plan, with the parts of each phase and their status, is in [docs/roadmap.md](docs/roadmap.md).

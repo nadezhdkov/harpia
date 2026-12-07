@@ -823,7 +823,7 @@ fn equal(program: &Program, ty: Type, a: &str, b: &str) -> String {
 
 fn c_type(program: &Program, ty: Type) -> String {
     match ty {
-        Type::Int => "int64_t".into(),
+        Type::Int | Type::Duration => "int64_t".into(),
         Type::Float => "double".into(),
         Type::Bool => "bool".into(),
         Type::Str => "wh_str".into(),
@@ -1953,7 +1953,7 @@ impl<'p> FnEmitter<'p> {
             ExprKind::Unary { op, expr: operand } => {
                 let value = self.expr(operand);
                 match (op, operand.ty) {
-                    (UnaryOp::Neg, Type::Int) => format!("wh_neg({value})"),
+                    (UnaryOp::Neg, Type::Int | Type::Duration) => format!("wh_neg({value})"),
                     (UnaryOp::Neg, _) => format!("(-{value})"),
                     (UnaryOp::Not, _) => format!("(!{value})"),
                     (UnaryOp::BitNot, _) => format!("(~{value})"),
@@ -2478,7 +2478,7 @@ impl<'p> FnEmitter<'p> {
             _ => unreachable!(),
         };
         match lhs.ty {
-            Type::Int => match op {
+            Type::Int | Type::Duration => match op {
                 Add => format!("wh_add({a}, {b})"),
                 Sub => format!("wh_sub({a}, {b})"),
                 Mul => format!("wh_mul({a}, {b})"),
@@ -2738,6 +2738,7 @@ fn show(program: &Program, value: String, ty: Type) -> String {
         Type::Map(id) => format!("wh_show_map_{id}({value})"),
         Type::Set(id) => format!("wh_show_set_{id}({value})"),
         Type::Int => format!("wh_int_str({value})"),
+        Type::Duration => format!("wh_dur_str({value})"),
         Type::Float => format!("wh_float_str({value})"),
         Type::Bool => format!("wh_bool_str({value})"),
         _ => value,

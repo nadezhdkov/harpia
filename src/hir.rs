@@ -21,6 +21,8 @@ pub enum Type {
     /// A reference to an object of a `class`, by its index in `Program::structs`
     /// (classes share the table of structs; `StructDef::is_class` tells them apart).
     Class(StructId),
+    /// A span of time, held as a number of nanoseconds: `5s`, `100ms`.
+    Duration,
     /// A reference to an object of any class that has the methods of the interface,
     /// by its index in `Program::interfaces`. Method calls pick the class at run time.
     Interface(usize),
@@ -94,6 +96,7 @@ impl Type {
             Type::Float => "float",
             Type::Bool => "bool",
             Type::Str => "string",
+            Type::Duration => "Duration",
             Type::Struct(id) | Type::Class(id) => return structs[id].name.clone(),
             Type::Enum(id) => return enums[id].name.clone(),
             Type::Interface(id) => return names.interfaces[id].clone(),
@@ -113,6 +116,7 @@ impl Type {
                 | Type::Float
                 | Type::Bool
                 | Type::Str
+                | Type::Duration
                 | Type::Struct(_)
                 | Type::Class(_)
                 | Type::Interface(_)
@@ -135,6 +139,7 @@ impl Type {
                 | Type::Float
                 | Type::Bool
                 | Type::Str
+                | Type::Duration
                 | Type::Struct(_)
                 | Type::Class(_)
                 | Type::Interface(_)

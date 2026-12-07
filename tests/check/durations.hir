@@ -1,0 +1,49 @@
+Fn total(parts: []Duration) -> Duration
+  Var sum: Duration(0)
+  ForEach p
+    In(parts)
+    Assign sum(+:Duration(sum, p))
+  Return(sum)
+
+Fn main()
+  print
+    5000000000
+    1500000000
+    90000000000
+    3600000000000
+    10800000000000
+    3601000000000
+    250000
+    7
+    0
+    -:Duration(2000000000)
+    +:Duration(3600000000000, 500000000)
+    120000000000
+    sep(" ")
+    end("\n")
+  Let d: Duration(*:Duration(3, 1500000000))
+  print
+    d
+    /:Duration(d, 2)
+    /:int(d, 1000000000)
+    >:bool(d, 4000000000)
+    ==:bool(d, 4500000000)
+    -:Duration(d)
+    sep(" ")
+    end("\n")
+  print(dur_seconds:float(d), dur_millis:int(d), dur_nanos:int(d), sep(" "), end("\n"))
+  print
+    call total:Duration(list:[]Duration(1000000000, 2000000000, 300000000))
+    sep(" ")
+    end("\n")
+  Let start: Duration(time_clock:Duration)
+  time_sleep:void(20000000)
+  Let elapsed: Duration(-:Duration(time_clock:Duration, start))
+  print(>=:bool(elapsed, 20000000), <:bool(elapsed, 2000000000), sep(" "), end("\n"))
+  print
+    >:bool(time_unix:int, 1700000000)
+    >=:bool(/:int(time_unix_ms:int, 1000), -:int(time_unix:int, 1))
+    sep(" ")
+    end("\n")
+  Let maybe: ?Duration(some:?Duration(3000000000))
+  print(maybe, interpolate(d), sep(" "), end("\n"))
