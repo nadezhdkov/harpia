@@ -14,7 +14,7 @@ a test is written, and whether the compiler may have dependencies (it had none).
 | ---- | ------- |
 | 7a | `whope test`: `@test fn`, `assert`, `assert_eq`; each test in a process of its own |
 | 7b | `whope fmt` and `whope fmt --check`, keeping comments |
-| 7c | `whope.toml`, `whope new` / `init`, projects of several files (`import ./api`) |
+| 7c | `whope.toml`, `whope new` / `init`, projects of several files (`import ./api`); split in two by [0010](0010-projects-and-imports.md) |
 | 7d | language server: errors as you type, hover with types, go to definition |
 
 Decisions of the owner:

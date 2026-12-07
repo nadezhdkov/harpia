@@ -1,0 +1,7 @@
+Manifest {
+    name: "weather",
+    version: "0.2.0",
+    whope: Some(
+        "0.2",
+    ),
+}

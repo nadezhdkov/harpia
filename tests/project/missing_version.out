@@ -1,0 +1,6 @@
+error[E0301]: missing field `version`
+ --> tests/project/missing_version.toml:1:1
+  |
+1 | [package]
+  | ^^^^^^^^^
+  = help: a manifest starts with `[package]`, with a `name` and a `version`: `name = "hello"` and `version = "0.1.0"`

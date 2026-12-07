@@ -1,0 +1,5 @@
+error[E0301]: unclosed table, expected `]`
+ --> tests/project/not_toml.toml:1:9
+  |
+1 | [package
+  |         ^

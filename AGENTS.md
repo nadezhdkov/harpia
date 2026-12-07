@@ -13,7 +13,8 @@ cargo clippy --all-targets           # must be warning-free
 cargo fmt --check
 ./target/debug/whope run <file.wh>   # compile and run
 ./target/debug/whope test <file.wh>  # run the `@test` functions
-./target/debug/whope fmt [--check] <file.wh>...  # format files; --check changes nothing
+./target/debug/whope fmt [--check] [file.wh | folder]...  # format files; --check changes nothing
+./target/debug/whope new <name>      # create a project (`whope.toml` + `main.wh`); `init` does it in place
 ./target/debug/whope inspect <file.wh> --tokens | --ast | --hir | --emit-c | --recursion
 WHOPE_BLESS=1 cargo test --test golden   # regenerate golden files; review `git diff tests/`
 make sanitize                        # run tests under ASAN, UBSan and leak detection (needs clang)

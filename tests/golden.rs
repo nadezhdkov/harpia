@@ -4,6 +4,7 @@
 //! - `tests/parser/*.ast`: `whope inspect --ast`;
 //! - `tests/check/*.hir`: `whope inspect --hir`, the checked program or its errors;
 //! - `tests/recursion/*.rec`: `whope inspect --recursion`, the recursion report or the errors;
+//! - `tests/project/*.out`: what `whope.toml` files (`*.toml`) make of the manifest reader;
 //! - `tests/fmt/*.out`: what `whope fmt` makes of the file, or its errors;
 //! - `tests/test/*.out`: what `whope test` prints for the file's `@test` functions;
 //! - `tests/run/*.out`: what the compiled program prints. When it fails, the
@@ -26,6 +27,7 @@ use whope::driver::{self, WorkDir};
 use whope::formatter::{self, FormatError};
 use whope::inspect::{self, Stage};
 use whope::parser;
+use whope::project;
 use whope::sema::Purpose;
 use whope::span::SourceFile;
 
@@ -34,10 +36,14 @@ fn root() -> PathBuf {
 }
 
 fn wh_files(dir: &Path) -> Vec<PathBuf> {
+    files_with(dir, "wh")
+}
+
+fn files_with(dir: &Path, extension: &str) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(dir)
         .unwrap_or_else(|err| panic!("cannot read {}: {err}", dir.display()))
         .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "wh"))
+        .filter(|path| path.extension().is_some_and(|ext| ext == extension))
         .collect();
     files.sort();
     files
@@ -59,8 +65,13 @@ fn check_golden(dir: &str, extension: &str, stage: Stage) {
 }
 
 fn compare_golden(dir: &str, extension: &str, produce: impl Fn(&Path) -> String) {
+    compare_golden_of(dir, "wh", extension, produce);
+}
+
+/// Like `compare_golden`, for inputs that are not `.wh` files.
+fn compare_golden_of(dir: &str, input: &str, extension: &str, produce: impl Fn(&Path) -> String) {
     let bless = env::var_os("WHOPE_BLESS").is_some();
-    let files = wh_files(&root().join(dir));
+    let files = files_with(&root().join(dir), input);
     assert!(!files.is_empty(), "no golden inputs found in {dir}");
 
     let mut failures = Vec::new();
@@ -102,6 +113,24 @@ fn check_golden_files() {
 #[test]
 fn recursion_golden_files() {
     check_golden("tests/recursion", "rec", Stage::Recursion);
+}
+
+#[test]
+fn manifest_golden_files() {
+    compare_golden_of("tests/project", "toml", "out", |path| {
+        let text = fs::read_to_string(path).unwrap();
+        let name = format!(
+            "tests/project/{}",
+            path.file_name().unwrap().to_string_lossy()
+        );
+        match project::parse_manifest(&text) {
+            Ok(manifest) => format!("{manifest:#?}\n"),
+            Err(diagnostics) => {
+                let file = SourceFile::new(name, text);
+                diagnostics.iter().map(|d| d.render(&file)).collect()
+            }
+        }
+    });
 }
 
 #[test]

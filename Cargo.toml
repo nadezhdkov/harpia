@@ -10,3 +10,6 @@ name = "whope"
 path = "src/main.rs"
 
 [dependencies]
+# The manifest `whope.toml`; `serde` reads it into Rust types, `toml` gives the positions for its errors.
+serde = { version = "1", features = ["derive"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde"] }

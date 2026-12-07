@@ -1,0 +1,18 @@
+error[E0302]: `My App` is not a valid package name
+ --> tests/project/bad_values.toml:2:8
+  |
+2 | name = "My App"
+  |        ^^^^^^^^
+  = help: start with a lowercase letter, then use lowercase letters, digits, `_` and `-`: `my_app`
+error[E0302]: `1` is not a version
+ --> tests/project/bad_values.toml:3:11
+  |
+3 | version = "1"
+  |           ^^^
+  = help: write three numbers: `0.1.0`
+error[E0302]: `latest` is not a language version
+ --> tests/project/bad_values.toml:4:9
+  |
+4 | whope = "latest"
+  |         ^^^^^^^^
+  = help: write the major and minor numbers: `whope = "0.1"`
