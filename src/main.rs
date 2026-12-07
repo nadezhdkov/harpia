@@ -218,7 +218,7 @@ fn fmt_command(args: &[String]) -> ExitCode {
         let formatted = match formatter::format(&file.text) {
             Ok(text) => text,
             Err(FormatError::Invalid(diagnostics)) => {
-                report(&file, &diagnostics);
+                let _ = report(&file, &diagnostics);
                 failed = true;
                 continue;
             }
