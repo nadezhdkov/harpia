@@ -172,7 +172,7 @@ fn test_command(args: &[String]) -> ExitCode {
                 // `0` means no limit.
                 let seconds = rest.next().and_then(|v| v.parse::<f64>().ok());
                 match seconds {
-                    Some(s) if s == 0.0 => timeout = None,
+                    Some(0.0) => timeout = None,
                     Some(s) if s.is_finite() && s > 0.0 => {
                         timeout = Some(Duration::from_secs_f64(s))
                     }
