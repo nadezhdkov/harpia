@@ -1,0 +1,21 @@
+pub enum Shape {
+    Circle(r: float)
+    Square(side: float)
+}
+
+pub fn describe(s: Shape) -> string {
+    return match s {
+        Shape.Circle(r) => "circle of {r}",
+        Shape.Square(side) => "square of {side}",
+    }
+}
+
+pub class Counter {
+    n: int
+    pub mut fn next() -> int {
+        self.n += 1
+        return self.n
+    }
+}
+
+fn private_fn() -> int = 1

@@ -43,14 +43,14 @@ pub struct Inspection {
 pub fn inspect(file: &SourceFile, stage: Stage) -> Inspection {
     match stage {
         Stage::Tokens => {
-            let result = lexer::lex(&file.text);
+            let result = lexer::lex(file.text_at(0));
             Inspection {
                 output: token_lines(file, &result.tokens),
                 diagnostics: result.diagnostics,
             }
         }
         Stage::Ast => {
-            let result = parser::parse(&file.text);
+            let result = parser::parse(file.text_at(0));
             Inspection {
                 output: ast_print::print_program(&result.program),
                 diagnostics: result.diagnostics,

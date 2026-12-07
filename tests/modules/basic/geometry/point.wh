@@ -1,0 +1,10 @@
+import std.math
+
+pub const UNIT = 1.0
+
+pub struct Point {
+    x: float
+    y: float
+}
+
+pub fn dist(p: Point) -> float = math.sqrt(p.x * p.x + p.y * p.y)

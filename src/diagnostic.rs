@@ -37,7 +37,7 @@ impl Diagnostic {
     /// ```
     pub fn render(&self, file: &SourceFile) -> String {
         let (line, col) = file.line_col(self.span.start);
-        let text = file.line_text(line);
+        let text = file.line_text_at(self.span.start);
         let (end_line, end_col) = file.line_col(self.span.end.max(self.span.start));
         let width = if end_line == line {
             end_col.saturating_sub(col)
@@ -51,7 +51,7 @@ impl Diagnostic {
             "error[{code}]: {message}\n{pad}--> {name}:{line}:{col}\n{pad} |\n{line} | {text}\n{pad} | {indent}{carets}\n",
             code = self.code,
             message = self.message,
-            name = file.name,
+            name = file.name_at(self.span.start),
             indent = " ".repeat(col - 1),
             carets = "^".repeat(width),
         );

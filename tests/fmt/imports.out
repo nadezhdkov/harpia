@@ -1,0 +1,9 @@
+import std.math
+import ./api
+import ../shared/util
+import github.com/ana/json // a package
+import ./geometry/point
+
+fn main() {
+    print(1)
+}

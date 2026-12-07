@@ -13,7 +13,8 @@ split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](de
 **Phase 6 is done**: string methods, modules with `std.math`, `std.io` with `std.fs`, string indexing with formats,
 and durations with `std.time`. Structured recursion: `recur` (R1) and `whope inspect --recursion` (R2) are done;
 R3 (`@tailrec`) waits for attributes in phase 10. **Phase 7, the tools, has started**: `whope test` (7a) and
-`whope fmt` (7b) and the manifest with `whope new` / `init` (7c) are done; next is importing files (7c2).
+`whope fmt` (7b), the manifest with `whope new` / `init` (7c) and importing files (7c2) are done; next is the language
+server (7d).
 
 ## Phases
 
@@ -74,7 +75,7 @@ not scheduled yet.
 | 7a | `whope test`: `@test fn`, `assert`, `assert_eq`, each test in a process of its own | done |
 | 7b | `whope fmt` and `whope fmt --check`, keeping comments | done |
 | 7c | `whope.toml`, `whope new` / `init`, and the commands on the project when given no file | done |
-| 7c2 | projects of several files: `import ./api`, qualified (`api.fetch`, `api.Client`); a folder is a module | planned |
+| 7c2 | projects of several files: `import ./api`, qualified (`api.fetch`, `api.Client`); a folder is a module | done |
 | 7d | language server: errors as you type, hover with types, go to definition | planned |
 
 Known limits of 7b, to be lifted later: lines are not wrapped at 100 columns (the formatter keeps the author's line
@@ -120,4 +121,6 @@ scheduled yet.
 - Reading numbers from text (`int("42")`), Unicode-aware `upper` and `lower`.
 - `std.collections`, `std.json`, `std.net`, `std.http`, `std.sync`, and a `std.fmt` module (formats live in
   interpolation since 6d).
-- Module paths in types and patterns, a step in slices (`xs[::-1]`), `+` on lists, fixed-size arrays `[N]T`.
+- Hiding fields and methods with `pub` (items of a module are checked, the members of a struct are not), and module
+  paths for the standard library's types.
+- A step in slices (`xs[::-1]`), `+` on lists, fixed-size arrays `[N]T`.

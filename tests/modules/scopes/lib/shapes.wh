@@ -1,0 +1,20 @@
+import ./deep/counter
+
+pub interface Shape {
+    fn area() -> float
+}
+
+pub struct Square implements Shape {
+    side: float
+    fn area() -> float = self.side * self.side
+}
+
+pub fn total_area(items: []Square) -> float {
+    var total = 0.0
+    for s in items {
+        total += s.area()
+    }
+    return total
+}
+
+pub fn label(s: Square) -> string = "square #{counter.LIMIT}: {s.area()}"

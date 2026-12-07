@@ -1,0 +1,10 @@
+--- stderr
+error[E0260]: import cycle: a.wh -> b.wh -> c.wh -> a.wh
+ --> c.wh:1:1
+  |
+1 | import ./a
+  | ^^^^^^^^^^
+  = help: move what both need into a third module
+
+1 error
+--- exit code 1

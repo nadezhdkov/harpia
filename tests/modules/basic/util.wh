@@ -1,0 +1,1 @@
+pub fn helper() -> string = "util helper"

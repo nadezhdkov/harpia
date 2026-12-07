@@ -30,9 +30,22 @@ in one pull request, and what `import ./api` gives the file that imports it.
 - **A file argument is a name ending in `.wh`.** `whope run`, `build`, `check`, `test` and `fmt` with no file work on
   the project; with a file, nothing changes. `whope run -- a b` runs the project with arguments.
 
+## How 7c2 does it
+
+- `modules::load` puts the texts of all the files one after the other in one `SourceFile`, so a `Span` stays two
+  numbers and means one place; a table of file parts says which file holds an offset. Errors name the right file.
+- `modules::link` renames what a module declares to `module.name` and every use of it, before the checker runs.
+  A name with a dot cannot be written by a programmer, so it never clashes, and the checker's messages show the
+  name as it is written. The rewrite follows scopes, so a variable named like a function still hides it. The
+  other option, making the checker know modules, meant changing the sixty places where it looks a name up.
+- A module is found by its real path, so one imported from two places is loaded once and its types are the same.
+
 ## Consequences
 
 - Manifest errors have codes of their own: E0301 (the file's shape) and E0302 (a value not written as asked), and
   E0299 for a `[dependencies]` that is not empty.
-- Qualified type and pattern paths (`api.Client`) report E0299 until 7c2; they were already "not scheduled".
+- Qualified type and pattern paths (`api.Client`) work for modules of the project (7c2); the standard library's
+  types still have no path.
+- `pub` is checked on the items of a module (E0263). On the fields and methods of a struct it is read, not checked:
+  that needs the checker to know where a struct was declared, and is listed under "Not scheduled".
 - `whope fmt` takes folders, and with no argument formats every `.wh` file of the project except `target/`.

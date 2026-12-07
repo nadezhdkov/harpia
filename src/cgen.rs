@@ -1137,9 +1137,10 @@ fn field_name(name: &str) -> String {
 }
 
 /// `wh_fn_area` for a function, `wh_m5_Point_scale` for the method `Point.scale`:
-/// the length of the struct name keeps `A_b.c` and `A.b_c` apart.
+/// the length of the struct name keeps `A_b.c` and `A.b_c` apart. The struct of a module is `api.Point`, so the
+/// method is what follows the last dot.
 fn fn_name(func: &Function) -> String {
-    match func.name.split_once('.') {
+    match func.name.rsplit_once('.') {
         Some((owner, method)) if func.receiver.is_some() => {
             format!("wh_m{}_{}_{method}", ident(owner).len(), ident(owner))
         }

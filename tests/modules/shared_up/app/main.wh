@@ -1,0 +1,5 @@
+import ../shared/greeting
+
+fn main() {
+    print(greeting.hello("world"))
+}

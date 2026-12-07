@@ -48,7 +48,7 @@ pub fn check_for(
 ) -> CheckResult {
     let mut checker = Checker {
         purpose,
-        source: file.map(|f| SourceFile::new(f.name.clone(), f.text.clone())),
+        source: file.cloned(),
         ..Checker::default()
     };
     let program = checker.program(program);
@@ -189,8 +189,8 @@ fn parse_format(spec: &str) -> Result<Format, String> {
 }
 
 /// Standard library modules that exist, and those that are planned.
-const STD_MODULES: &[&str] = &["math", "io", "fs", "time"];
-const STD_LATER: &[&str] = &[
+pub(crate) const STD_MODULES: &[&str] = &["math", "io", "fs", "time"];
+pub(crate) const STD_LATER: &[&str] = &[
     "io",
     "fmt",
     "collections",
@@ -568,7 +568,10 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-fn closest<'n>(name: &str, candidates: impl Iterator<Item = &'n str>) -> Option<&'n str> {
+pub(crate) fn closest<'n>(
+    name: &str,
+    candidates: impl Iterator<Item = &'n str>,
+) -> Option<&'n str> {
     let limit = if name.chars().count() <= 3 { 1 } else { 2 };
     candidates
         .map(|c| (distance(name, c), c))
@@ -6583,7 +6586,19 @@ impl Checker {
     fn import(&mut self, import: &ast::Import) {
         let path = import.path.as_str();
         let Some(module) = path.strip_prefix("std.") else {
-            self.unsupported("importing packages and files is", 8, import.span);
+            if crate::modules::is_local_import(path) {
+                // `modules::load` finds the files and `modules::link` takes these imports away.
+                self.report(
+                    Diagnostic::error(
+                        "E0259",
+                        format!("the module `{path}` was not loaded"),
+                        import.span,
+                    )
+                    .with_help("run the file with `whope`, which reads the files it imports"),
+                );
+            } else {
+                self.unsupported("importing packages is", 6, import.span);
+            }
             return;
         };
         if STD_MODULES.contains(&module) {
@@ -7325,7 +7340,7 @@ impl Checker {
         match &self.source {
             Some(file) => {
                 let (line, col) = file.line_col(span.start);
-                format!("\n  --> {}:{line}:{col}", file.name)
+                format!("\n  --> {}:{line}:{col}", file.name_at(span.start))
             }
             None => String::new(),
         }

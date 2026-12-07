@@ -1,0 +1,6 @@
+import ./lib/maths
+
+fn main() {
+    let x: string = maths.double(2)
+    print(maths.double("two"))
+}

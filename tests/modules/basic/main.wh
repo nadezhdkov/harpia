@@ -1,0 +1,20 @@
+import ./geometry
+import ./text
+import ./util
+
+fn helper() -> string = "root helper"
+
+fn main() {
+    let p = geometry.Point(x: 3.0, y: 4.0)
+    print(geometry.dist(p))
+    let s: geometry.Shape = geometry.Shape.Circle(r: 2.0)
+    print(geometry.describe(s))
+    match s {
+        geometry.Shape.Circle(r) => print("circle {r}"),
+        geometry.Shape.Square(side) => print("square {side}"),
+    }
+    print(helper(), util.helper(), text.helper())
+    print(geometry.UNIT, text.shout("hi"))
+    let c = geometry.Counter(n: 1)
+    print(c.next())
+}

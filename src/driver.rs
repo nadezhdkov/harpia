@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use crate::cgen;
 use crate::diagnostic::Diagnostic;
 use crate::hir;
-use crate::parser;
+use crate::modules;
 use crate::sema::{self, Purpose};
 use crate::span::SourceFile;
 
@@ -23,11 +23,9 @@ pub fn check(file: &SourceFile) -> Result<hir::Program, Vec<Diagnostic>> {
 
 /// `check` for a purpose: to run from `main`, or to run the `@test` functions.
 pub fn check_for(file: &SourceFile, purpose: Purpose) -> Result<hir::Program, Vec<Diagnostic>> {
-    let parsed = parser::parse(&file.text);
-    if !parsed.diagnostics.is_empty() {
-        return Err(parsed.diagnostics);
-    }
-    let checked = sema::check_for(&parsed.program, Some(file), purpose);
+    // For a program of several files this also rewrites the names of the modules (see `modules`).
+    let program = modules::link(file)?;
+    let checked = sema::check_for(&program, Some(file), purpose);
     match checked.program {
         Some(program) if checked.diagnostics.is_empty() => Ok(program),
         _ => Err(checked.diagnostics),

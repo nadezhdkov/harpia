@@ -1,0 +1,5 @@
+import ./point
+
+pub fn make() -> string = "left make"
+
+pub fn origin() -> point.Point = point.Point(x: 0, y: 0)
