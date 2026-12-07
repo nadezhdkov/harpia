@@ -1,0 +1,14 @@
+// E0218: `none` and `error(...)` do not go together, nor do `?T` and `!T`.
+fn f(n: int) -> int {
+    let a = if n > 0 { none } else { error("x") }
+    let b = if n > 0 { 1 } else { "one" }
+    let c: ?int = none
+    let d = if n > 0 { c } else { parse() }
+    return 0
+}
+
+fn parse() -> !int = 1
+
+fn main() {
+    print(f(1))
+}

@@ -1,8 +1,13 @@
-fn two_sum(nums: []int, target: int) -> ?(int, int) {
+struct Pair {
+    first: int
+    second: int
+}
+
+fn two_sum(nums: []int, target: int) -> ?Pair {
     var seen: map[int, int] = {}
-    for i, n in nums.enumerate() {
+    for i, n in nums {
         if let j = seen.get(target - n) {
-            return (j, i)
+            return Pair(first: j, second: i)
         }
         seen[n] = i
     }
@@ -11,7 +16,8 @@ fn two_sum(nums: []int, target: int) -> ?(int, int) {
 
 fn main() {
     let nums = [2, 7, 11, 15]
-    if let (a, b) = two_sum(nums, 18) {
-        print("Indices: {a}, {b}")
+    if let pair = two_sum(nums, 18) {
+        print("Indices: {pair.first}, {pair.second}")
     }
+    print(two_sum(nums, 100) == none)
 }

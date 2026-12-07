@@ -1,0 +1,19 @@
+// `none` and `error(...)` in one branch make the whole `if` or `match` a `?T` or `!T`.
+fn half(n: int) -> ?int = if n % 2 == 0 { n / 2 } else { none }
+
+fn parse(s: string) -> !int = match s {
+    "one" => 1
+    "two" => 2
+    _ => error("unknown: {s}")
+}
+
+fn pick(n: int, fallback: ?int) -> ?int {
+    let value = if n > 0 { n } else { fallback }
+    return value
+}
+
+fn main() {
+    let a = if true { none } else { 3 }
+    let b: !float = if false { error("no") } else { 1.5 }
+    print(a, b, half(4), half(3), parse("two"), parse("x"), pick(0, none))
+}

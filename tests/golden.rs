@@ -139,11 +139,11 @@ fn run_golden_files() {
     });
 }
 
-/// Every example program compiles once its features exist; the rest must at least parse.
+/// Every example program is written in the language as it is today, so it checks without errors.
 #[test]
 fn examples_check_without_errors() {
-    for name in ["hello.wh", "fizzbuzz.wh", "bank.wh"] {
-        let file = load(&root().join("examples").join(name));
+    for path in wh_files(&root().join("examples")) {
+        let file = load(&path);
         if let Err(diagnostics) = driver::check(&file) {
             let errors: Vec<String> = diagnostics.iter().map(|d| d.render(&file)).collect();
             panic!("{}", errors.join("\n"));

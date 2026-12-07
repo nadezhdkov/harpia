@@ -220,6 +220,9 @@ fn main() -> !void {
 - A `T` converts to `?T` and to `!T` by itself (`return 5`, `let x: ?int = 5`, arguments, fields); `none` is any
   `?T` and `error("message")` is any `!T`. Without a type to go with, `none` is an error:
   `let x = none` needs `let x: ?int = none`.
+- The branches of an `if` or `match` that give a value go together the same way: when one gives `none`,
+  `error(...)` or a `?T` / `!T` and another a `T`, the whole is a `?T` / `!T`
+  (`if n > 0 { n } else { none }` is a `?int`). `none` and `error(...)`, or a `?T` and a `!T`, do not mix (E0218).
 - `error("message")` makes an `Error`; `e.message` reads it. `print` shows `Some(5)`, `none`, `Ok(5)`, `Err(message)`.
 - `value?` unwraps a `?T` or `!T`, or makes the function return `none` or the error right away, running its `defer`
   code first. The function must return the same kind: `?U` for a `?T`, `!U` for a `!T`.

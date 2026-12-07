@@ -608,6 +608,94 @@ impl Checker {
         }))
     }
 
+    /// The type of branches that give `a` and `b` when one of them is `none`,
+    /// `error(...)`, or a `?T` or `!T` the other converts to: `if c { none } else { 5 }`
+    /// is a `?int`, and an `error` with a `float` is a `!float`. `None` when they do not
+    /// go together this way.
+    fn join(&mut self, a: Type, b: Type) -> Option<Type> {
+        let value = |t: Type| {
+            !matches!(
+                t,
+                Type::Void | Type::Never | Type::NoneLit | Type::Failure | Type::Error
+            )
+        };
+        let wrapper = |t: Type| matches!(t, Type::Optional(_) | Type::Result(_));
+        match (a, b) {
+            // One branch is already the `?T` or `!T` the other converts to.
+            _ if wrapper(b) && self.convertible(a, b) => Some(b),
+            _ if wrapper(a) && self.convertible(b, a) => Some(a),
+            (Type::NoneLit, t) | (t, Type::NoneLit)
+                if value(t) && !matches!(t, Type::Result(_)) =>
+            {
+                Some(self.optional_of(t))
+            }
+            (Type::Failure, t) | (t, Type::Failure) if value(t) => Some(self.result_of(t)),
+            _ => None,
+        }
+    }
+
+    /// Converts the value a branch ends with to `ty`, the type `join` gave the
+    /// branches, going into blocks, `if` and `match` so their parts agree too.
+    fn coerce_branch(&mut self, expr: Expr, ty: Type) -> Expr {
+        if matches!(expr.ty, Type::Never | Type::Error) || expr.ty == ty {
+            return expr;
+        }
+        let Expr {
+            kind,
+            span,
+            ty: before,
+        } = expr;
+        let kind = match kind {
+            ExprKind::Block(block) => ExprKind::Block(self.coerce_block(block, ty)),
+            ExprKind::If {
+                cond,
+                then_block,
+                else_branch,
+            } => ExprKind::If {
+                cond,
+                then_block: self.coerce_block(then_block, ty),
+                else_branch: else_branch.map(|e| Box::new(self.coerce_branch(*e, ty))),
+            },
+            ExprKind::Match { scrutinee, arms } => ExprKind::Match {
+                scrutinee,
+                arms: arms
+                    .into_iter()
+                    .map(|arm| Arm {
+                        body: self.coerce_branch(arm.body, ty),
+                        ..arm
+                    })
+                    .collect(),
+            },
+            kind => {
+                let value = Expr {
+                    kind,
+                    ty: before,
+                    span,
+                };
+                return self.coerce(value, ty, "this branch");
+            }
+        };
+        Expr { kind, ty, span }
+    }
+
+    /// `coerce_branch` when `ty` may come from `join`; a branch of any other type is left alone.
+    fn coerce_join(&mut self, expr: Expr, ty: Type) -> Expr {
+        if matches!(ty, Type::Optional(_) | Type::Result(_)) {
+            self.coerce_branch(expr, ty)
+        } else {
+            expr
+        }
+    }
+
+    fn coerce_block(&mut self, mut block: Block, ty: Type) -> Block {
+        if block.ty() != Type::Never
+            && let Some(value) = block.value.take()
+        {
+            block.value = Some(Box::new(self.coerce_branch(*value, ty)));
+        }
+        block
+    }
+
     /// `!void`: a function that gives no value but can fail.
     fn is_void_result(&self, ty: Type) -> bool {
         matches!(ty, Type::Result(id) if self.results[id] == Type::Void)
@@ -3023,6 +3111,14 @@ impl Checker {
 
         let then_ty = then_block.ty();
         let ty = self.if_type(then_ty, else_branch.as_deref(), span, as_value);
+        let (then_block, else_branch) = if matches!(ty, Type::Optional(_) | Type::Result(_)) {
+            (
+                self.coerce_block(then_block, ty),
+                else_branch.map(|e| Box::new(self.coerce_branch(*e, ty))),
+            )
+        } else {
+            (then_block, else_branch)
+        };
         Expr {
             kind: ExprKind::If {
                 cond: Box::new(cond),
@@ -3062,6 +3158,7 @@ impl Checker {
                 (Type::Error, _) | (_, Type::Error) => Type::Error,
                 (Type::Never, other) | (other, Type::Never) => other,
                 (a, b) if a == b => a,
+                (a, b) if as_value && self.join(a, b).is_some() => self.join(a, b).unwrap(),
                 (a, b) => {
                     let at = else_branch.span;
                     let mut diagnostic = Diagnostic::error(
@@ -3626,6 +3723,7 @@ impl Checker {
                     let _ = (a, b);
                     result = Some(Type::Void);
                 }
+                (Some(a), b) if self.join(a, b).is_some() => result = self.join(a, b),
                 (Some(a), b) => {
                     let mut diagnostic = Diagnostic::error(
                         "E0218",
@@ -3657,6 +3755,13 @@ impl Checker {
             Some(_) if !as_value => Type::Void,
             Some(ty) => ty,
         };
+        let checked: Vec<Arm> = checked
+            .into_iter()
+            .map(|arm| Arm {
+                body: self.coerce_join(arm.body, ty),
+                ..arm
+            })
+            .collect();
 
         // Only arms without a guard count: a guard can be false.
         if sty != Type::Error && self.diagnostics.len() == errors_before {
@@ -5072,8 +5177,9 @@ impl Checker {
             ty: then_ty,
             span,
         };
+        let then_expr = self.coerce_join(then_expr, ty);
         let else_expr = match else_branch {
-            Some(branch) => *branch,
+            Some(branch) => self.coerce_join(*branch, ty),
             None => Expr {
                 kind: ExprKind::Block(Block::default()),
                 ty: Type::Void,
