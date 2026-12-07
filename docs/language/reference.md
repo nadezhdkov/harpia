@@ -1,6 +1,6 @@
 # Language reference
 
-What the compiler accepts today. The language grows phase by phase (see the [roadmap](../../README.md#roadmap));
+What the compiler accepts today. The language grows phase by phase (see the [roadmap](../roadmap.md));
 anything the parser reads but the compiler does not support yet is reported as `E0299`, naming the phase that adds it.
 
 ## What compiles today

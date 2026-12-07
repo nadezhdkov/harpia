@@ -2,7 +2,7 @@
 
 whope is a statically typed, compiled language, written as a Rust compiler: `.wh` source to C to a native
 executable. Architecture: `docs/architecture/overview.md`. What the language accepts today:
-`docs/language/reference.md`. Roadmap: `README.md`.
+`docs/language/reference.md`. Roadmap: `docs/roadmap.md`.
 
 ## Commands
 

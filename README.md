@@ -11,7 +11,7 @@
   <a href="#quick-start">Quick start</a>&nbsp;·&nbsp;
   <a href="#the-language">The language</a>&nbsp;·&nbsp;
   <a href="#the-compiler">The compiler</a>&nbsp;·&nbsp;
-  <a href="#roadmap">Roadmap</a>&nbsp;·&nbsp;
+  <a href="docs/roadmap.md">Roadmap</a>&nbsp;·&nbsp;
   <a href="docs/decisions/">Decisions</a>
 </p>
 
@@ -180,6 +180,7 @@ while the compiler works.
 | How the compiler is built | [docs/architecture/overview.md](docs/architecture/overview.md) |
 | How we work (phases, branches, pull requests) | [docs/development/workflow.md](docs/development/workflow.md) |
 | Tests | [docs/development/testing.md](docs/development/testing.md) |
+| Roadmap | [docs/roadmap.md](docs/roadmap.md) |
 | Decisions | [docs/decisions/](docs/decisions/) |
 | Changelog | [changelog/](changelog/) |
 | Instructions for Claude and other agents | [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md), [.claude/](.claude/) |
@@ -190,10 +191,8 @@ the two differ, the English one is right, and the Portuguese one should be fixed
 
 ## Roadmap
 
-1. **Lexer, parser and AST** ← done
-2. **Minimal compiler: variables, functions, `print`, C output** ← done
-3. **Control flow: `if`, `while`, `for`, `loop`, `break`, `continue`, `defer`** ← done
-4. Structs, enums and `match`, optionals and errors, interfaces and generics ← done
-5. Runtime: lists (**5a, done**), maps and sets (**5b, done**), classes and ARC (**5c, done**), interfaces as values (**5d, done**)
-6. Standard library: string methods (**6a, done**), modules and math (6b), io and files (6c), time and formatting (6d); then tooling, interop, concurrency, attributes
-7. Structured recursion: `recur` and `inspect --recursion` (see [ADR 0006](docs/decisions/0006-structured-recursion.md)), `@tailrec` with attributes
+Phases 1 to 5 are done: foundations, a minimal compiler, control flow, composite types and the runtime (lists,
+maps, classes with ARC, interfaces). Phase 6, the standard library, is in progress; tools, interop, concurrency,
+metaprogramming and production hardening follow, with structured recursion (`recur`) after phase 6.
+
+The full plan, with the parts of each phase and their status, is in [docs/roadmap.md](docs/roadmap.md).
