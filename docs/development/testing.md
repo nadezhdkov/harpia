@@ -6,6 +6,7 @@ cargo test
 
 The golden tests compare `whope inspect` output with the `.tokens`, `.ast`, `.hir` and `.rec` (recursion report,
 `tests/recursion/`) files,
+compare `whope fmt` with the `.out` of each file in `tests/fmt`,
 run the `@test` functions of each file in `tests/test` (comparing the report of `whope test` with its `.out`),
 and compile and run each program in `tests/run`, comparing what it prints (and, when it fails,
 its error output and exit code) with the `.out` file. Another test cuts every test program at

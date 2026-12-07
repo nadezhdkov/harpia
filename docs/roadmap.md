@@ -12,8 +12,8 @@ split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](de
 
 **Phase 6 is done**: string methods, modules with `std.math`, `std.io` with `std.fs`, string indexing with formats,
 and durations with `std.time`. Structured recursion: `recur` (R1) and `whope inspect --recursion` (R2) are done;
-R3 (`@tailrec`) waits for attributes in phase 10. **Phase 7, the tools, has started**: `whope test` (7a) is done;
-next is the formatter (7b).
+R3 (`@tailrec`) waits for attributes in phase 10. **Phase 7, the tools, has started**: `whope test` (7a) and
+`whope fmt` (7b) are done; next is the manifest and projects of several files (7c).
 
 ## Phases
 
@@ -72,9 +72,12 @@ not scheduled yet.
 | Part | Content | Status |
 | ---- | ------- | ------ |
 | 7a | `whope test`: `@test fn`, `assert`, `assert_eq`, each test in a process of its own | done |
-| 7b | `whope fmt` and `whope fmt --check`, keeping comments | planned |
+| 7b | `whope fmt` and `whope fmt --check`, keeping comments | done |
 | 7c | `whope.toml`, `whope new` / `init`, projects of several files (`import ./api`) | planned |
 | 7d | language server: errors as you type, hover with types, go to definition | planned |
+
+Known limits of 7b, to be lifted later: lines are not wrapped at 100 columns (the formatter keeps the author's line
+breaks), and trailing comments and `match` arrows are not aligned in columns.
 
 ## Structured recursion
 

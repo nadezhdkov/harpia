@@ -1,0 +1,16 @@
+//   a file comment, kept as it is
+
+/* a block
+   comment */
+fn main() { // trailing after a brace
+    // alone, before a statement
+    print(1) // trailing after a call
+
+    /* inline */ print(2)
+    print(3) /* inline after */
+    if true {
+        // only a comment in this block
+    }
+    // last thing in the block
+}
+// the end

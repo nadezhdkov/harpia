@@ -20,7 +20,8 @@ Support: `diagnostic.rs` (error codes and rendering), `span.rs` (byte spans, lin
 `ast_print.rs`, `hir_print.rs`, `tree.rs` and `inspect.rs` (the output of `whope inspect`). `recursion.rs` reads
 the HIR for `whope inspect --recursion`: it builds the call graph, finds the groups of functions that call each
 other, and walks each recursive function with the checker's notion of tail position to say what is pending after
-each call.
+each call. `formatter.rs` is `whope fmt`: it works on tokens, not on the tree (which forgets comments and how
+things were written), and checks that its output has the same tokens as its input.
 
 ## Tests
 
