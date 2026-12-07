@@ -21,6 +21,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use whope::driver::{self, WorkDir};
 use whope::formatter::{self, FormatError};
@@ -175,7 +176,7 @@ fn test_golden_files() {
         .expect("cannot create a temporary directory");
     compare_golden("tests/test", "out", |path| {
         let file = load(path);
-        match driver::run_tests(&file, None, Some(&work.path)) {
+        match driver::run_tests(&file, None, Some(&work.path), Some(Duration::from_secs(3))) {
             Ok(run) => run.report(),
             Err(_) => format!("{}: does not compile\n", file.name),
         }
