@@ -123,6 +123,20 @@ printed or written by accident.
 
 Teams, rotation, audit, OS keyrings and cloud providers are not planned; the decision says why.
 
+## Direction
+
+Who the language is for and why is in [decision 0015](decisions/0015-positioning.md): libraries with a C ABI first,
+then tools and services. The order of the work, each item its own pull request:
+
+1. The C boundary: callbacks from C into whope, and structs across it.
+2. `std.json` and a base for HTTP (client, then server).
+3. Concurrency (phase 9).
+4. Packages: `[dependencies]` and a lock file.
+5. Version 1.0 with a compatibility promise.
+6. A static site built from `docs/`, in English, with a table of what works and what does not.
+
+A backend for the JVM is not planned.
+
 ## Not scheduled
 
 Features the parser reads but no phase has delivered. The compiler reports each as `E0299` and says it is not

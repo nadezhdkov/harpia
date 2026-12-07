@@ -84,6 +84,11 @@ fn nobody_is_found_in_an_empty_list() {
    constant stack or reports why it cannot, `@test` functions are checked like any code, and the planned
    `Secret[T]` makes printing a password a compile error rather than a code-review comment.
 
+**Who it is for.** First, people who write **libraries** that others call from C, C++, Python or Rust: whope calls C
+libraries and builds a `.a`/`.so` with a C header. Then people who write **tools and services** that should be one
+binary, with errors in the types and credentials that cannot reach a log. whope stays on C: there is no virtual
+machine to run on ([decision 0015](docs/decisions/0015-positioning.md)).
+
 **What whope is not:** it has no class inheritance (interfaces instead), no garbage collector, virtual machine or
 JIT, no `null`, no exceptions and no macros that rewrite code. And it is not ready for production yet: the language
 is built in public, phase by phase, and the [roadmap](docs/roadmap.md) says what works today.
