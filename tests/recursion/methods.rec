@@ -1,0 +1,12 @@
+Node.total: direct recursion, linear, not tail recursive
+  9:33   n.total(): not a tail call; pending: `+`
+Node.last: direct recursion, linear, tail recursive
+  15:20  n.last(): tail call on another object; `recur` keeps `self`
+length: direct recursion, linear, not tail recursive
+  22:16  length(n, acc + 1): not a tail call; pending: releasing `node`
+Wrap.size: mutual recursion with `Pass.size`, through `Sized.size`, linear, not tail recursive
+  37:28  self.inner.size(): not a tail call; pending: `+`
+Pass.size: mutual recursion with `Wrap.size`, through `Sized.size`, linear, tail recursive
+  43:24  self.inner.size(): tail call through an interface; `recur` cannot pick the class
+Counter.count: direct recursion, linear, tail recursive
+  51:16  self.count( ...: tail call; `recur` would make it a loop

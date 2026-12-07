@@ -1,0 +1,75 @@
+// The kinds of recursion `whope inspect --recursion` tells apart.
+
+// Linear, not tail recursive: the multiplication waits for the call.
+fn factorial(n: int) -> int {
+    if n <= 1 { return 1 }
+    return n * factorial(n - 1)
+}
+
+// Tail recursive: nothing is left to do, so `recur` could make it a loop.
+fn sum_to(n: int, acc: int = 0) -> int = if n == 0 { acc } else { sum_to(n - 1, acc + n) }
+
+// Branching: two calls on the same path.
+fn fib(n: int) -> int = match n {
+    0 | 1 => n
+    _ => fib(n - 1) + fib(n - 2)
+}
+
+// One call per path, even with two call sites.
+fn steps(n: int) -> int {
+    if n % 2 == 0 { return steps(n / 2) + 1 }
+    if n == 1 { return 0 }
+    return steps(3 * n + 1) + 1
+}
+
+// A loop with `recur`: no stack.
+fn gcd(a: int, b: int) -> int = match b {
+    0 => a
+    _ => recur(b, a % b)
+}
+
+// Mutual recursion: tail calls, but to another function.
+fn is_even(n: int) -> bool = if n == 0 { true } else { is_odd(n - 1) }
+fn is_odd(n: int) -> bool = if n == 0 { false } else { is_even(n - 1) }
+
+// A call whose value is stored, a call in a loop, a pending `defer`.
+fn depth(n: int) -> int {
+    if n == 0 { return 0 }
+    let below = depth(n - 1)
+    return below + 1
+}
+
+fn walk(n: int) {
+    for i in 0..n {
+        walk(i)
+    }
+}
+
+fn first(n: int) -> int {
+    while n > 0 {
+        return first(n - 1)
+    }
+    return 0
+}
+
+fn noisy(n: int) {
+    defer { print("leaving {n}") }
+    if n > 0 { noisy(n - 1) }
+}
+
+// Optional results and `?` are pending work too.
+fn find(n: int) -> ?int {
+    if n > 10 { return none }
+    if n == 7 { return n }
+    let next = find(n + 1)?
+    return next
+}
+
+fn not_recursive(x: int) -> int = x + 1
+
+fn main() {
+    print(factorial(5), sum_to(10), fib(10), steps(27), gcd(12, 18), is_even(10), depth(3), first(3))
+    walk(3)
+    noisy(2)
+    print(find(1) ?? -1, not_recursive(1))
+}

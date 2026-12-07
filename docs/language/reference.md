@@ -102,6 +102,10 @@ fn main() {
   made while computing the arguments are released before the jump.
 - In a method, `self` stays the same. Only the current function can be restarted; mutual recursion is not covered.
   `recur` promises a constant stack, not that the function ends.
+- `whope inspect <file.wh> --recursion` lists the functions that recurse (directly, with others, or through an
+  interface method), whether each is linear or branching and tail recursive, and for every recursive call whether
+  it is a tail call or what is still pending when it returns (an operator, storing the value, a loop, a `defer`,
+  releasing an object). It says when `recur` would turn a tail call into a loop, and why not when it cannot.
 
 ### Structs
 

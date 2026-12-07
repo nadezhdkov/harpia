@@ -3,6 +3,7 @@
 //! - `tests/lexer/*.tokens`: `whope inspect --tokens`, errors included;
 //! - `tests/parser/*.ast`: `whope inspect --ast`;
 //! - `tests/check/*.hir`: `whope inspect --hir`, the checked program or its errors;
+//! - `tests/recursion/*.rec`: `whope inspect --recursion`, the recursion report or the errors;
 //! - `tests/run/*.out`: what the compiled program prints. When it fails, the
 //!   file also holds its error output and exit code. A `.in` file next to the
 //!   program is its standard input. Programs run in a temporary directory.
@@ -94,6 +95,11 @@ fn check_golden_files() {
     check_golden("tests/check", "hir", Stage::Hir);
 }
 
+#[test]
+fn recursion_golden_files() {
+    check_golden("tests/recursion", "rec", Stage::Recursion);
+}
+
 /// Compiles each program with the C compiler, runs it and records its output.
 #[test]
 fn run_golden_files() {
@@ -162,29 +168,35 @@ fn examples_parse_without_errors() {
 }
 
 /// Half-typed code is the normal state of a file in an editor: the parser and
-/// the checker must never panic or hang on it, wherever the text stops.
+/// the checker must never panic or hang on it, wherever the text stops. When
+/// what is left checks, the recursion report must not panic either.
 #[test]
 fn compiler_survives_every_truncation() {
     let mut inputs = wh_files(&root().join("tests/parser"));
     inputs.extend(wh_files(&root().join("tests/check")));
+    inputs.extend(wh_files(&root().join("tests/recursion")));
     inputs.extend(wh_files(&root().join("tests/run")));
     inputs.extend(wh_files(&root().join("examples")));
     for path in inputs {
         let text = fs::read_to_string(&path).unwrap();
         for (end, _) in text.char_indices() {
             let parsed = parser::parse(&text[..end]);
-            let _ = whope::sema::check(&parsed.program);
+            if let Some(program) = whope::sema::check(&parsed.program).program {
+                let _ = whope::recursion::report(&program, &SourceFile::new("t.wh", &text[..end]));
+            }
         }
     }
 }
 
-/// Every program that checks must also produce C, without panicking.
+/// Every program that checks must also produce C and a recursion report, without panicking.
 #[test]
 fn checked_programs_emit_c() {
     let mut inputs = wh_files(&root().join("tests/check"));
     inputs.extend(wh_files(&root().join("tests/run")));
+    inputs.extend(wh_files(&root().join("examples")));
     for path in inputs {
         let _ = driver::compile_to_c(&load(&path));
+        let _ = inspect::report(&load(&path), Stage::Recursion);
     }
 }
 

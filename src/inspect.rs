@@ -8,6 +8,7 @@ use crate::driver;
 use crate::hir_print;
 use crate::lexer;
 use crate::parser;
+use crate::recursion;
 use crate::span::SourceFile;
 use crate::token::Token;
 
@@ -17,6 +18,8 @@ pub enum Stage {
     Ast,
     Hir,
     C,
+    /// Which functions recurse, and what is pending after each recursive call.
+    Recursion,
 }
 
 impl Stage {
@@ -26,6 +29,7 @@ impl Stage {
             "--ast" => Some(Stage::Ast),
             "--hir" => Some(Stage::Hir),
             "--emit-c" => Some(Stage::C),
+            "--recursion" => Some(Stage::Recursion),
             _ => None,
         }
     }
@@ -55,6 +59,16 @@ pub fn inspect(file: &SourceFile, stage: Stage) -> Inspection {
         Stage::Hir => match driver::check(file) {
             Ok(program) => Inspection {
                 output: hir_print::print_program(&program),
+                diagnostics: vec![],
+            },
+            Err(diagnostics) => Inspection {
+                output: String::new(),
+                diagnostics,
+            },
+        },
+        Stage::Recursion => match driver::check(file) {
+            Ok(program) => Inspection {
+                output: recursion::report(&program, file),
                 diagnostics: vec![],
             },
             Err(diagnostics) => Inspection {

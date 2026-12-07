@@ -22,12 +22,21 @@ usage:
         --ast       the syntax tree
         --hir       the checked program, with types
         --emit-c    the generated C
+        --recursion which functions recurse, and what is left to do after each call
     whope --version                       print the version
 
 The C compiler is $WHOPE_CC, else $CC, else cc, clang or gcc; $WHOPE_CFLAGS adds flags to it.
 ";
 
-const STAGES: &[&str] = &["--tokens", "--ast", "--hir", "--emit-c", "--ir", "--asm"];
+const STAGES: &[&str] = &[
+    "--tokens",
+    "--ast",
+    "--hir",
+    "--emit-c",
+    "--recursion",
+    "--ir",
+    "--asm",
+];
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -198,14 +207,14 @@ fn inspect_command(args: &[String]) -> ExitCode {
 
     let Some(path) = path else {
         eprintln!(
-            "error: missing file\n\nusage: whope inspect <file.wh> --tokens|--ast|--hir|--emit-c"
+            "error: missing file\n\nusage: whope inspect <file.wh> --tokens|--ast|--hir|--emit-c|--recursion"
         );
         return ExitCode::from(2);
     };
     let flag = stage.unwrap_or("--tokens");
     let Some(stage) = Stage::from_flag(flag) else {
         eprintln!(
-            "error: `{flag}` is not available yet; this version has --tokens, --ast, --hir and --emit-c"
+            "error: `{flag}` is not available yet; this version has --tokens, --ast, --hir, --emit-c and --recursion"
         );
         return ExitCode::from(2);
     };

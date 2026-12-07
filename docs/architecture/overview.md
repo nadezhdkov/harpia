@@ -17,7 +17,10 @@ source ──lexer──▶ tokens ──parser──▶ AST ──sema──▶
 | Driver | `src/driver.rs`, `src/main.rs` | The pipeline, the C compiler call and the `whope` command. |
 
 Support: `diagnostic.rs` (error codes and rendering), `span.rs` (byte spans, lines and columns),
-`ast_print.rs`, `hir_print.rs`, `tree.rs` and `inspect.rs` (the output of `whope inspect`).
+`ast_print.rs`, `hir_print.rs`, `tree.rs` and `inspect.rs` (the output of `whope inspect`). `recursion.rs` reads
+the HIR for `whope inspect --recursion`: it builds the call graph, finds the groups of functions that call each
+other, and walks each recursive function with the checker's notion of tail position to say what is pending after
+each call.
 
 ## Platforms
 

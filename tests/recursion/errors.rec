@@ -1,0 +1,6 @@
+error[E0255]: `recur` must be the last thing the function does
+ --> tests/recursion/errors.wh:2:31
+  |
+2 | fn count(n: int) -> int = 1 + recur(n - 1)
+  |                               ^^^^^^^^^^^^
+  = help: nothing may use its value and no loop may hold it; carry the result in an extra parameter (an accumulator): `recur(n - 1, acc * n)`
