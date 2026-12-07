@@ -20,6 +20,7 @@ fn ratio(a: float, b: float) -> !float {
 
 fn main() -> !void {
     let name = find_user(1)?.name ?? "unknown" // `?.` chains, `??` falls back
+    print(name)
     if let user = find_user(1) { // `if let` unwraps
         print(user.name)
     }

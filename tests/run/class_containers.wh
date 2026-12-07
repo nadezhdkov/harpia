@@ -61,8 +61,10 @@ fn main() {
     print("-- enum and optional")
     var s = Slot.Full(Box(value: 30))
     s = Slot.Empty
+    let _ = s
     var o: ?Pair = Pair(a: Box(value: 31), b: 0)
     o = none
+    let _ = o
     let shelf = Shelf(items: [Box(value: 32)], tag: Box(value: 33))
     print(shelf.items.len)
     print("-- class field")

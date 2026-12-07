@@ -22,6 +22,7 @@ fn pass(n: Node) -> Node = n
 fn main() {
     print("start")
     let a = Node("a")
+    let _ = a
     if true {
         let b = Node("b")
         print(b.describe())
@@ -29,6 +30,7 @@ fn main() {
     print("after b")
     var c = Node("c")
     c = Node("c2")
+    let _ = c
     print("after c")
     let d = pass(make("d"))
     print(d.describe())
@@ -41,11 +43,13 @@ fn main() {
     print(child.parent?.name, parent.next?.name)
     for i in 0..2 {
         let t = Node("loop")
+        let _ = t
         if i == 0 { continue }
         print("end of iteration")
     }
     var e: ?Node = Node("e")
     e = none
+    let _ = e
     print("e gone")
     let lone = Node("lone")
     let w = Node("w")

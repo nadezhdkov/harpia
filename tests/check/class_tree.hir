@@ -133,6 +133,7 @@ Fn main()
   While
     Cond(<:bool(i, 2))
     Let tmp: Tree(Tree(value: +:int(70, i)))
+    tmp
     Assign i(+:int(i, 1))
     If:void
       Cond(==:bool(i, 1))

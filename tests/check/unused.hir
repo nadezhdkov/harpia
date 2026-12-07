@@ -1,0 +1,45 @@
+Struct Point
+  x: int
+  y: int
+
+Enum Shape
+  Circle(r: float)
+  Rect(w: float, h: float)
+  Dot
+
+Fn area(s: Shape) -> float
+  Return
+    Match:float
+      On(s)
+      Arm Shape.Circle(r) => *:float(*:float(3.0, r), r)
+      Arm Shape.Rect(w, _) => w
+      Arm Shape.Dot => 0.0
+
+Fn main()
+  Let total: int(3)
+  Var count: int(0)
+  Assign count(+:int(count, total))
+  print(count, sep(" "), end("\n"))
+  Var p: Point(Point(x: 1, y: 2))
+  Assign p.x(5)
+  For _
+    ..(0, 3)
+    print("tick", sep(" "), end("\n"))
+  For i
+    ..(0, 3)
+    print(i, sep(" "), end("\n"))
+  ForEach i, x
+    In(list:[]int(10, 20))
+    print(i, x, sep(" "), end("\n"))
+  Let step: int(2)
+  Let add: fn(int) -> int(lambda main.lambda1:fn(int) -> int(step))
+  print
+    call value:int(add, 1)
+    math_sqrt:float(4.0)
+    call area:float(Shape.Dot)
+    sep(" ")
+    end("\n")
+  total
+
+Fn main.lambda1(n: int) -> int
+  Return(+:int(n, step))

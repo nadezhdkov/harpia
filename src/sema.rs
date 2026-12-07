@@ -529,6 +529,9 @@ struct Ctx {
     unsafe_depth: usize,
     recurs: Vec<Span>,
     for_vars: std::collections::HashSet<LocalId>,
+    /// Variables the programmer wrote in the function being checked (name, where), and the ones read so far.
+    tracked: Vec<(LocalId, String, Span)>,
+    read: std::collections::HashSet<LocalId>,
     self_local: Option<LocalId>,
     local_defs: HashMap<LocalId, (Span, String)>,
     /// For a lambda: each variable it captured, as (the local of the function around it, its own local).
@@ -585,6 +588,9 @@ struct Checker {
     interface_names: Vec<String>,
     /// The standard library modules the program imported (`math` for `import std.math`).
     modules: std::collections::HashSet<String>,
+    /// Where each `import std.x` is written, and which of those modules the program used.
+    module_imports: Vec<(String, Span)>,
+    modules_used: std::cell::RefCell<std::collections::HashSet<String>>,
     /// The method of an interface, as a function that dispatches on the class.
     interface_stubs: HashMap<(usize, String), usize>,
     /// Set once every method is declared; constraints on interfaces wait for it.
@@ -614,6 +620,9 @@ struct Checker {
     recurs: Vec<Span>,
     /// Locals that are the variable of a `for` loop.
     for_vars: std::collections::HashSet<LocalId>,
+    /// Variables the programmer wrote in the function being checked (name, where), and the ones read so far.
+    tracked: Vec<(LocalId, String, Span)>,
+    read: std::collections::HashSet<LocalId>,
     /// The `self` of the method being checked.
     self_local: Option<LocalId>,
     /// The variables a lambda being checked has captured so far, as (outer local, own local).
@@ -626,6 +635,8 @@ struct Checker {
     /// Lambdas, already checked, by the id they were given: they join the program's functions.
     lifted: HashMap<usize, Function>,
     lambda_count: usize,
+    /// Unused variables already reported, by span: a generic function is checked once per instance.
+    unused_reported: std::collections::HashSet<(usize, usize)>,
     /// The lambda made for a function used as a value, by the function.
     fn_values: HashMap<usize, usize>,
 }
@@ -1515,6 +1526,7 @@ impl Checker {
             }
             checked.insert(pending.id, function);
         }
+        self.report_unused_imports();
         // The lambdas, and the functions used as values, are functions of the program.
         checked.extend(std::mem::take(&mut self.lifted));
         // Instances made while checking bodies can hold themselves too.
@@ -2647,6 +2659,9 @@ impl Checker {
         span: Span,
     ) -> LocalId {
         let local = self.new_local(name, ty, mutable);
+        if kind != "param" {
+            self.tracked.push((local, name.to_string(), span));
+        }
         let detail = format!("{kind} {name}: {}", self.tn(ty));
         self.symbols.push(Symbol {
             span,
@@ -2674,10 +2689,30 @@ impl Checker {
         std::mem::swap(&mut self.unsafe_depth, &mut ctx.unsafe_depth);
         std::mem::swap(&mut self.recurs, &mut ctx.recurs);
         std::mem::swap(&mut self.for_vars, &mut ctx.for_vars);
+        std::mem::swap(&mut self.tracked, &mut ctx.tracked);
+        std::mem::swap(&mut self.read, &mut ctx.read);
         std::mem::swap(&mut self.self_local, &mut ctx.self_local);
         std::mem::swap(&mut self.local_defs, &mut ctx.local_defs);
         std::mem::swap(&mut self.captures, &mut ctx.captures);
         std::mem::swap(&mut self.infer_ret, &mut ctx.infer_ret);
+    }
+
+    /// Reports the variables of the function or lambda just checked that nothing reads. `errors_before` is how many
+    /// diagnostics there were when it started: with a mistake in it, a read may have been missed, so nothing is said.
+    fn report_unused(&mut self, errors_before: usize) {
+        let tracked = std::mem::take(&mut self.tracked);
+        if self.diagnostics.len() != errors_before {
+            return;
+        }
+        for (local, name, span) in tracked {
+            if self.read.contains(&local) || !self.unused_reported.insert((span.start, span.end)) {
+                continue;
+            }
+            self.report(
+                Diagnostic::error("E0333", format!("`{name}` is never used"), span)
+                    .with_help("read it, remove it, or ignore the value on purpose: `let _ = ...`, `for _ in ...`, `_` in a pattern"),
+            );
+        }
     }
 
     /// The local of the function being checked that holds `name` (`self` too): a variable of its own, or, in a
@@ -2690,6 +2725,7 @@ impl Checker {
         } else if let Some(Binding::Local(local)) =
             self.scopes.iter().rev().find_map(|s| s.get(name)).cloned()
         {
+            self.read.insert(local);
             return Some(local);
         }
         let mut parent = self.frames.pop()?;
@@ -2846,6 +2882,7 @@ impl Checker {
                 .collect(),
             ret: known_ret.unwrap_or(Type::Error),
         });
+        let errors_before = self.diagnostics.len();
         let mut parent = Ctx::default();
         self.swap_ctx(&mut parent);
         self.frames.push(parent);
@@ -2879,6 +2916,7 @@ impl Checker {
             Stmt::Return(Some(value))
         };
 
+        self.report_unused(errors_before);
         let mut lambda = self
             .frames
             .pop()
@@ -3120,6 +3158,9 @@ impl Checker {
 
     fn check_fn(&mut self, id: usize, decl: &ast::FnDecl, env: HashMap<String, Type>) -> Function {
         self.type_env = env;
+        let errors_before = self.diagnostics.len();
+        self.tracked.clear();
+        self.read.clear();
         let sig = self.functions[id].clone();
         self.locals = Vec::new();
         self.local_defs.clear();
@@ -3213,6 +3254,7 @@ impl Checker {
 
         let uses_recur = !self.recurs.is_empty();
         self.check_recurs(&body, &params);
+        self.report_unused(errors_before);
         Function {
             name: sig.name,
             receiver: sig.receiver,
@@ -7649,6 +7691,26 @@ impl Checker {
         std("fmt_pad", vec![text, int(width), int(align), fill])
     }
 
+    /// An `import std.x` that no `x.name` uses. With other mistakes in the program, a use may have been missed.
+    fn report_unused_imports(&mut self) {
+        if !self.diagnostics.is_empty() {
+            return;
+        }
+        let used = self.modules_used.borrow().clone();
+        for (module, span) in std::mem::take(&mut self.module_imports) {
+            if !used.contains(&module) {
+                self.report(
+                    Diagnostic::error(
+                        "E0334",
+                        format!("the import `std.{module}` is never used"),
+                        span,
+                    )
+                    .with_help(format!("use `{module}.name`, or remove the import")),
+                );
+            }
+        }
+    }
+
     /// `import std.math`: the module becomes a name (`math`) for `math.sqrt(x)`.
     fn import(&mut self, import: &ast::Import) {
         let path = import.path.as_str();
@@ -7670,6 +7732,7 @@ impl Checker {
         };
         if STD_MODULES.contains(&module) {
             self.modules.insert(module.to_string());
+            self.module_imports.push((module.to_string(), import.span));
         } else if STD_LATER.contains(&module) {
             self.unsupported(&format!("`std.{module}` is"), 6, import.span);
         } else {
@@ -7690,6 +7753,7 @@ impl Checker {
     fn module_of(&self, base: &ast::Expr) -> Option<String> {
         match &base.kind {
             ast::ExprKind::Name(n) if self.lookup(n).is_none() && self.modules.contains(n) => {
+                self.modules_used.borrow_mut().insert(n.clone());
                 Some(n.clone())
             }
             _ => None,
@@ -7918,6 +7982,7 @@ impl Checker {
         match binding {
             Some(Binding::Outer) => unreachable!("a captured variable is a local of the lambda"),
             Some(Binding::Local(local)) => {
+                self.read.insert(local);
                 if let Some((def, detail)) = self.local_defs.get(&local) {
                     self.symbols.push(Symbol {
                         span,

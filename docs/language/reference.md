@@ -29,6 +29,11 @@ fn main() {
 - `let _ = value` computes the value and throws it away: for a result ignored on purpose, such as an error
   (`let _ = fs.remove(path)`). `let _: T = value` also checks the type. The value must exist (E0214), and `var _`
   and `const _` are an error (E0258).
+- **A name that nothing reads is an error** (E0333): a `let`, a `var`, the variable of a `for` and a name bound by a
+  pattern (`Ok(v)`, `if let v = ...`). Only reading counts: `n = 1` and `n += 1` do not, and changing a part of a
+  variable (`p.x = 1`, `xs[0] = 1`) does. To keep a value without a name, write `_`: `let _ = f()`, `for _ in 0..3`,
+  `Shape.Rect(w, _)`. Parameters, top-level names and fields are not checked: they are the interface of a function and
+  of a module. When a function already has another error, its unused names are not reported.
 - Arithmetic on `int` stops the program with a `panic:` message on overflow and on division
   by zero (exit code 101). `float` follows IEEE 754.
 - `+` joins strings; `==` and `<` compare them byte by byte; `"{expr}"` interpolates.
@@ -570,6 +575,9 @@ fn main() {
   (`math.sqrt(-1.0)` is `NaN`); `math.abs` of the smallest `int` and `clamp` with `lo > hi` stop the program.
 - An unknown module is E0252, an unknown member E0253. `std.json`, `std.net` and the other planned
   modules, and imports of packages or files (`import ./api`), are reported as `E0299`.
+- **An import that nothing uses is an error** (E0334), for `std` modules and for files and folders alike. `Duration`
+  is built in, so `import std.time` is only needed for `time.clock()`. A `std` import is checked across the whole
+  program, not file by file. With other errors the imports are not reported.
 
 ### `std.io` and `std.fs`
 

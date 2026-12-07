@@ -480,6 +480,7 @@ fn main() {
     }
     let after = 2
     print(after)
+    let _ = s
 }
 ";
 

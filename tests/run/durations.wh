@@ -1,4 +1,3 @@
-import std.time
 
 const TIMEOUT = 2min
 
