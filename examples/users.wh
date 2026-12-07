@@ -1,0 +1,36 @@
+// The whope way: missing values and failures are in the types, and tests sit next to the code.
+
+struct User {
+    name: string
+    age: int
+}
+
+// Might be missing: the type says so, and the caller must check.
+fn find(users: []User, name: string) -> ?User {
+    for u in users {
+        if u.name == name { return u }
+    }
+    return none
+}
+
+// Might fail: the error is part of the type, not an exception.
+fn average_age(users: []User) -> !float {
+    if users.len == 0 { return error("no users") }
+    var total = 0
+    for u in users { total += u.age }
+    return float(total) / float(users.len)
+}
+
+fn main() -> !void {
+    let users = [User(name: "Ana", age: 20), User(name: "Bia", age: 31)]
+    if let bia = find(users, "Bia") {
+        print("{bia.name} is {bia.age}")
+    }
+    let average = average_age(users)?    // `?` passes the error up
+    print("average age: {average:.1}")
+}
+
+@test
+fn nobody_is_found_in_an_empty_list() {
+    assert_eq(find([], "Ana"), none)
+}

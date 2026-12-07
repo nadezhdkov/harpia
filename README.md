@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h3 align="center">As easy to learn as Go, with Swift-style memory management and Rust-style enums and errors.<br>Write <code>.wh</code>, get a native executable.</h3>
+<h3 align="center">A small, strict language that compiles to native code.<br>Learn it in an afternoon; let the compiler catch the rest.</h3>
 
 <p align="center">
   <a href="#quick-start">Quick start</a>&nbsp;·&nbsp;
@@ -17,24 +17,84 @@
 
 <p align="center">
   <a href="https://github.com/nadezhdkov/whope/actions/workflows/ci.yml"><img src="https://github.com/nadezhdkov/whope/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/status-phase%206%20done-38bdf8" alt="Status: phase 6 done">
+  <img src="https://img.shields.io/badge/status-phase%207%20in%20progress-38bdf8" alt="Status: phase 7 in progress">
   <img src="https://img.shields.io/badge/rust-%E2%89%A5%201.85-dea584?logo=rust&logoColor=white" alt="Rust 1.85 or later">
   <img src="https://img.shields.io/badge/backend-C11-64748b" alt="Backend: C11">
   <img src="https://img.shields.io/badge/ARC-no%20GC-34d399" alt="Reference counted, no garbage collector">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-a78bfa" alt="License: MIT"></a>
 </p>
 
-whope is a **statically typed, compiled language** written as a Rust compiler: `.wh` source goes to C, and the
-system C compiler makes the executable. It has a small syntax, no garbage collector (classes are reference counted),
-enums with `match`, optionals and errors as types (`?T`, `!T`), generics, interfaces, and a C ABI planned for
-working with C, Rust, Go, Python, Java and Kotlin.
+whope is a statically typed language for programs that should be **easy to write, hard to get wrong and plain to
+run**: command-line tools, services and libraries. A `.wh` file compiles to readable C, and the system C compiler
+turns it into a native executable with no virtual machine and no garbage collector.
+
+```whope
+struct User {
+    name: string
+    age: int
+}
+
+// Might be missing: the type says so, and the caller must check.
+fn find(users: []User, name: string) -> ?User {
+    for u in users {
+        if u.name == name { return u }
+    }
+    return none
+}
+
+// Might fail: the error is part of the type, not an exception.
+fn average_age(users: []User) -> !float {
+    if users.len == 0 { return error("no users") }
+    var total = 0
+    for u in users { total += u.age }
+    return float(total) / float(users.len)
+}
+
+fn main() -> !void {
+    let users = [User(name: "Ana", age: 20), User(name: "Bia", age: 31)]
+    if let bia = find(users, "Bia") {
+        print("{bia.name} is {bia.age}")
+    }
+    let average = average_age(users)?    // `?` passes the error up
+    print("average age: {average:.1}")
+}
+
+@test
+fn nobody_is_found_in_an_empty_list() {
+    assert_eq(find([], "Ana"), none)
+}
+```
+
+## What whope stands for
+
+1. **Learnable in an afternoon.** A small syntax with one clear way to do common things. `print`, `input`, lists,
+   maps and string interpolation need no imports, so a first program is a few lines and reads like what it does.
+2. **Nothing hidden in a signature.** There is no `null` and there are no exceptions. A value that may be missing
+   is a `?T`, an operation that may fail returns a `!T`, and `match` must cover every case. Reading a function's
+   type tells you what can go wrong.
+3. **Mistakes stop the program; they never corrupt it.** Integer overflow, division by zero and an index out of
+   range end the program with a clear `panic:` message. The generated C is kept free of undefined behaviour, and
+   CI runs the test programs under AddressSanitizer, UBSan and leak detection.
+4. **Memory you can predict.** Structs, enums, lists and maps are values, copied when assigned. Classes are
+   references counted at run time (ARC), so an object is freed, and its `deinit` runs, at a moment you can point
+   to. There is no collector and no pause.
+5. **A compiler you can look inside.** `whope inspect` prints every stage (tokens, syntax tree, typed program,
+   generated C), and every error has a code, a precise location and a hint about what to do.
+6. **Promises the compiler can check.** A feature exists when the compiler can verify it: `recur` guarantees a
+   constant stack or reports why it cannot, `@test` functions are checked like any code, and the planned
+   `Secret[T]` makes printing a password a compile error rather than a code-review comment.
+
+**What whope is not:** it has no class inheritance (interfaces instead), no garbage collector, virtual machine or
+JIT, no `null`, no exceptions and no macros that rewrite code. And it is not ready for production yet: the language
+is built in public, phase by phase, and the [roadmap](docs/roadmap.md) says what works today.
 
 > [!NOTE]
-> **Status: roadmap phases 1 to 6 done.** The compiler handles real programs today: variables, functions,
-> control flow, structs, enums and `match`, optionals and errors, generics and interfaces, lists, maps and sets,
-> classes with reference counting, interfaces as value types, string methods, indexing and formats, durations, and the `std.math`, `std.io`, `std.fs` and `std.time` modules. The parser already reads the
-> whole language; what the compiler does not support yet is reported as `E0299`, naming the roadmap phase that
-> brings it. Details: [language reference](docs/language/reference.md).
+> **Status: roadmap phases 1 to 6 are done, and phase 7 (tools) is in progress.** The compiler handles real
+> programs today: structs, enums and `match`, optionals and errors, generics and interfaces, lists, maps and sets,
+> classes with reference counting, string methods and formats, durations, `std.math`, `std.io`, `std.fs` and
+> `std.time`, structured recursion with `recur`, and `whope test`. The parser already reads the whole language;
+> what the compiler does not support yet is reported as `E0299`, naming the phase that brings it. Details:
+> [language reference](docs/language/reference.md).
 
 ## Quick start
 
@@ -56,7 +116,7 @@ on Windows (MSVC's `cl` is not supported). CI runs the tests on all three system
 
 ## The language
 
-A taste of what compiles today ([`examples/tour.wh`](examples/tour.wh)):
+A longer tour, with enums, classes and collections, is in [`examples/tour.wh`](examples/tour.wh):
 
 ```whope
 enum Shape {
@@ -88,12 +148,7 @@ fn main() {
 }
 ```
 
-- **Values and references.** Structs, enums, lists and maps are values, copied on assignment. Classes are
-  references to heap objects counted by ARC: `init`, `deinit`, and `weak` fields for back links.
-- **Errors are types.** `?T` for a value that may be missing, `!T` for one that may fail, `?` to pass either up.
-- **Safe by default.** Integer overflow, division by zero and out-of-range indexes stop the program with a
-  `panic:` message, and the compiler keeps the generated C free of undefined behaviour.
-- **Helpful errors.** Every error has a code, a location and, when possible, a hint.
+Errors explain themselves:
 
 ```text
 error[E0201]: cannot add `int` and `float`
@@ -103,6 +158,8 @@ error[E0201]: cannot add `int` and `float`
   |                 ^^^^^^^
   = help: convert one side so both match: `float(x)` or `int(x)`
 ```
+
+Everything the compiler accepts today is in the [language reference](docs/language/reference.md).
 
 ## The compiler
 
@@ -169,17 +226,6 @@ fib: direct recursion, branching (more than one call per step), not tail recursi
   15:23  fib(n - 2): not a tail call; pending: `+`
 ```
 
-Errors carry a code, a location and a hint:
-
-```text
-error[E0201]: cannot add `int` and `float`
- --> bad.wh:2:17
-  |
-2 |     let total = 1 + 2.5
-  |                 ^^^^^^^
-  = help: convert one side so both match: `float(x)` or `int(x)`
-```
-
 </details>
 
 ## Meet Hope
@@ -211,7 +257,8 @@ the two differ, the English one is right, and the Portuguese one should be fixed
 
 Phases 1 to 6 are done: foundations, a minimal compiler, control flow, composite types, the runtime (lists,
 maps, classes with ARC, interfaces) and the first standard library (strings, math, files, input and output, time).
-Structured recursion has `recur` and `whope inspect --recursion`; next come tools, interop, concurrency,
-metaprogramming and production hardening.
+Structured recursion has `recur` and `whope inspect --recursion`. Phase 7, the tools, is in progress: `whope test`
+is done, and the formatter, projects and a language server come next. After them: interop with C, concurrency,
+metaprogramming, protected secrets and production hardening.
 
 The full plan, with the parts of each phase and their status, is in [docs/roadmap.md](docs/roadmap.md).
