@@ -1,0 +1,18 @@
+class Box {
+    v: int
+}
+
+fn make() -> []int = [1, 2, 3]
+
+fn fail() -> !int {
+    return error("no")
+}
+
+fn main() {
+    let _ = make()
+    let _ = fail()
+    let _: int = 5
+    let _ = Box(v: 1)
+    let _ = "text {1}"
+    let _: ?int = none
+}

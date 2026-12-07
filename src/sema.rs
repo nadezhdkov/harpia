@@ -2751,6 +2751,9 @@ impl Checker {
         if let Some(else_block) = &decl.else_block {
             self.unsupported("`let ... else` is", 4, else_block.span);
         }
+        if decl.pattern.kind == ast::PatternKind::Wildcard {
+            return self.discard(decl);
+        }
         let ast::PatternKind::Name(name) = &decl.pattern.kind else {
             self.unsupported("destructuring is", 4, decl.pattern.span);
             self.expr(&decl.value);
@@ -2798,6 +2801,38 @@ impl Checker {
         }
         let local = self.new_local(name, ty, decl.kind == LetKind::Var);
         Some(Stmt::Let { local, value })
+    }
+
+    /// `let _ = value`: the value is computed and thrown away, as when a result is ignored on purpose
+    /// (`let _ = fs.remove(path)`). Nothing is declared.
+    fn discard(&mut self, decl: &ast::LetDecl) -> Option<Stmt> {
+        let mut value = self.expr(&decl.value);
+        if decl.kind != LetKind::Let {
+            let word = if decl.kind == LetKind::Var {
+                "var"
+            } else {
+                "const"
+            };
+            self.report(
+                Diagnostic::error(
+                    "E0258",
+                    format!("`{word} _` declares nothing"),
+                    decl.pattern.span,
+                )
+                .with_help("to ignore a value, write `let _ = value`"),
+            );
+            return None;
+        }
+        let declared = decl.ty.as_ref().map(|ty| self.resolve_type(ty));
+        let has_value = (declared.is_some()
+            && matches!(value.ty, Type::NoneLit | Type::EmptyList | Type::EmptyMap))
+            || self.expect_value(&value);
+        if let Some(declared) = declared {
+            value = self.coerce(value, declared, "the value");
+        } else if !has_value {
+            return None;
+        }
+        Some(Stmt::Expr(value))
     }
 
     fn assign(&mut self, target: &ast::Expr, op: ast::AssignOp, value: &ast::Expr) -> Option<Stmt> {

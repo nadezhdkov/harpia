@@ -111,7 +111,7 @@ Features the parser reads but no phase has delivered. The compiler reports each 
 scheduled yet.
 
 - Lambdas and function types, tuples, `char` and the sized number types (`i32`, `u8`, `f32`, ...).
-- Destructuring: `let (a, b) = ...`, `let _ = ...`, `let ... else`, patterns in `for`, assigning several values at
+- Destructuring: `let (a, b) = ...`, `let ... else`, patterns in `for`, assigning several values at
   once, tuple patterns and names in `|` patterns.
 - Generic methods, generic classes, generic interfaces and default methods in interfaces.
 - `init` and `deinit` outside classes.
