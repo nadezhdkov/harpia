@@ -1,0 +1,54 @@
+# Common tasks for the whope compiler. `make help` lists them.
+
+WHOPE := ./target/debug/whope
+FILE  ?= examples/fizzbuzz.wh
+
+.DEFAULT_GOAL := help
+.PHONY: help build release test fmt fmt-check clippy check run tokens ast hir emit-c bless examples clean
+
+help: ## Show this help
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+
+build: ## Build the compiler (debug)
+	cargo build
+
+release: ## Build the compiler (release)
+	cargo build --release
+
+test: ## Run unit and golden tests
+	cargo test
+
+fmt: ## Format the code
+	cargo fmt
+
+fmt-check: ## Check formatting
+	cargo fmt --check
+
+clippy: ## Lint; must be warning-free
+	cargo clippy --all-targets -- -D warnings
+
+check: fmt-check clippy test ## Everything a pull request needs
+
+run: build ## Compile and run FILE (default: examples/fizzbuzz.wh)
+	$(WHOPE) run $(FILE)
+
+tokens: build ## Print the tokens of FILE
+	$(WHOPE) inspect $(FILE) --tokens
+
+ast: build ## Print the AST of FILE
+	$(WHOPE) inspect $(FILE) --ast
+
+hir: build ## Print the HIR of FILE
+	$(WHOPE) inspect $(FILE) --hir
+
+emit-c: build ## Print the C generated for FILE
+	$(WHOPE) inspect $(FILE) --emit-c
+
+bless: ## Regenerate golden files; review `git diff tests/` afterwards
+	WHOPE_BLESS=1 cargo test --test golden
+
+examples: build ## Run every program in examples/ (those reading input get none)
+	@for f in examples/*.wh; do echo "== $$f"; $(WHOPE) run $$f < /dev/null || exit 1; done
+
+clean: ## Remove build output
+	cargo clean
