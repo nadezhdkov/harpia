@@ -679,6 +679,39 @@ fn main() {
   own output and refuses to write it if the tokens are not the ones it read, so formatting never changes what a
   program does.
 
+## Projects
+
+A project is a folder with a `whope.toml` and a `main.wh`.
+
+```text
+$ whope new weather
+created the project `weather`
+
+next:
+    cd weather
+    whope run
+```
+
+```toml
+[package]
+name = "weather"
+version = "0.1.0"
+```
+
+- `whope new <name>` makes the folder, with `whope.toml`, `main.wh` (a hello world) and a `.gitignore` for
+  `target/`. `whope init` does the same in the current folder, named after it (`--name` picks another), and never
+  overwrites a file; it refuses a folder that already has a `whope.toml`.
+- `[package]` needs a `name` (a lowercase letter, then lowercase letters, digits, `_` and `-`) and a `version`
+  (`0.1.0`: three numbers, E0302). `whope = "0.1"` may say which language version the project is written for; only
+  its shape is checked for now. A table or key the manifest does not have is E0301; so is a missing field.
+  `[dependencies]` must be empty: packages from elsewhere are not scheduled (E0299).
+- Inside a project (the folder with the manifest, or any folder below it), the commands that take a file work
+  without one, on the entry file `main.wh`: `whope run` (`whope run -- a b` gives the program arguments),
+  `whope build` (writes `target/<name>`, `.exe` on Windows), `whope check` and `whope test` (`whope test add` runs
+  the tests whose name contains `add`). `whope fmt` formats every `.wh` file of the project except those in `target/`.
+- A name that ends in `.wh` is a file, and the commands then work as before. `whope fmt` also takes folders.
+- Several files in one project (`import ./api`) are the next part of phase 7.
+
 ## Statements and line breaks
 
 A line break ends a statement, except when:

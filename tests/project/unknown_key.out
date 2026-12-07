@@ -1,0 +1,5 @@
+error[E0301]: unknown field `author`, expected one of `name`, `version`, `whope`
+ --> tests/project/unknown_key.toml:4:1
+  |
+4 | author = "ana"
+  | ^^^^^^

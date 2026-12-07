@@ -13,6 +13,7 @@ pub mod hir_print;
 pub mod inspect;
 pub mod lexer;
 pub mod parser;
+pub mod project;
 pub mod recursion;
 pub mod sema;
 pub mod span;

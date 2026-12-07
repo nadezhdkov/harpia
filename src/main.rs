@@ -10,18 +10,21 @@ use whope::diagnostic::Diagnostic;
 use whope::driver::{self, BuildError, WorkDir};
 use whope::formatter::{self, FormatError};
 use whope::inspect::{self, Stage};
+use whope::project::{self, Project, ProjectError};
 use whope::span::SourceFile;
 
 const USAGE: &str = "\
 whope - the whope language compiler
 
 usage:
-    whope run <file.wh> [args...]         compile and run a program
-    whope build <file.wh> [-o <output>]   compile a program to an executable
-    whope check <file.wh>                 report errors without compiling
-    whope test <file.wh> [filter]         run the `@test` functions (those whose name contains filter);
+    whope new <name>                      create a project in a new folder
+    whope init [--name <name>]            make the current folder a project
+    whope run [file.wh] [args...]         compile and run a program (`whope run -- args` runs the project)
+    whope build [file.wh] [-o <output>]   compile a program to an executable
+    whope check [file.wh]                 report errors without compiling
+    whope test [file.wh] [filter]         run the `@test` functions (those whose name contains filter);
         --timeout <seconds>  stop a test that runs longer (default 60, 0 = no limit)
-    whope fmt [--check] <file.wh>...      format files in place (--check: list the unformatted ones, change nothing)
+    whope fmt [--check] [file.wh | folder]...  format files in place (--check: list the unformatted ones, change nothing)
     whope inspect <file.wh> <stage>       print one compiler stage:
         --tokens    the tokens
         --ast       the syntax tree
@@ -30,6 +33,7 @@ usage:
         --recursion which functions recurse, and what is left to do after each call
     whope --version                       print the version
 
+Without a file, run, build, check, test and fmt work on the project: the folder with a `whope.toml`, here or above.
 The C compiler is $WHOPE_CC, else $CC, else cc, clang or gcc; $WHOPE_CFLAGS adds flags to it.
 ";
 
@@ -51,6 +55,8 @@ fn main() -> ExitCode {
         Some("check") => check_command(&args[1..]),
         Some("test") => test_command(&args[1..]),
         Some("fmt") => fmt_command(&args[1..]),
+        Some("new") => new_command(&args[1..]),
+        Some("init") => init_command(&args[1..]),
         Some("inspect") => inspect_command(&args[1..]),
         Some("--version" | "-V") => {
             println!("whope {}", env!("CARGO_PKG_VERSION"));
@@ -103,12 +109,145 @@ fn report_build_error(file: &SourceFile, error: BuildError) -> ExitCode {
     }
 }
 
-fn check_command(args: &[String]) -> ExitCode {
-    let [path] = args else {
-        eprintln!("usage: whope check <file.wh>");
+/// A path as the user would type it: relative to the current directory when it is inside it.
+fn display_path(path: &Path) -> String {
+    let relative = env::current_dir()
+        .and_then(|dir| dir.canonicalize())
+        .ok()
+        .and_then(|dir| path.strip_prefix(dir).ok().map(Path::to_path_buf));
+    relative.as_deref().unwrap_or(path).display().to_string()
+}
+
+/// The project that contains the current directory. On failure the error is already printed.
+fn current_project() -> Option<Project> {
+    let found = env::current_dir()
+        .map_err(|err| {
+            ProjectError::Unreadable(format!("cannot find the current directory: {err}"))
+        })
+        .and_then(|dir| Project::find(&dir));
+    match found {
+        Ok(project) => Some(project),
+        Err(ProjectError::NotFound(dir)) => {
+            eprintln!(
+                "error: there is no `{}` in `{}` or in any folder above it\n\n\
+                 help: name a file (`whope run file.wh`), or create a project with `whope new <name>` or `whope init`",
+                project::MANIFEST,
+                dir.display()
+            );
+            None
+        }
+        Err(ProjectError::Unreadable(message)) => {
+            eprintln!("error: {message}");
+            None
+        }
+        Err(ProjectError::Invalid(file, diagnostics)) => {
+            let _ = report(&file, &diagnostics);
+            None
+        }
+    }
+}
+
+/// The entry file of a project. On failure the error is already printed.
+fn project_entry(project: &Project) -> Option<SourceFile> {
+    let entry = project.entry();
+    if !entry.is_file() {
+        eprintln!(
+            "error: the project `{}` has no `{}`\n\nhelp: create it next to `{}`",
+            project.manifest.name,
+            project::ENTRY,
+            project::MANIFEST
+        );
+        return None;
+    }
+    read_source(&display_path(&entry))
+}
+
+fn new_command(args: &[String]) -> ExitCode {
+    let [name] = args else {
+        eprintln!("usage: whope new <name>");
         return ExitCode::from(2);
     };
-    let Some(file) = read_source(path) else {
+    if !project::valid_name(name) {
+        eprintln!(
+            "error: `{name}` is not a valid package name\n\n\
+             help: start with a lowercase letter, then use lowercase letters, digits, `_` and `-`"
+        );
+        return ExitCode::from(2);
+    }
+    match project::create(Path::new(name), name) {
+        Ok(()) => {
+            println!("created the project `{name}`\n\nnext:\n    cd {name}\n    whope run");
+            ExitCode::SUCCESS
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            eprintln!(
+                "error: `{name}` already exists\n\nhelp: use `whope init` inside an existing folder"
+            );
+            ExitCode::FAILURE
+        }
+        Err(err) => {
+            eprintln!("error: cannot create `{name}`: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn init_command(args: &[String]) -> ExitCode {
+    const USAGE: &str = "usage: whope init [--name <name>]";
+    let name = match args {
+        [] => None,
+        [flag, name] if flag == "--name" => Some(name.clone()),
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let dir = match env::current_dir().and_then(|dir| dir.canonicalize()) {
+        Ok(dir) => dir,
+        Err(err) => {
+            eprintln!("error: cannot find the current directory: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let name = name.unwrap_or_else(|| {
+        dir.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    });
+    if !project::valid_name(&name) {
+        eprintln!(
+            "error: `{name}` is not a valid package name\n\n\
+             help: choose one with `whope init --name <name>`: a lowercase letter, then lowercase letters, digits, `_` and `-`"
+        );
+        return ExitCode::from(2);
+    }
+    match project::initialize(&dir, &name) {
+        Ok(()) => {
+            println!("created the project `{name}` here");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn check_command(args: &[String]) -> ExitCode {
+    let file = match args {
+        [] => {
+            let Some(project) = current_project() else {
+                return ExitCode::FAILURE;
+            };
+            project_entry(&project)
+        }
+        [path] => read_source(path),
+        _ => {
+            eprintln!("usage: whope check [file.wh]");
+            return ExitCode::from(2);
+        }
+    };
+    let Some(file) = file else {
         return ExitCode::FAILURE;
     };
     match driver::check(&file) {
@@ -118,6 +257,7 @@ fn check_command(args: &[String]) -> ExitCode {
 }
 
 fn build_command(args: &[String]) -> ExitCode {
+    const USAGE: &str = "usage: whope build [file.wh] [-o <output>]";
     let mut path = None;
     let mut output = None;
     let mut rest = args.iter();
@@ -131,9 +271,7 @@ fn build_command(args: &[String]) -> ExitCode {
                 }
             },
             flag if flag.starts_with('-') => {
-                eprintln!(
-                    "error: unknown option `{flag}`\n\nusage: whope build <file.wh> [-o <output>]"
-                );
+                eprintln!("error: unknown option `{flag}`\n\n{USAGE}");
                 return ExitCode::from(2);
             }
             file if path.is_none() => path = Some(file.to_string()),
@@ -143,18 +281,32 @@ fn build_command(args: &[String]) -> ExitCode {
             }
         }
     }
-    let Some(path) = path else {
-        eprintln!("usage: whope build <file.wh> [-o <output>]");
-        return ExitCode::from(2);
+    let (file, default_output) = match path {
+        // `hello.wh` builds `hello` (or `hello.exe` on Windows) next to the current directory.
+        Some(path) => {
+            let stem = Path::new(&path).file_stem().unwrap_or_default();
+            let output = PathBuf::from(stem).with_extension(env::consts::EXE_EXTENSION);
+            (read_source(&path), output)
+        }
+        // In a project, `target/<name>`.
+        None => {
+            let Some(project) = current_project() else {
+                return ExitCode::FAILURE;
+            };
+            if let Err(err) = fs::create_dir_all(project.root.join(project::OUTPUT_DIR)) {
+                eprintln!(
+                    "error: cannot create the `{}` folder: {err}",
+                    project::OUTPUT_DIR
+                );
+                return ExitCode::FAILURE;
+            }
+            (project_entry(&project), project.output())
+        }
     };
-    // `hello.wh` builds `hello` (or `hello.exe` on Windows) next to the current directory.
-    let output = output.unwrap_or_else(|| {
-        let stem = Path::new(&path).file_stem().unwrap_or_default();
-        PathBuf::from(stem).with_extension(env::consts::EXE_EXTENSION)
-    });
-    let Some(file) = read_source(&path) else {
+    let Some(file) = file else {
         return ExitCode::FAILURE;
     };
+    let output = output.unwrap_or(default_output);
     match driver::build(&file, &output) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => report_build_error(&file, error),
@@ -162,7 +314,7 @@ fn build_command(args: &[String]) -> ExitCode {
 }
 
 fn test_command(args: &[String]) -> ExitCode {
-    const USAGE: &str = "usage: whope test <file.wh> [filter] [--timeout <seconds>]";
+    const USAGE: &str = "usage: whope test [file.wh] [filter] [--timeout <seconds>]";
     let mut timeout = Some(driver::DEFAULT_TEST_TIMEOUT);
     let mut positional = Vec::new();
     let mut rest = args.iter();
@@ -191,15 +343,27 @@ fn test_command(args: &[String]) -> ExitCode {
             other => positional.push(other),
         }
     }
+    // A name ending in `.wh` is a file; anything else is the filter, and the tests are those of the project.
     let (path, filter) = match positional.as_slice() {
-        [path] => (*path, None),
-        [path, filter] => (*path, Some(*filter)),
+        [] => (None, None),
+        [one] if one.ends_with(".wh") => (Some(*one), None),
+        [one] => (None, Some(*one)),
+        [path, filter] => (Some(*path), Some(*filter)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     };
-    let Some(file) = read_source(path) else {
+    let file = match path {
+        Some(path) => read_source(path),
+        None => {
+            let Some(project) = current_project() else {
+                return ExitCode::FAILURE;
+            };
+            project_entry(&project)
+        }
+    };
+    let Some(file) = file else {
         return ExitCode::FAILURE;
     };
     match driver::run_tests(&file, filter, None, timeout) {
@@ -216,7 +380,7 @@ fn test_command(args: &[String]) -> ExitCode {
 }
 
 fn fmt_command(args: &[String]) -> ExitCode {
-    const USAGE: &str = "usage: whope fmt [--check] <file.wh>...";
+    const USAGE: &str = "usage: whope fmt [--check] [file.wh | folder]...";
     let mut check = false;
     let mut paths = Vec::new();
     for arg in args {
@@ -229,15 +393,31 @@ fn fmt_command(args: &[String]) -> ExitCode {
             path => paths.push(path),
         }
     }
+    // Folders mean every `.wh` file in them; with nothing named, every `.wh` file of the project.
+    let mut files: Vec<String> = Vec::new();
     if paths.is_empty() {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
+        let Some(project) = current_project() else {
+            return ExitCode::FAILURE;
+        };
+        files.extend(project.sources().iter().map(|p| display_path(p)));
     }
+    for path in paths {
+        if Path::new(path).is_dir() {
+            files.extend(
+                project::wh_files_in(Path::new(path))
+                    .iter()
+                    .map(|p| p.display().to_string()),
+            );
+        } else {
+            files.push(path.to_string());
+        }
+    }
+    let paths = files;
 
     let mut failed = false;
     let mut unformatted = 0;
     for path in paths {
-        let Some(file) = read_source(path) else {
+        let Some(file) = read_source(&path) else {
             failed = true;
             continue;
         };
@@ -262,7 +442,7 @@ fn fmt_command(args: &[String]) -> ExitCode {
         unformatted += 1;
         if check {
             println!("{path}: not formatted");
-        } else if let Err(err) = fs::write(path, formatted) {
+        } else if let Err(err) = fs::write(&path, formatted) {
             eprintln!("error: cannot write `{path}`: {err}");
             failed = true;
         } else {
@@ -277,11 +457,22 @@ fn fmt_command(args: &[String]) -> ExitCode {
 }
 
 fn run_command(args: &[String]) -> ExitCode {
-    let Some((path, program_args)) = args.split_first() else {
-        eprintln!("usage: whope run <file.wh> [args...]");
-        return ExitCode::from(2);
+    // `whope run` runs the project; `whope run -- a b` gives it arguments; `whope run file.wh a b` runs a file.
+    let (file, program_args) = match args.split_first() {
+        None => (None, &[][..]),
+        Some((first, rest)) if first == "--" => (None, rest),
+        Some((path, rest)) => (Some(path), rest),
     };
-    let Some(file) = read_source(path) else {
+    let file = match file {
+        Some(path) => read_source(path),
+        None => {
+            let Some(project) = current_project() else {
+                return ExitCode::FAILURE;
+            };
+            project_entry(&project)
+        }
+    };
+    let Some(file) = file else {
         return ExitCode::FAILURE;
     };
     let work = match WorkDir::new() {

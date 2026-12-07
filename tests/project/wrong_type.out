@@ -1,0 +1,5 @@
+error[E0301]: invalid type: integer `3`, expected a string
+ --> tests/project/wrong_type.toml:2:8
+  |
+2 | name = 3
+  |        ^

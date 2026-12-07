@@ -1,0 +1,6 @@
+error[E0299]: dependencies on other packages are not scheduled yet
+ --> tests/project/dependencies.toml:5:1
+  |
+5 | [dependencies]
+  | ^^^^^^^^^^^^^^
+  = help: leave `[dependencies]` empty; the roadmap lists packages under "Not scheduled"

@@ -13,7 +13,7 @@ split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](de
 **Phase 6 is done**: string methods, modules with `std.math`, `std.io` with `std.fs`, string indexing with formats,
 and durations with `std.time`. Structured recursion: `recur` (R1) and `whope inspect --recursion` (R2) are done;
 R3 (`@tailrec`) waits for attributes in phase 10. **Phase 7, the tools, has started**: `whope test` (7a) and
-`whope fmt` (7b) are done; next is the manifest and projects of several files (7c).
+`whope fmt` (7b) and the manifest with `whope new` / `init` (7c) are done; next is importing files (7c2).
 
 ## Phases
 
@@ -73,7 +73,8 @@ not scheduled yet.
 | ---- | ------- | ------ |
 | 7a | `whope test`: `@test fn`, `assert`, `assert_eq`, each test in a process of its own | done |
 | 7b | `whope fmt` and `whope fmt --check`, keeping comments | done |
-| 7c | `whope.toml`, `whope new` / `init`, projects of several files (`import ./api`) | planned |
+| 7c | `whope.toml`, `whope new` / `init`, and the commands on the project when given no file | done |
+| 7c2 | projects of several files: `import ./api`, qualified (`api.fetch`, `api.Client`); a folder is a module | planned |
 | 7d | language server: errors as you type, hover with types, go to definition | planned |
 
 Known limits of 7b, to be lifted later: lines are not wrapped at 100 columns (the formatter keeps the author's line
@@ -113,6 +114,7 @@ scheduled yet.
 - Lambdas and function types, tuples, `char` and the sized number types (`i32`, `u8`, `f32`, ...).
 - Destructuring: `let (a, b) = ...`, `let ... else`, patterns in `for`, assigning several values at
   once, tuple patterns and names in `|` patterns.
+- Dependencies on other packages (`[dependencies]` in `whope.toml`) and a lock file.
 - Generic methods, generic classes, generic interfaces and default methods in interfaces.
 - `init` and `deinit` outside classes.
 - Reading numbers from text (`int("42")`), Unicode-aware `upper` and `lower`.

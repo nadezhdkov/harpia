@@ -6,7 +6,9 @@ cargo test
 
 The golden tests compare `whope inspect` output with the `.tokens`, `.ast`, `.hir` and `.rec` (recursion report,
 `tests/recursion/`) files,
-compare `whope fmt` with the `.out` of each file in `tests/fmt`,
+compare `whope fmt` with the `.out` of each file in `tests/fmt`, and the manifest reader with the `.out` of each
+`.toml` in `tests/project`. `tests/project.rs` runs the `whope` binary on projects in a temporary folder (`new`, `init`,
+and the commands with no file),
 run the `@test` functions of each file in `tests/test` (comparing the report of `whope test` with its `.out`),
 and compile and run each program in `tests/run`, comparing what it prints (and, when it fails,
 its error output and exit code) with the `.out` file. Another test cuts every test program at
