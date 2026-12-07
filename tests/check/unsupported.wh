@@ -1,7 +1,7 @@
 import std.fs
 
-class Point {
-    x: int
+class Box[T] {
+    value: T
 }
 
 interface Container[T] {
@@ -20,5 +20,4 @@ fn main() {
     if let x = pick(true) {
         print(x)
     }
-    let p = Point(x: 1)
 }

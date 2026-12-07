@@ -233,6 +233,27 @@ struct Checker {
 }
 
 /// The place an expression reads, if it reads a local or a field of one.
+/// `init` and `deinit` of a class are methods that the checker writes as `mut fn`.
+fn special_method(
+    name: &str,
+    params: Vec<ast::Param>,
+    body: &ast::Block,
+    span: Span,
+) -> ast::FnDecl {
+    ast::FnDecl {
+        name: ast::Ident {
+            name: name.to_string(),
+            span,
+        },
+        is_mut: true,
+        generics: Vec::new(),
+        params,
+        ret: None,
+        body: Some(ast::FnBody::Block(body.clone())),
+        span,
+    }
+}
+
 /// An expression that computes the same value every time and changes nothing.
 fn is_pure(expr: &Expr) -> bool {
     match &expr.kind {
@@ -651,7 +672,12 @@ impl Checker {
         }
         for item in &program.items {
             if let ast::ItemKind::Struct(decl) = &item.kind
-                && let Some(id) = self.declare_struct(decl)
+                && let Some(id) = self.declare_struct(decl, false)
+            {
+                structs.push((id, decl));
+            }
+            if let ast::ItemKind::Class(decl) = &item.kind
+                && let Some(id) = self.declare_struct(decl, true)
             {
                 structs.push((id, decl));
             }
@@ -696,13 +722,15 @@ impl Checker {
                     }
                 }
                 ast::ItemKind::Const(_) => {}
-                ast::ItemKind::Struct(decl) => {
+                ast::ItemKind::Struct(decl) | ast::ItemKind::Class(decl) => {
                     let Some(&(owner, _)) = structs.iter().find(|(_, d)| std::ptr::eq(*d, decl))
                     else {
                         continue;
                     };
+                    let is_class = self.structs[owner].is_class;
+                    let owner_ty = self.struct_type(owner);
                     for interface in &decl.implements {
-                        implements.push((Type::Struct(owner), interface.clone()));
+                        implements.push((owner_ty, interface.clone()));
                     }
                     for member in &decl.members {
                         if let Some(attr) = member.attrs.first() {
@@ -714,7 +742,7 @@ impl Checker {
                             }
                             ast::MemberKind::Method(method) => {
                                 let receiver = Receiver {
-                                    owner: Type::Struct(owner),
+                                    owner: owner_ty,
                                     mutable: method.is_mut,
                                 };
                                 if let Some(id) = self.declare_fn(method, Some(receiver)) {
@@ -725,23 +753,74 @@ impl Checker {
                                     });
                                 }
                             }
+                            ast::MemberKind::Init { params, body } if is_class => {
+                                if self.structs[owner].init.is_some() {
+                                    self.report(
+                                        Diagnostic::error(
+                                            "E0250",
+                                            "a class has one `init`",
+                                            member.span,
+                                        )
+                                        .with_help("give its parameters defaults instead of writing a second `init`"),
+                                    );
+                                    continue;
+                                }
+                                let method = special_method("init", params.clone(), body, member.span);
+                                let receiver = Receiver {
+                                    owner: owner_ty,
+                                    mutable: true,
+                                };
+                                if let Some(id) = self.declare_fn(&method, Some(receiver)) {
+                                    self.structs[owner].init = Some(id);
+                                    self.pending.push(Pending {
+                                        id,
+                                        decl: method,
+                                        env: HashMap::new(),
+                                    });
+                                    self.check_init_sets_fields(owner, body, member.span);
+                                }
+                            }
+                            ast::MemberKind::Deinit(body) if is_class => {
+                                if self.structs[owner].deinit.is_some() {
+                                    self.report(Diagnostic::error(
+                                        "E0250",
+                                        "a class has one `deinit`",
+                                        member.span,
+                                    ));
+                                    continue;
+                                }
+                                let method = special_method("deinit", Vec::new(), body, member.span);
+                                let receiver = Receiver {
+                                    owner: owner_ty,
+                                    mutable: true,
+                                };
+                                if let Some(id) = self.declare_fn(&method, Some(receiver)) {
+                                    self.structs[owner].deinit = Some(id);
+                                    self.pending.push(Pending {
+                                        id,
+                                        decl: method,
+                                        env: HashMap::new(),
+                                    });
+                                }
+                            }
                             ast::MemberKind::Init { .. } => self.report(
                                 Diagnostic::error("E0299", "`init` in a struct is not supported", member.span)
                                     .with_help(format!(
-                                        "create the value with `{}(field: value, ...)`; `init` arrives with classes in roadmap phase 5",
+                                        "create the value with `{}(field: value, ...)`; `init` belongs to classes",
                                         decl.name.name
                                     )),
                             ),
-                            ast::MemberKind::Deinit(_) => {
-                                self.unsupported("`deinit` is", 5, member.span)
-                            }
+                            ast::MemberKind::Deinit(_) => self.report(
+                                Diagnostic::error(
+                                    "E0251",
+                                    "a struct has no `deinit`",
+                                    member.span,
+                                )
+                                .with_help("structs are values and need no cleanup; `deinit` belongs to classes"),
+                            ),
                             ast::MemberKind::Field(_) => {}
                         }
                     }
-                }
-                ast::ItemKind::Class(decl) => {
-                    self.unsupported("classes are", 5, decl.name.span);
-                    self.unsupported_names.insert(decl.name.name.clone());
                 }
                 ast::ItemKind::Enum(decl) => {
                     let Some(&(owner, _)) = enums.iter().find(|(_, d)| std::ptr::eq(*d, decl))
@@ -837,8 +916,12 @@ impl Checker {
                     .expect("every declared function has a body"),
             );
         }
+        let mut structs = self.structs.clone();
+        for (def, info) in structs.iter_mut().zip(&self.struct_info) {
+            def.defaults = info.defaults.clone();
+        }
         Some(hir::Program {
-            structs: self.structs.clone(),
+            structs,
             enums: self.enums.clone(),
             optionals: self.optionals.clone(),
             results: self.results.clone(),
@@ -850,9 +933,81 @@ impl Checker {
         })
     }
 
+    /// `Type::Struct` or `Type::Class` for the struct table entry `id`.
+    fn struct_type(&self, id: StructId) -> Type {
+        if self.structs[id].is_class {
+            Type::Class(id)
+        } else {
+            Type::Struct(id)
+        }
+    }
+
+    /// Whether changing `place` goes through a reference to an object: that
+    /// change is to the object, which any variable referring to it may do. A
+    /// method that is not `mut fn` still cannot change its own `self`.
+    fn through_reference(&self, place: &Place, method: bool) -> bool {
+        let local = place.local;
+        let mut ty = self.locals[local].ty;
+        for (i, step) in place.steps.iter().enumerate() {
+            if matches!(ty, Type::Class(_)) && !(i == 0 && self.self_local == Some(local)) {
+                return true;
+            }
+            ty = match (step, ty) {
+                (Step::Field(f), Type::Struct(id) | Type::Class(id)) => {
+                    self.structs[id].fields[*f].ty
+                }
+                (Step::Index(_), Type::List(id)) => self.lists[id],
+                (Step::Index(_), Type::Map(id)) => self.maps[id].1,
+                _ => return false,
+            };
+        }
+        method
+            && matches!(ty, Type::Class(_))
+            && !(place.steps.is_empty() && self.self_local == Some(local))
+    }
+
+    /// Every field of a class without a default must be set by `init`, at the
+    /// top of its body: `self.name = name`. Nothing reads a field before then.
+    fn check_init_sets_fields(&mut self, id: StructId, body: &ast::Block, span: Span) {
+        let mut set: Vec<&str> = Vec::new();
+        for stmt in &body.stmts {
+            if let ast::StmtKind::Assign { target, .. } = &stmt.kind
+                && let ast::ExprKind::Field { expr, name, .. } = &target.kind
+                && matches!(expr.kind, ast::ExprKind::SelfValue)
+            {
+                set.push(&name.name);
+            }
+        }
+        let missing: Vec<String> = self.structs[id]
+            .fields
+            .iter()
+            .zip(&self.struct_info[id].defaults)
+            .filter(|(field, default)| {
+                default.is_none() && !field.weak && !set.contains(&field.name.as_str())
+            })
+            .map(|(field, _)| format!("`{}`", field.name))
+            .collect();
+        if !missing.is_empty() {
+            self.report(
+                Diagnostic::error(
+                    "E0246",
+                    format!("`init` does not set {}", missing.join(", ")),
+                    span,
+                )
+                .with_help("set it at the top level of `init` (`self.field = value`) or give the field a default"),
+            );
+        }
+    }
+
     /// Registers a struct's name; its fields come later, once every type name is known.
-    fn declare_struct(&mut self, decl: &ast::TypeDecl) -> Option<StructId> {
+    fn declare_struct(&mut self, decl: &ast::TypeDecl, is_class: bool) -> Option<StructId> {
         let name = &decl.name.name;
+        let word = if is_class { "class" } else { "struct" };
+        if is_class && let Some(generic) = decl.generics.first() {
+            self.unsupported("generic classes are", 5, generic.name.span);
+            self.unsupported_names.insert(name.clone());
+            return None;
+        }
         if !decl.generics.is_empty() {
             self.declare_generic_type(
                 &decl.name,
@@ -864,7 +1019,7 @@ impl Checker {
         let taken = if BUILTIN_TYPES.contains(&name.as_str()) {
             Some(format!("`{name}` is a built-in type"))
         } else if self.struct_ids.contains_key(name) {
-            Some(format!("the struct `{name}` is defined twice"))
+            Some(format!("the {word} `{name}` is defined twice"))
         } else if self.enum_ids.contains_key(name) {
             Some(format!("`{name}` is already the name of an enum"))
         } else if self.name_is_generic_or_interface(name) {
@@ -877,14 +1032,15 @@ impl Checker {
         if let Some(message) = taken {
             self.report(
                 Diagnostic::error("E0213", message, decl.name.span)
-                    .with_help("choose another name for this struct"),
+                    .with_help(format!("choose another name for this {word}")),
             );
             return None;
         }
         let id = self.structs.len();
         self.structs.push(StructDef {
             name: name.clone(),
-            fields: Vec::new(),
+            is_class,
+            ..Default::default()
         });
         self.struct_info.push(StructInfo {
             span: decl.name.span,
@@ -977,6 +1133,7 @@ impl Checker {
                 fields.push(FieldDef {
                     name: param.name.name.clone(),
                     ty,
+                    weak: false,
                 });
                 defaults.push(default);
             }
@@ -993,10 +1150,32 @@ impl Checker {
             let ast::MemberKind::Field(field) = &member.kind else {
                 continue;
             };
-            if field.is_weak {
-                self.unsupported("`weak` fields are", 5, member.span);
-            }
             let ty = self.resolve_type(&field.ty);
+            if field.is_weak {
+                let optional_class =
+                    matches!(ty, Type::Optional(o) if matches!(self.optionals[o], Type::Class(_)));
+                if !self.structs[id].is_class {
+                    self.report(
+                        Diagnostic::error(
+                            "E0248",
+                            "only a class can have `weak` fields",
+                            member.span,
+                        )
+                        .with_help("a struct holds its fields by value; `weak` is for references"),
+                    );
+                } else if !optional_class && ty != Type::Error {
+                    self.report(
+                        Diagnostic::error(
+                            "E0248",
+                            "a `weak` field must be an optional class: `weak parent: ?Node`",
+                            field.ty.span,
+                        )
+                        .with_help(
+                            "it becomes `none` when the object goes away, so it has to be optional",
+                        ),
+                    );
+                }
+            }
             if ty == Type::Void {
                 self.report(Diagnostic::error(
                     "E0202",
@@ -1024,6 +1203,7 @@ impl Checker {
             self.structs[id].fields.push(FieldDef {
                 name: field.name.name.clone(),
                 ty,
+                weak: field.is_weak,
             });
             self.struct_info[id].defaults.push(default);
         }
@@ -1210,7 +1390,7 @@ impl Checker {
                     }
                     name if self.unsupported_names.contains(name) => Type::Error,
                     name if self.struct_ids.contains_key(name) => {
-                        Type::Struct(self.struct_ids[name])
+                        self.struct_type(self.struct_ids[name])
                     }
                     name if self.enum_ids.contains_key(name) => Type::Enum(self.enum_ids[name]),
                     name if self.generic_types.contains_key(name) => {
@@ -1399,7 +1579,7 @@ impl Checker {
         let name = &instance_name.map_or_else(|| decl.name.name.clone(), str::to_string);
         let taken = match receiver {
             Some(Receiver {
-                owner: Type::Struct(owner),
+                owner: Type::Struct(owner) | Type::Class(owner),
                 ..
             }) => {
                 let def = &self.structs[owner];
@@ -1506,7 +1686,7 @@ impl Checker {
         });
         match receiver {
             Some(Receiver {
-                owner: Type::Struct(owner),
+                owner: Type::Struct(owner) | Type::Class(owner),
                 ..
             }) => {
                 self.struct_info[owner].methods.insert(name.clone(), id);
@@ -2243,7 +2423,9 @@ impl Checker {
         for step in &place.steps {
             match step {
                 Step::Field(field) => {
-                    let Type::Struct(id) = ty else { break };
+                    let (Type::Struct(id) | Type::Class(id)) = ty else {
+                        break;
+                    };
                     let def = &self.structs[id].fields[*field];
                     text.push('.');
                     text.push_str(&def.name);
@@ -2272,7 +2454,9 @@ impl Checker {
         for step in &place.steps {
             expr = match step {
                 Step::Field(field) => {
-                    let Type::Struct(id) = expr.ty else { break };
+                    let (Type::Struct(id) | Type::Class(id)) = expr.ty else {
+                        break;
+                    };
                     let ty = self.structs[id].fields[*field].ty;
                     Expr {
                         kind: ExprKind::Field {
@@ -2307,7 +2491,7 @@ impl Checker {
     /// assignment, or by calling the `mut fn` named `method` on it.
     fn check_mutable(&mut self, place: &Place, span: Span, method: Option<&str>) {
         let local = place.local;
-        if self.locals[local].mutable {
+        if self.locals[local].mutable || self.through_reference(place, method.is_some()) {
             return;
         }
         let text = self.place_text(place);
@@ -2601,7 +2785,7 @@ impl Checker {
     /// `value.name`, once `value` is checked.
     fn field_of(&mut self, value: Expr, name: &ast::Ident, span: Span) -> Expr {
         let id = match value.ty {
-            Type::Struct(id) => id,
+            Type::Struct(id) | Type::Class(id) => id,
             Type::Failure if name.name == "message" => {
                 return Expr {
                     kind: ExprKind::Builtin(Builtin::ErrorMessage(Box::new(value))),
@@ -2770,7 +2954,7 @@ impl Checker {
             return self.call_method(func, receiver, base, name, args, span);
         }
         let id = match receiver.ty {
-            Type::Struct(id) => id,
+            Type::Struct(id) | Type::Class(id) => id,
             Type::Error => {
                 check_args(self);
                 return error_expr(span);
@@ -2798,6 +2982,22 @@ impl Checker {
                 return error_expr(span);
             }
         };
+        if matches!(name.name.as_str(), "init" | "deinit") && self.structs[id].is_class {
+            self.report(
+                Diagnostic::error(
+                    "E0247",
+                    format!("`{}` cannot be called", name.name),
+                    name.span,
+                )
+                .with_help(if name.name == "init" {
+                    "`init` runs when the object is made: `User(name: \"Ana\")`"
+                } else {
+                    "`deinit` runs by itself when the last reference goes away"
+                }),
+            );
+            check_args(self);
+            return error_expr(span);
+        }
         let Some(&func) = self.struct_info[id].methods.get(&name.name) else {
             let def = &self.structs[id];
             let diagnostic = if def.fields.iter().any(|f| f.name == name.name) {
@@ -2873,21 +3073,31 @@ impl Checker {
         values: Option<Vec<Expr>>,
         span: Span,
     ) -> Expr {
-        let params: Vec<ParamSig> = self.structs[id]
-            .fields
-            .iter()
-            .zip(&self.struct_info[id].defaults)
-            .map(|(field, default)| ParamSig {
-                name: field.name.clone(),
-                ty: field.ty,
-                default: default.clone(),
-            })
-            .collect();
+        let init = self.structs[id].init;
+        let params: Vec<ParamSig> = match init {
+            // A class with `init` is made with the parameters of `init`.
+            Some(init) => self.functions[init].params.clone(),
+            None => self.structs[id]
+                .fields
+                .iter()
+                .zip(&self.struct_info[id].defaults)
+                .map(|(field, default)| ParamSig {
+                    name: field.name.clone(),
+                    ty: field.ty,
+                    default: default.clone(),
+                })
+                .collect(),
+        };
+        let of = if init.is_some() {
+            ArgsOf::Function
+        } else {
+            ArgsOf::Struct
+        };
         let name = self.structs[id].name.clone();
-        match self.match_args_with(&name, &params, args, values, span, ArgsOf::Struct) {
+        match self.match_args_with(&name, &params, args, values, span, of) {
             Some((args, order)) => Expr {
                 kind: ExprKind::Construct { id, args, order },
-                ty: Type::Struct(id),
+                ty: self.struct_type(id),
                 span,
             },
             None => error_expr(span),
@@ -4545,7 +4755,7 @@ impl Checker {
     /// `Ok` when `ty` has every method of the interface; else what is wrong.
     fn implements(&self, ty: Type, interface: usize) -> Result<(), String> {
         let methods = match ty {
-            Type::Struct(id) => &self.struct_info[id].methods,
+            Type::Struct(id) | Type::Class(id) => &self.struct_info[id].methods,
             Type::Enum(id) => &self.enum_info[id].methods,
             other => {
                 return Err(format!("{} has no methods", self.a_type(other)));
@@ -4761,7 +4971,7 @@ impl Checker {
                 let id = self.structs.len();
                 self.structs.push(StructDef {
                     name: full_name,
-                    fields: Vec::new(),
+                    ..Default::default()
                 });
                 self.struct_info.push(StructInfo {
                     span: decl.name.span,
@@ -5326,7 +5536,7 @@ impl Checker {
         candidates.extend(self.enum_ids.keys().cloned());
         let mut diagnostic = Diagnostic::error("E0203", format!("unknown name `{name}`"), span);
         if let Some(self_local) = self.self_local
-            && let Type::Struct(id) = self.locals[self_local].ty
+            && let Type::Struct(id) | Type::Class(id) = self.locals[self_local].ty
             && (self.structs[id].fields.iter().any(|f| f.name == name)
                 || self.struct_info[id].methods.contains_key(name))
         {
@@ -5507,8 +5717,8 @@ impl Checker {
                 Some("`and` and `or` work on `bool` values")
             } else if lt == Type::Void || rt == Type::Void {
                 Some("a function that returns nothing has no value to use here")
-            } else if lt == rt && matches!(lt, Type::Struct(_) | Type::Enum(_)) {
-                Some("structs and enums can be compared only with `==` and `!=`")
+            } else if lt == rt && matches!(lt, Type::Struct(_) | Type::Class(_) | Type::Enum(_)) {
+                Some("structs, classes and enums can be compared only with `==` and `!=`")
             } else {
                 None
             };

@@ -1,0 +1,91 @@
+Struct User
+  name_: string
+  age: int
+  friend: ?User
+
+Struct Point
+  x: int
+  y: int
+
+Struct Team
+  members: []User
+
+Fn User.init(mut self, name: string, age: int)
+  Assign self.name_(name)
+  Assign self.age(age)
+
+Fn User.name(self) -> string
+  Return(.name_:string(self))
+
+Fn User.greet(self) -> string
+  Return(interpolate("Hello, ", .name_:string(self), "!"))
+
+Fn User.birthday(mut self)
+  Assign self.age(+:int(.age:int(self), 1))
+
+Fn Point.move(mut self, dx: int, dy: int)
+  Assign self.x(+:int(.x:int(self), dx))
+  Assign self.y(+:int(.y:int(self), dy))
+
+Fn Team.add(mut self, u: User)
+  push(.members:[]User(self), u)
+
+Fn Team.count(self) -> int
+  Return(len:int(.members:[]User(self)))
+
+Fn older(u: User) -> User
+  method User.birthday:void(u)
+  Return(u)
+
+Fn main()
+  Let a: User(User(name_: "Hope", age: 22))
+  Let b: User(a)
+  method User.birthday:void(b)
+  print
+    .age:int(a)
+    .age:int(b)
+    ==:bool(a, b)
+    method User.greet:string(a)
+    call show[User]:string(a)
+    sep(" ")
+    end("\n")
+  Let c: User(User(name_: "Ana", age: 30))
+  print(==:bool(a, c), .age:int(call older:User(c)), .age:int(c), sep(" "), end("\n"))
+  Let p: Point(Point(x: 1, y: 2))
+  method Point.move:void(p, 2, 3)
+  Assign p.x(10)
+  print(.x:int(p), .y:int(p), sep(" "), end("\n"))
+  Let team: Team(Team(members: list:[]User))
+  method Team.add:void(team, a)
+  method Team.add:void(team, c)
+  print
+    method Team.count:int(team)
+    method User.name:string(index:User(.members:[]User(team), 1))
+    sep(" ")
+    end("\n")
+  Assign a.friend(some:?User(c))
+  print
+    Match:?string
+      On(.friend:?User(a))
+      Arm Some(chain) => some:?string(method User.name:string(chain))
+      Arm none => none:?string
+    Match:?string
+      On(.friend:?User(c))
+      Arm Some(chain) => some:?string(method User.name:string(chain))
+      Arm none => none:?string
+    sep(" ")
+    end("\n")
+  Var cache: map[string, User](map:map[string, User])
+  Assign cache["a"](a)
+  print
+    .age:int(index:User(cache, "a"))
+    Match:?int
+      On(get:?User(cache, "x"))
+      Arm Some(chain) => some:?int(.age:int(chain))
+      Arm none => none:?int
+    sep(" ")
+    end("\n")
+  print(a, sep(" "), end("\n"))
+
+Fn show[User](item: User) -> string
+  Return(method User.name:string(item))

@@ -1,0 +1,142 @@
+Struct Tree
+  value: int
+  left: ?Tree
+  right: ?Tree
+  up: ?Tree
+
+Fn Tree.init(mut self, value: int)
+  Assign self.value(value)
+
+Fn Tree.deinit(mut self)
+  print("free", .value:int(self), sep(" "), end("\n"))
+
+Fn Tree.insert(mut self, v: int)
+  If:void
+    Cond(<:bool(v, .value:int(self)))
+    Then
+      Match:void
+        On(.left:?Tree(self))
+        Arm Some(l)
+          Block:void
+            method Tree.insert:void(l, v)
+        Arm _
+          Block:void
+            Let n: Tree(Tree(value: v))
+            Assign n.up(some:?Tree(self))
+            Assign self.left(some:?Tree(n))
+    Else
+      Match:void
+        On(.right:?Tree(self))
+        Arm Some(r)
+          Block:void
+            method Tree.insert:void(r, v)
+        Arm _
+          Block:void
+            Let n: Tree(Tree(value: v))
+            Assign n.up(some:?Tree(self))
+            Assign self.right(some:?Tree(n))
+
+Fn Tree.sum(self) -> int
+  Var total: int(.value:int(self))
+  Match:void
+    On(.left:?Tree(self))
+    Arm Some(l)
+      Block:void
+        Assign total(+:int(total, method Tree.sum:int(l)))
+    Arm _
+      Block:void
+  Match:void
+    On(.right:?Tree(self))
+    Arm Some(r)
+      Block:void
+        Assign total(+:int(total, method Tree.sum:int(r)))
+    Arm _
+      Block:void
+  Return(total)
+
+Fn find(root: Tree, v: int) -> ?Tree
+  If:void
+    Cond(==:bool(.value:int(root), v))
+    Then
+      Return(some:?Tree(root))
+  If:void
+    Cond(<:bool(v, .value:int(root)))
+    Then
+      Let l: Tree(try:Tree(.left:?Tree(root)))
+      Return(call find:?Tree(l, v))
+  Let r: Tree(try:Tree(.right:?Tree(root)))
+  Return(call find:?Tree(r, v))
+
+Fn orphan() -> ?Tree
+  Let parent: Tree(Tree(value: 100))
+  Let kid: Tree(Tree(value: 101))
+  Assign kid.up(some:?Tree(parent))
+  Assign parent.left(some:?Tree(kid))
+  print
+    "kid up alive:"
+    Match:?int
+      On(.up:?Tree(kid))
+      Arm Some(chain) => some:?int(.value:int(chain))
+      Arm none => none:?int
+    sep(" ")
+    end("\n")
+  Return(some:?Tree(kid))
+
+Fn early(flag: bool) -> int
+  Let t: Tree(Tree(value: 7))
+  If:void
+    Cond(flag)
+    Then
+      Return(.value:int(t))
+  Let u: Tree(Tree(value: 8))
+  Return(+:int(.value:int(u), .value:int(t)))
+
+Fn main()
+  Let root: Tree(Tree(value: 5))
+  ForEach v
+    In(list:[]int(3, 8, 1, 4, 9))
+    method Tree.insert:void(root, v)
+  print(method Tree.sum:int(root), sep(" "), end("\n"))
+  Match:void
+    On(call find:?Tree(root, 4))
+    Arm Some(n)
+      Block:void
+        print
+          "found"
+          .value:int(n)
+          Match:?int
+            On(.up:?Tree(n))
+            Arm Some(chain) => some:?int(.value:int(chain))
+            Arm none => none:?int
+          sep(" ")
+          end("\n")
+    Arm _
+      Block:void
+  print(call find:?Tree(root, 42), sep(" "), end("\n"))
+  Let k: ?Tree(call orphan:?Tree)
+  Match:void
+    On(k)
+    Arm Some(kk)
+      Block:void
+        print
+          "orphan up:"
+          Match:?int
+            On(.up:?Tree(kk))
+            Arm Some(chain) => some:?int(.value:int(chain))
+            Arm none => none:?int
+          sep(" ")
+          end("\n")
+    Arm _
+      Block:void
+  print(call early:int(true), call early:int(false), sep(" "), end("\n"))
+  Var i: int(0)
+  While
+    Cond(<:bool(i, 2))
+    Let tmp: Tree(Tree(value: +:int(70, i)))
+    Assign i(+:int(i, 1))
+    If:void
+      Cond(==:bool(i, 1))
+      Then
+        Continue
+    Break
+  print("done", sep(" "), end("\n"))

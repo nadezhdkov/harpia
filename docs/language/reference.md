@@ -101,8 +101,7 @@ fn main() {
   or a `for` variable cannot.
 - `==` and `!=` compare field by field; `print` and interpolation show `Name(field: value, ...)`.
 - A struct cannot hold itself, even through another struct: its size would be infinite.
-  Generic structs and `implements` arrive later in phase 4; `init`, `deinit` and classes in
-  phase 5.
+  Structs have no `init` or `deinit`; those belong to classes.
 
 ### Enums and `match`
 
@@ -252,7 +251,7 @@ fn main() {
   and `mut`. `implements` is optional and, when written, is checked.
 - The body of a generic is checked for each set of types it is used with, so an error inside it names the instance
   (`while checking max[Plain]`). A generic that is never used is not checked.
-- Not yet: an interface as the type of a value (`let s: Shape`) needs references and comes with classes (phase 5);
+- Not yet: an interface as the type of a value (`let s: Shape`) comes in phase 5, part 4;
   generic methods, generic interfaces and default methods in interfaces.
 
 ### Lists
@@ -329,6 +328,48 @@ fn main() {
   `==` compares maps and sets without regard to order; `print` shows `{"a": 1}` and `{1, 2}`.
 - Not yet: keys of other types (floats, structs), set literals with elements, comprehensions, and the generic
   `map` type with a list as a value in an expression like `map[string, []int]()` (write the type on the variable).
+
+### Classes
+
+```whope
+class Node {
+    name: string
+    next: ?Node = none
+    weak parent: ?Node = none          // does not keep the parent alive
+
+    init(name: string) { self.name = name }
+    deinit { print("bye", self.name) }
+
+    fn describe() -> string = "Node({self.name})"
+    mut fn rename(to: string) { self.name = to }
+}
+
+fn main() {
+    let a = Node("a")
+    let b = a                  // the same object, not a copy
+    b.rename("b")
+    print(a.name, a == b)      // b true
+    let child = Node("child")
+    child.parent = a
+    a.next = child
+}                              // deinit runs when the last reference goes away
+```
+
+- A class is a reference type: assigning, passing and storing it shares the object. `==` compares identity;
+  `print` shows `<Name>`.
+- Without `init` the class is built like a struct, `Name(field: value, ...)`. With `init`, the parameters of
+  `init` are the ones the constructor takes, and `init` must set every field that has no default at the top of its
+  body (E0246). A class has at most one `init` and one `deinit` (E0250); neither can be called (E0247).
+- Objects are reference counted. A variable holds a count while it is in scope; the object is freed, after
+  `deinit` runs, when the last one goes. Fields are released after `deinit`.
+- Through a reference, fields can change even when the variable is a `let` (`let c = Counter(); c.n += 1`);
+  a method that changes `self` still needs `mut fn`.
+- `weak` fields (E0248: only in a class, only of type `?Class`) do not count. Reading one gives `none` once the
+  object is gone.
+- Cycles of strong references are never freed; use `weak` for back links.
+- Not yet: generic classes, an interface as a value type (phase 5, part 4). Objects kept inside lists and maps
+  are never released (they leak until the program ends).
+- Structs cannot have `deinit` (E0251) or `weak` fields.
 
 ## Statements and line breaks
 

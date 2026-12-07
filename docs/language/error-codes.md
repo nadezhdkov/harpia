@@ -67,4 +67,9 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0243 | Index with more or fewer than one value |
 | E0244 | Type that cannot be the key of a `map` or the element of a `set` |
 | E0245 | `{}` without a type to go with |
+| E0246 | `init` that does not set a field without default |
+| E0247 | Call to `init` or `deinit` |
+| E0248 | `weak` field outside a class, or not of type `?Class` |
+| E0250 | Second `init` or `deinit` in a class |
+| E0251 | `deinit` in a struct |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it) |

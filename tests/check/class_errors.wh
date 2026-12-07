@@ -1,0 +1,56 @@
+class Account {
+    id: int
+    owner: string
+    balance: int = 0
+
+    init(id: int) {
+        self.id = id
+    }
+
+    fn deposit(n: int) {
+        self.balance += n
+    }
+
+    mut fn withdraw(n: int) {
+        self.balance -= n
+    }
+}
+
+class Twice {
+    x: int = 0
+    init() { }
+    init(a: int) { }
+}
+
+class Plain {
+    weak a: int
+    weak b: ?int
+    weak c: Account
+    x: int
+}
+
+struct S {
+    weak p: ?Account
+    deinit { }
+    init() { }
+}
+
+class Generic[T] {
+    v: T
+}
+
+class Dies {
+    x: int = 0
+    deinit { print("bye") }
+}
+
+fn main() {
+    let acc = Account(1)
+    acc.balance = 5
+    acc.withdraw(1)
+    let n: Account = none
+    let m = Account(id: 1, owner: "x")
+    print(acc < acc)
+    let d = Dies()
+    d.x = "text"
+}

@@ -57,7 +57,9 @@ fn place_text(program: &Program, func: &Function, place: &Place) -> String {
     for step in &place.steps {
         match step {
             Step::Field(field) => {
-                let Type::Struct(id) = ty else { break };
+                let (Type::Struct(id) | Type::Class(id)) = ty else {
+                    break;
+                };
                 let def = &program.structs[id].fields[*field];
                 text.push('.');
                 text.push_str(&def.name);
@@ -386,7 +388,7 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             Node::new(typed(program, "slice", expr.ty), nodes)
         }
         ExprKind::Field { expr: base, field } => {
-            let Type::Struct(id) = base.ty else {
+            let (Type::Struct(id) | Type::Class(id)) = base.ty else {
                 unreachable!("fields are read from structs")
             };
             Node::new(

@@ -12,8 +12,8 @@ It touches memory management, which every earlier phase left out. One pull reque
 | Part | Content | Status |
 | ---- | ------- | ------ |
 | 5a | lists: `[]T`, indexing, slices, `for` over lists, `push` / `pop` / `len` | merged (#10) |
-| 5b | maps and sets: `map[K, V]`, `set[T]` | done (pull request open) |
-| 5c | classes with ARC: `init`, `deinit`, `weak`, shared references | planned |
+| 5b | maps and sets: `map[K, V]`, `set[T]` | done |
+| 5c | classes with ARC: `init`, `deinit`, `weak`, shared references | done (pull request open) |
 | 5d | interfaces as the type of a value, over classes | planned |
 
 Lists come first and have value semantics: the emitter copies a list when a variable is read as a value. This needs

@@ -91,6 +91,42 @@ static wh_list wh_slice(wh_list l, bool has_start, int64_t start, bool has_end, 
     return r;
 }
 
+/* ---- Objects (classes) ------------------------------------------------------
+ * Every class object starts with this header. `strong` counts the references
+ * that keep it alive; when it reaches zero `destroy` runs `deinit` and releases
+ * the fields. `weak` counts weak references: the memory stays until the last
+ * one is gone, so a weak reference can tell that the object died. */
+
+typedef struct {
+    int64_t strong;
+    int64_t weak;
+    void (*destroy)(void *);
+} wh_obj;
+
+static void wh_retain(void *p) {
+    if (p) ((wh_obj *)p)->strong++;
+}
+
+static void wh_release(void *p) {
+    if (!p) return;
+    wh_obj *o = p;
+    if (--o->strong > 0) return;
+    o->strong = INT64_MAX / 2; /* `deinit` may retain and release `self` */
+    o->destroy(p);
+    o->strong = 0;
+    if (o->weak == 0) free(p);
+}
+
+static void wh_weak_retain(void *p) {
+    if (p) ((wh_obj *)p)->weak++;
+}
+
+static void wh_weak_release(void *p) {
+    if (!p) return;
+    wh_obj *o = p;
+    if (--o->weak == 0 && o->strong == 0) free(p);
+}
+
 /* ---- int: overflow and division by zero stop the program --------------- */
 
 static int64_t wh_add(int64_t a, int64_t b) {
