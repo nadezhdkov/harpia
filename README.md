@@ -28,6 +28,8 @@ cargo build --release
 ./target/release/whope run examples/hello.wh
 ```
 
+`make help` lists the common tasks (`make check` runs formatting, lints and tests).
+
 ## Usage
 
 ```text
