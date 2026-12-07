@@ -1,0 +1,15 @@
+import std.maths
+import std.io
+import github.com/ana/json
+import std.math
+
+fn main() {
+    print(math.sqroot(2.0))
+    print(math.sqrt(2))
+    print(math.sqrt(1.0, 2.0))
+    print(math.abs("x"))
+    print(math.PI())
+    print(math.sqrt)
+    print(math.TAUU)
+    print(strings.trim("x"))
+}

@@ -1,4 +1,4 @@
-error[E0299]: imports are not supported yet
+error[E0299]: `std.fs` is not supported yet
  --> tests/check/unsupported.wh:1:1
   |
 1 | import std.fs

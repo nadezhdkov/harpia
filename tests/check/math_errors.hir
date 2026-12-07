@@ -1,0 +1,71 @@
+error[E0252]: there is no standard library module `std.maths`
+ --> tests/check/math_errors.wh:1:1
+  |
+1 | import std.maths
+  | ^^^^^^^^^^^^^^^^
+  = help: did you mean `std.math`?
+
+error[E0299]: `std.io` is not supported yet
+ --> tests/check/math_errors.wh:2:1
+  |
+2 | import std.io
+  | ^^^^^^^^^^^^^
+  = help: this arrives in roadmap phase 6 (standard library)
+
+error[E0299]: importing packages and files is not supported yet
+ --> tests/check/math_errors.wh:3:1
+  |
+3 | import github.com/ana/json
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: this arrives in roadmap phase 8 (interop)
+
+error[E0253]: `math` has no function named `sqroot`
+ --> tests/check/math_errors.wh:7:16
+  |
+7 |     print(math.sqroot(2.0))
+  |                ^^^^^^
+  = help: did you mean `sqrt`?
+
+error[E0202]: `math.sqrt` does not take (int), it takes (float)
+ --> tests/check/math_errors.wh:8:11
+  |
+8 |     print(math.sqrt(2))
+  |           ^^^^^^^^^^^^
+  = help: convert an `int` with `float(x)`
+
+error[E0215]: `math.sqrt` takes 1 argument, but 2 were given
+ --> tests/check/math_errors.wh:9:11
+  |
+9 |     print(math.sqrt(1.0, 2.0))
+  |           ^^^^^^^^^^^^^^^^^^^
+
+error[E0202]: `math.abs` does not take (string), it takes (int) or (float)
+  --> tests/check/math_errors.wh:10:11
+   |
+10 |     print(math.abs("x"))
+   |           ^^^^^^^^^^^^^
+
+error[E0253]: `math` has no function named `PI`
+  --> tests/check/math_errors.wh:11:16
+   |
+11 |     print(math.PI())
+   |                ^^
+
+error[E0253]: `math.sqrt` is a function; call it with `(...)`
+  --> tests/check/math_errors.wh:12:16
+   |
+12 |     print(math.sqrt)
+   |                ^^^^
+
+error[E0253]: `math` has no `TAUU`
+  --> tests/check/math_errors.wh:13:16
+   |
+13 |     print(math.TAUU)
+   |                ^^^^
+
+error[E0203]: unknown name `strings`
+  --> tests/check/math_errors.wh:14:11
+   |
+14 |     print(strings.trim("x"))
+   |           ^^^^^^^
+   = help: to use the standard library module, write `import std.strings`

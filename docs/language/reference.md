@@ -422,6 +422,29 @@ fn main() {
 - An unknown method is E0222, a wrong number of arguments E0215 and a wrong argument type E0202.
 - Not yet: indexing and slicing strings, `for` over the characters of a string, `+`-free formatting (`std.fmt`).
 
+### Modules and `std.math`
+
+```whope
+import std.math
+
+fn main() {
+    print(math.sqrt(16.0), math.pow(2.0, 10.0), math.PI)   // 4.0 1024.0 3.141592653589793
+    print(math.abs(-3), math.min(3, 7), math.clamp(15, 0, 10))   // 3 3 10
+    print(int(math.floor(9.99)))                           // 9
+}
+```
+
+- `import std.<module>` makes the module a name (`math`) that you write before a dot. Without the import the name
+  is unknown (E0203, with a help). A variable with the same name hides the module.
+- `std.math` has `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `ln`, `log10`, `log2`,
+  `pow`, `hypot`, `floor`, `ceil`, `round`, `trunc` (all on `float`), and `abs`, `min`, `max`, `clamp`, which
+  take `int`s or `float`s (not mixed). The constants are `PI`, `E`, `TAU` and `INF`.
+- There are no implicit conversions: `math.sqrt(2)` is an error, write `math.sqrt(float(2))`. `floor`, `ceil`,
+  `round` and `trunc` give a `float`; use `int(...)` to get an `int`. `float` functions follow IEEE 754
+  (`math.sqrt(-1.0)` is `NaN`); `math.abs` of the smallest `int` and `clamp` with `lo > hi` stop the program.
+- An unknown module is E0252, an unknown member E0253. `std.io`, `std.fs`, `std.time` and the other planned
+  modules, and imports of packages or files (`import ./api`), are reported as `E0299`.
+
 ## Statements and line breaks
 
 A line break ends a statement, except when:
