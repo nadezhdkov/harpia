@@ -472,8 +472,9 @@ fn the_memory_of_a_secret_is_overwritten_when_it_is_freed() {
     assert!(built.status.success(), "{}", text(&built.stderr));
     let ran = Command::new(&exe).output().unwrap();
     assert!(ran.status.success(), "{}", text(&ran.stderr));
+    // `printf` in text mode ends lines with `\r\n` on Windows.
     assert_eq!(
-        text(&ran.stdout),
+        text(&ran.stdout).replace("\r\n", "\n"),
         "after one release: 1\nequal: 1 0 0\nsecrets freed 4, clean 4, plain 1\n"
     );
 }
