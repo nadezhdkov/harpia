@@ -31,7 +31,7 @@ fn main() {
 - `+` joins strings; `==` and `<` compare them byte by byte; `"{expr}"` interpolates.
 - `print(values..., sep: " ", end: "\n")` and `input(prompt)`.
 - Arguments and operands run left to right, in the order they are written.
-- Strings built at run time are not freed yet; ARC arrives in phase 5c.
+- Strings built at run time are not freed yet (they live until the program ends).
 
 ### Control flow
 
@@ -398,6 +398,28 @@ fn main() {
 - An interface value is a counted reference like a class; `==` compares identity and `print` shows `<Shape>`.
 - A list literal of different classes needs its interface from the context (`let xs: []Shape = [...]`).
 - Not yet: structs and enums as interface values, converting an interface value back to its class.
+
+### String methods
+
+```whope
+fn main() {
+    let t = "  Hello, World!  ".trim()
+    print(t.upper(), t.lower(), t.len)               // HELLO, WORLD! hello, world! 13
+    print(t.contains("World"), t.starts_with("He"), t.ends_with("!"))   // true true true
+    print(t.index_of("World"), t.index_of("zzz"))    // Some(7) none
+    print(t.replace("l", "L"), "ab".repeat(3))       // HeLLo, WorLd! ababab
+    let parts = "a,b,c".split(",")                   // []string
+    print(parts.join("-"))                           // a-b-c
+}
+```
+
+- Strings are UTF-8. `.len` and `index_of` count bytes; `upper` and `lower` change ASCII letters only; `trim`
+  removes ASCII whitespace at both ends.
+- `split("")` splits into characters (one UTF-8 sequence each). `replace` with an empty pattern returns the
+  string as is; `repeat` with a negative count stops the program.
+- `join(sep)` is a method of `[]string`. Methods give new strings; a `string` never changes.
+- An unknown method is E0222, a wrong number of arguments E0215 and a wrong argument type E0202.
+- Not yet: indexing and slicing strings, `for` over the characters of a string, `+`-free formatting (`std.fmt`).
 
 ## Statements and line breaks
 

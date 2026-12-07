@@ -415,6 +415,11 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             Builtin::ToString(value) => Node::new("string", children(&[value])),
             Builtin::Error(message) => Node::new("error:Error", children(&[message])),
             Builtin::ErrorMessage(error) => Node::new("message:string", children(&[error])),
+            Builtin::StrOp { op, recv, args } => {
+                let mut all = vec![&**recv];
+                all.extend(args.iter());
+                Node::new(typed(program, op, expr.ty), children(&all))
+            }
             Builtin::Len(list) => Node::new("len:int", children(&[list])),
             Builtin::MapGet { map, key } => {
                 Node::new(typed(program, "get", expr.ty), children(&[map, key]))

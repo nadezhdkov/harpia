@@ -2112,6 +2112,21 @@ impl<'p> FnEmitter<'p> {
                 }
                 format!("{value}{arrow}{name}")
             }
+            ExprKind::Builtin(Builtin::StrOp { op: "index_of", .. }) => {
+                // The runtime gives -1 for "not there".
+                let ExprKind::Builtin(builtin) = &expr.kind else {
+                    unreachable!()
+                };
+                let found = self.builtin(builtin);
+                let found = self.temp(Type::Int, found);
+                let optional = c_type(self.program, expr.ty);
+                let r = self.fresh();
+                self.line(format!("{optional} {r} = {{ .has = false }};"));
+                self.line(format!(
+                    "if ({found} >= 0) {{ {r}.has = true; {r}.value = {found}; }}"
+                ));
+                r
+            }
             ExprKind::Builtin(builtin) => self.builtin(builtin),
             ExprKind::None => format!("({}){{ .has = false }}", c_type(self.program, expr.ty)),
             ExprKind::ToInterface(value) => {
@@ -2506,6 +2521,13 @@ impl<'p> FnEmitter<'p> {
                 self.temp(Type::Str, format!("wh_input({prompt})"))
             }
             Builtin::ToString(value) => self.string_of(value),
+            Builtin::StrOp { op, recv, args } => {
+                let mut texts = vec![self.expr(recv)];
+                for arg in args {
+                    texts.push(self.expr(arg));
+                }
+                format!("wh_str_{op}({})", texts.join(", "))
+            }
             Builtin::Len(value) => {
                 let text = self.raw(value);
                 format!("({text}).len")
@@ -2767,6 +2789,7 @@ fn has_effects(expr: &Expr) -> bool {
             Builtin::MapGet { map: a, key: b } | Builtin::Has { coll: a, key: b } => {
                 has_effects(a) || has_effects(b)
             }
+            Builtin::StrOp { .. } => true,
             Builtin::Len(e) => has_effects(e),
             Builtin::ToString(e)
             | Builtin::ToInt(e)

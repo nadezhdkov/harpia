@@ -1,0 +1,9 @@
+fn main() {
+    let s = "hello"
+    print(s.shout())
+    print(s.contains())
+    print(s.contains(1))
+    print(s.repeat("x"))
+    print([1, 2].join(","))
+    let n: int = s.trim()
+}

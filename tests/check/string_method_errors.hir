@@ -1,0 +1,38 @@
+error[E0222]: `string` has no method named `shout`
+ --> tests/check/string_method_errors.wh:3:13
+  |
+3 |     print(s.shout())
+  |             ^^^^^
+  = help: strings have `contains`, `starts_with`, `ends_with`, `index_of`, `trim`, `upper`, `lower`, `replace`, `repeat`, `split`, and `.len`
+
+error[E0215]: `contains` takes 1 argument, but 0 were given
+ --> tests/check/string_method_errors.wh:4:11
+  |
+4 |     print(s.contains())
+  |           ^^^^^^^^^^^^
+
+error[E0202]: the argument should be `string`, but this is `int`
+ --> tests/check/string_method_errors.wh:5:22
+  |
+5 |     print(s.contains(1))
+  |                      ^
+  = help: convert it with `string(x)`, or use interpolation: "{x}"
+
+error[E0202]: the argument should be `int`, but this is `string`
+ --> tests/check/string_method_errors.wh:6:20
+  |
+6 |     print(s.repeat("x"))
+  |                    ^^^
+
+error[E0222]: `[]int` has no method named `join`
+ --> tests/check/string_method_errors.wh:7:18
+  |
+7 |     print([1, 2].join(","))
+  |                  ^^^^
+  = help: lists have `push`, `pop`, `clear` and `.len`
+
+error[E0202]: the value should be `int`, but this is `string`
+ --> tests/check/string_method_errors.wh:8:18
+  |
+8 |     let n: int = s.trim()
+  |                  ^^^^^^^^

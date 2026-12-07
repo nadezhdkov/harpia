@@ -1,0 +1,23 @@
+Fn main()
+  Let s: string("  Hello, World!  ")
+  Let t: string(trim:string(s))
+  print(t, len:int(t), upper:string(t), lower:string(t), sep(" "), end("\n"))
+  print
+    contains:bool(t, "World")
+    starts_with:bool(t, "Hello")
+    ends_with:bool(t, "x")
+    sep(" ")
+    end("\n")
+  print(index_of:?int(t, "World"), index_of:?int(t, "zzz"), sep(" "), end("\n"))
+  print(replace:string(t, "l", "L"), repeat:string("ab", 3), sep(" "), end("\n"))
+  Let parts: []string(split:[]string("a,b,,c", ","))
+  print(parts, len:int(parts), join:string(parts, "-"), sep(" "), end("\n"))
+  print(split:[]string("héy", ""), sep(" "), end("\n"))
+  print(join:string(list:[]string("x", "y"), ", "), sep(" "), end("\n"))
+  Match:void
+    On(index_of:?int("abc", "c"))
+    Arm Some(i)
+      Block:void
+        print(i, sep(" "), end("\n"))
+    Arm _
+      Block:void
