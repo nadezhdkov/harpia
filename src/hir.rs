@@ -178,7 +178,17 @@ pub struct Program {
     /// The name of every interface.
     pub interfaces: Vec<String>,
     pub functions: Vec<Function>,
-    pub main: FuncId,
+    /// `None` only when the program is checked for its tests, which need no `main`.
+    pub main: Option<FuncId>,
+    /// The `@test` functions, in source order.
+    pub tests: Vec<Test>,
+}
+
+/// A function marked `@test`: no parameters, returns nothing or `!void`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Test {
+    pub name: String,
+    pub func: FuncId,
 }
 
 /// The tables a type's id points into, for `holds_reference`.
@@ -607,4 +617,7 @@ pub enum Builtin {
     Pop(Box<Expr>),
     /// `clear()` of a list, map or set; it is a place.
     Clear(Box<Expr>),
+    /// What `assert` and `assert_eq` run when the check fails: prints the message
+    /// (a `string`) and stops the program. Never finishes.
+    AssertFailed(Box<Expr>),
 }

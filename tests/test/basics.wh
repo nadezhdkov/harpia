@@ -1,0 +1,49 @@
+// `whope test` runs every `@test` function in a process of its own.
+fn add(a: int, b: int) -> int = a + b
+
+fn divide(a: int, b: int) -> !int {
+    if b == 0 { return error("division by zero") }
+    return a / b
+}
+
+@test
+fn add_sums_two_numbers() {
+    assert(add(2, 3) == 5)
+    assert_eq(add(-1, 1), 0)
+}
+
+@test
+fn add_is_wrong_on_purpose() {
+    print("this output is shown because the test fails")
+    assert_eq(add(2, 2), 5)
+}
+
+@test
+fn strings_are_quoted() {
+    assert_eq("a" + "b", "ab ")
+}
+
+@test
+fn with_a_message() {
+    let xs = [1, 2, 3]
+    assert(xs.len == 4, "expected four items, got {xs.len}")
+}
+
+// A test can return `!void`: an error fails it.
+@test
+fn errors_fail_the_test() -> !void {
+    let q = divide(10, 2)?
+    assert_eq(q, 5)
+    let never = divide(1, 0)?
+    print(never)
+}
+
+@test
+fn panics_fail_the_test() {
+    let xs = [1]
+    print(xs[3])
+}
+
+fn main() {
+    print(add(1, 2))
+}

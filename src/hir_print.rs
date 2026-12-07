@@ -45,6 +45,9 @@ pub fn print_program(program: &Program) -> String {
         if i > 0 {
             out.push('\n');
         }
+        if program.tests.iter().any(|t| t.func == i) {
+            out.push_str("@test\n");
+        }
         function_node(program, func).render(0, &mut out);
     }
     out
@@ -438,6 +441,7 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             Builtin::Push { list, value } => Node::new("push", children(&[list, value])),
             Builtin::Pop(list) => Node::new(typed(program, "pop", expr.ty), children(&[list])),
             Builtin::Clear(list) => Node::new("clear", children(&[list])),
+            Builtin::AssertFailed(message) => Node::new("assert_failed", children(&[message])),
             Builtin::ToInt(value) => Node::new("int", children(&[value])),
             Builtin::ToFloat(value) => Node::new("float", children(&[value])),
             Builtin::Interpolate(parts) => Node::new(

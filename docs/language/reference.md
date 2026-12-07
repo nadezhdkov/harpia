@@ -594,6 +594,52 @@ fn main() {
   1970-01-01 UTC.
 - Not yet: dates, time zones, calendars; `Duration` as a map key.
 
+### Tests and assertions
+
+```whope
+fn add(a: int, b: int) -> int = a + b
+
+fn half(n: int) -> !int {
+    if n % 2 != 0 { return error("{n} is odd") }
+    return n / 2
+}
+
+@test
+fn add_sums_two_numbers() {
+    assert(add(2, 3) == 5)
+    assert_eq(add(-1, 1), 0)
+    assert(add(1, 1) > 1, "add(1, 1) should be above 1")
+}
+
+@test
+fn halves() -> !void {
+    let h = half(84)?                    // an error fails the test
+    assert_eq(h, 42, message: "the answer")
+}
+```
+
+```text
+$ whope test math.wh
+running 2 tests
+test add_sums_two_numbers ... ok
+test halves ... ok
+
+test result: ok. 2 passed; 0 failed; 0 filtered out
+```
+
+- `@test` marks a top-level function as a test. It takes no parameters and returns nothing or `!void` (E0257).
+  It is the only attribute before phase 10; others report E0299.
+- `whope test <file.wh> [filter]` builds the file once and runs each test (or each whose name contains `filter`)
+  in a process of its own, so a failed assertion, an error or a panic fails that test and the others still run.
+  The output of a failing test is shown; the exit code is 1 when one failed. A file of tests needs no `main`;
+  `whope run` and `whope build` ignore the tests.
+- `assert(condition)` stops the program when `condition` is false, quoting it and saying where:
+  `assertion failed: add(2, 2) == 5` then `--> math.wh:10:5`. `assert(condition, "message")` shows the message
+  instead; it is computed only when the assertion fails.
+- `assert_eq(left, right)` compares like `==` (the two must be comparable, E0201) and, when they differ, shows both
+  values (strings in quotes), each computed once, in the order written. It takes `message:` too.
+- Both work in any program, not only in tests; a failure exits with code 101, like a panic.
+
 ## Statements and line breaks
 
 A line break ends a statement, except when:

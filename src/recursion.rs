@@ -489,6 +489,7 @@ impl Walk<'_> {
             }
             Builtin::Pop(e) => self.under("call of `.pop`", e),
             Builtin::Clear(e) => self.under("call of `.clear`", e),
+            Builtin::AssertFailed(e) => self.under("a failed assertion", e),
         }
     }
 }

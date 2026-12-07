@@ -17,6 +17,7 @@ usage:
     whope run <file.wh> [args...]         compile and run a program
     whope build <file.wh> [-o <output>]   compile a program to an executable
     whope check <file.wh>                 report errors without compiling
+    whope test <file.wh> [filter]         run the `@test` functions (those whose name contains filter)
     whope inspect <file.wh> <stage>       print one compiler stage:
         --tokens    the tokens
         --ast       the syntax tree
@@ -44,6 +45,7 @@ fn main() -> ExitCode {
         Some("run") => run_command(&args[1..]),
         Some("build") => build_command(&args[1..]),
         Some("check") => check_command(&args[1..]),
+        Some("test") => test_command(&args[1..]),
         Some("inspect") => inspect_command(&args[1..]),
         Some("--version" | "-V") => {
             println!("whope {}", env!("CARGO_PKG_VERSION"));
@@ -150,6 +152,36 @@ fn build_command(args: &[String]) -> ExitCode {
     };
     match driver::build(&file, &output) {
         Ok(()) => ExitCode::SUCCESS,
+        Err(error) => report_build_error(&file, error),
+    }
+}
+
+fn test_command(args: &[String]) -> ExitCode {
+    const USAGE: &str = "usage: whope test <file.wh> [filter]";
+    if let Some(flag) = args.iter().find(|a| a.starts_with('-')) {
+        eprintln!("error: unknown option `{flag}`\n\n{USAGE}");
+        return ExitCode::from(2);
+    }
+    let (path, filter) = match args {
+        [path] => (path, None),
+        [path, filter] => (path, Some(filter.as_str())),
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let Some(file) = read_source(path) else {
+        return ExitCode::FAILURE;
+    };
+    match driver::run_tests(&file, filter, None) {
+        Ok(run) => {
+            print!("{}", run.report());
+            if run.passed() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
         Err(error) => report_build_error(&file, error),
     }
 }

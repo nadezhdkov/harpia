@@ -3,23 +3,28 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use crate::cgen;
 use crate::diagnostic::Diagnostic;
 use crate::hir;
 use crate::parser;
-use crate::sema;
+use crate::sema::{self, Purpose};
 use crate::span::SourceFile;
 
 /// Parses and checks a file. Stops after parsing when the syntax has errors,
 /// so type errors are not reported about code the parser had to guess.
 pub fn check(file: &SourceFile) -> Result<hir::Program, Vec<Diagnostic>> {
+    check_for(file, Purpose::Run)
+}
+
+/// `check` for a purpose: to run from `main`, or to run the `@test` functions.
+pub fn check_for(file: &SourceFile, purpose: Purpose) -> Result<hir::Program, Vec<Diagnostic>> {
     let parsed = parser::parse(&file.text);
     if !parsed.diagnostics.is_empty() {
         return Err(parsed.diagnostics);
     }
-    let checked = sema::check(&parsed.program);
+    let checked = sema::check_for(&parsed.program, Some(file), purpose);
     match checked.program {
         Some(program) if checked.diagnostics.is_empty() => Ok(program),
         _ => Err(checked.diagnostics),
@@ -61,6 +66,11 @@ pub fn c_compiler() -> Option<String> {
 /// Compiles `file` to a native executable at `output`.
 pub fn build(file: &SourceFile, output: &Path) -> Result<(), BuildError> {
     let c_source = compile_to_c(file).map_err(BuildError::Program)?;
+    build_c(&c_source, output)
+}
+
+/// Compiles generated C to a native executable at `output`.
+fn build_c(c_source: &str, output: &Path) -> Result<(), BuildError> {
     let cc = c_compiler().ok_or_else(|| {
         BuildError::CCompiler(
             "no C compiler found; install clang or gcc, or point WHOPE_CC at one".into(),
@@ -96,6 +106,114 @@ pub fn build(file: &SourceFile, output: &Path) -> Result<(), BuildError> {
         )));
     }
     Ok(())
+}
+
+/// How one `@test` function ended.
+pub struct TestOutcome {
+    pub name: String,
+    pub passed: bool,
+    /// What the test printed, then its error output; kept only when it failed.
+    pub output: String,
+}
+
+/// The tests of a file that `whope test` ran, and how many the filter left out.
+pub struct TestRun {
+    pub outcomes: Vec<TestOutcome>,
+    pub filtered_out: usize,
+}
+
+impl TestRun {
+    pub fn passed(&self) -> bool {
+        self.outcomes.iter().all(|o| o.passed)
+    }
+
+    /// The report `whope test` prints.
+    pub fn report(&self) -> String {
+        let count = self.outcomes.len();
+        let mut out = format!(
+            "running {count} test{}\n",
+            if count == 1 { "" } else { "s" }
+        );
+        for outcome in &self.outcomes {
+            let status = if outcome.passed { "ok" } else { "FAILED" };
+            out.push_str(&format!("test {} ... {status}\n", outcome.name));
+        }
+        let failed: Vec<&TestOutcome> = self.outcomes.iter().filter(|o| !o.passed).collect();
+        if !failed.is_empty() {
+            out.push_str("\nfailures:\n");
+            for outcome in &failed {
+                out.push_str(&format!("\n---- {}\n{}", outcome.name, outcome.output));
+                if !outcome.output.is_empty() && !outcome.output.ends_with('\n') {
+                    out.push('\n');
+                }
+            }
+        }
+        out.push_str(&format!(
+            "\ntest result: {}. {} passed; {} failed; {} filtered out\n",
+            if failed.is_empty() { "ok" } else { "FAILED" },
+            count - failed.len(),
+            failed.len(),
+            self.filtered_out
+        ));
+        out
+    }
+}
+
+/// Builds the `@test` functions of `file` into one executable and runs each in a
+/// process of its own, in `dir` (the current directory when `None`). Only tests
+/// whose name contains `filter` run.
+pub fn run_tests(
+    file: &SourceFile,
+    filter: Option<&str>,
+    dir: Option<&Path>,
+) -> Result<TestRun, BuildError> {
+    let program = check_for(file, Purpose::Test).map_err(BuildError::Program)?;
+    let work = WorkDir::new()?;
+    let exe = work
+        .path
+        .join("tests")
+        .with_extension(env::consts::EXE_EXTENSION);
+    build_c(&cgen::emit_tests(&program), &exe)?;
+
+    let mut outcomes = Vec::new();
+    let mut filtered_out = 0;
+    for (index, test) in program.tests.iter().enumerate() {
+        if filter.is_some_and(|f| !test.name.contains(f)) {
+            filtered_out += 1;
+            continue;
+        }
+        let mut command = Command::new(&exe);
+        command.arg(index.to_string()).stdin(Stdio::null());
+        if let Some(dir) = dir {
+            command.current_dir(dir);
+        }
+        let result = command.output().map_err(|err| {
+            BuildError::CCompiler(format!("cannot run the tests of {}: {err}", file.name))
+        })?;
+        let passed = result.status.success();
+        let mut output = String::new();
+        if !passed {
+            output.push_str(&String::from_utf8_lossy(&result.stdout));
+            if !output.is_empty() && !output.ends_with('\n') {
+                output.push('\n');
+            }
+            output.push_str(&String::from_utf8_lossy(&result.stderr));
+            match result.status.code() {
+                Some(101) | Some(1) => {}
+                Some(code) => output.push_str(&format!("exit code {code}\n")),
+                None => output.push_str("stopped by a signal\n"),
+            }
+        }
+        outcomes.push(TestOutcome {
+            name: test.name.clone(),
+            passed,
+            output,
+        });
+    }
+    Ok(TestRun {
+        outcomes,
+        filtered_out,
+    })
 }
 
 /// A private temporary directory, removed when dropped.

@@ -77,4 +77,5 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0254 | Format in `{value:format}` that does not parse or does not fit the value |
 | E0255 | `recur` not in tail position |
 | E0256 | `recur` past a pending `defer`, or while a variable holds an object |
+| E0257 | `@test` on something other than a top-level function, with arguments or twice, or on a function with parameters or a return value |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it, or says it is not scheduled) |

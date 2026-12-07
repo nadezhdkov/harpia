@@ -1,0 +1,38 @@
+// Mistakes with `@test`, `assert` and `assert_eq`.
+@test
+fn takes_a_value(n: int) {
+    assert(n > 0)
+}
+
+@test
+fn returns_a_value() -> int = 1
+
+@test(slow)
+fn with_arguments() {}
+
+@test
+@test
+fn twice() {}
+
+@test
+fn generic[T](x: T) {}
+
+@test
+struct Point {
+    x: int
+}
+
+struct Counter {
+    n: int
+
+    @test
+    fn method() {}
+}
+
+@test
+fn main() {
+    assert(1)
+    assert_eq(1, "one")
+    assert_eq(1)
+    assert(true, message: 5)
+}

@@ -1,0 +1,14 @@
+// A file of tests needs no `main`; `whope run` would ask for one.
+fn square(x: int) -> int = x * x
+
+@test
+fn squares() {
+    for i in 0..5 {
+        assert(square(i) >= i, "square({i}) is below {i}")
+    }
+}
+
+@test
+fn negative() {
+    assert_eq(square(-3), 9)
+}

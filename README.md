@@ -110,6 +110,7 @@ error[E0201]: cannot add `int` and `float`
 whope run <file.wh> [args...]         compile and run a program
 whope build <file.wh> [-o <output>]   compile a program to an executable
 whope check <file.wh>                 report errors without compiling
+whope test <file.wh> [filter]         run the `@test` functions
 whope inspect <file.wh> --tokens      print the tokens
 whope inspect <file.wh> --ast         print the syntax tree
 whope inspect <file.wh> --hir         print the checked program, with types
