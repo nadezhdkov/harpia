@@ -135,6 +135,9 @@ then tools and services. The order of the work, each item its own pull request:
 5. Version 1.0 with a compatibility promise.
 6. A static site built from `docs/`, in English, with a table of what works and what does not.
 
+Ideas taken from the owner's earlier libraries, and what was left out, are in
+[decision 0016](decisions/0016-ideas-from-earlier-libraries.md).
+
 A backend for the JVM is not planned.
 
 ## Not scheduled
