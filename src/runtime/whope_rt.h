@@ -8,7 +8,7 @@
  * in roadmap phase 5.
  */
 /* clock_gettime, nanosleep, opendir and mkdir are POSIX; -std=c11 hides them otherwise. */
-#ifndef _POSIX_C_SOURCE
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include <inttypes.h>
@@ -597,9 +597,18 @@ static wh_str wh_input(wh_str prompt) {
  * Functions that can fail give `{ ok, value, error }`; the compiler turns that
  * into the program's own `!T` or `?T`. Paths are copied to C strings. */
 
-#include <dirent.h>
 #include <errno.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+/* The C runtime's wide functions take UTF-16 paths; windows.h is left out so
+ * its macros (`near`, `far`, `min`...) cannot clash with names in programs. */
+#include <direct.h>
+#include <fcntl.h>
+#include <io.h>
+#include <wchar.h>
+#else
+#include <dirent.h>
+#endif
 
 typedef struct { bool ok; wh_str value; wh_str error; } wh_try_str;
 typedef struct { bool ok; wh_str error; } wh_try_void;
@@ -611,6 +620,92 @@ static char *wh_cstr(wh_str s) {
     p[s.len] = '\0';
     return p;
 }
+
+#ifdef _WIN32
+/* UTF-8 to UTF-16, for the wide functions of the C runtime. */
+static wchar_t *wh_wide(wh_str s) {
+    wchar_t *w = wh_alloc(((size_t)s.len + 1) * sizeof(wchar_t));
+    size_t n = 0;
+    for (int64_t i = 0; i < s.len;) {
+        unsigned char c = (unsigned char)s.ptr[i];
+        uint32_t cp;
+        int len = c < 0x80 ? 1 : c >> 5 == 6 ? 2 : c >> 4 == 14 ? 3 : 4;
+        if (i + len > s.len) len = 1;
+        cp = len == 1 ? c : len == 2 ? c & 0x1F : len == 3 ? c & 0x0F : c & 0x07;
+        for (int k = 1; k < len; k++) cp = (cp << 6) | ((unsigned char)s.ptr[i + k] & 0x3F);
+        i += len;
+        if (cp >= 0x10000) {
+            cp -= 0x10000;
+            w[n++] = (wchar_t)(0xD800 + (cp >> 10));
+            w[n++] = (wchar_t)(0xDC00 + (cp & 0x3FF));
+        } else {
+            w[n++] = (wchar_t)cp;
+        }
+    }
+    w[n] = 0;
+    return w;
+}
+
+/* UTF-16 to UTF-8, for names the system gives back. */
+static wh_str wh_narrow(const wchar_t *w) {
+    size_t len = wcslen(w);
+    char *p = wh_alloc(len * 3 + 1);
+    size_t n = 0;
+    for (size_t i = 0; i < len; i++) {
+        uint32_t cp = (uint16_t)w[i];
+        if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < len) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + ((uint16_t)w[++i] - 0xDC00);
+        }
+        if (cp < 0x80) {
+            p[n++] = (char)cp;
+        } else if (cp < 0x800) {
+            p[n++] = (char)(0xC0 | cp >> 6);
+            p[n++] = (char)(0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+            p[n++] = (char)(0xE0 | cp >> 12);
+            p[n++] = (char)(0x80 | (cp >> 6 & 0x3F));
+            p[n++] = (char)(0x80 | (cp & 0x3F));
+        } else {
+            p[n++] = (char)(0xF0 | cp >> 18);
+            p[n++] = (char)(0x80 | (cp >> 12 & 0x3F));
+            p[n++] = (char)(0x80 | (cp >> 6 & 0x3F));
+            p[n++] = (char)(0x80 | (cp & 0x3F));
+        }
+    }
+    return (wh_str){p, (int64_t)n};
+}
+
+static FILE *wh_open(wh_str path, const char *mode) {
+    wchar_t wmode[4] = {0};
+    for (int i = 0; i < 3 && mode[i]; i++) wmode[i] = (wchar_t)mode[i];
+    return _wfopen(wh_wide(path), wmode);
+}
+
+static bool wh_sys_exists(wh_str path) {
+    struct _stat64 st;
+    return _wstat64(wh_wide(path), &st) == 0;
+}
+
+/* Like POSIX remove(): a file, or an empty directory. */
+static int wh_sys_remove(wh_str path) {
+    wchar_t *w = wh_wide(path);
+    struct _stat64 st;
+    if (_wstat64(w, &st) == 0 && (st.st_mode & _S_IFDIR)) return _wrmdir(w);
+    return _wremove(w);
+}
+
+static int wh_sys_mkdir(wh_str path) { return _wmkdir(wh_wide(path)); }
+#else
+static FILE *wh_open(wh_str path, const char *mode) { return fopen(wh_cstr(path), mode); }
+
+static bool wh_sys_exists(wh_str path) {
+    struct stat st;
+    return stat(wh_cstr(path), &st) == 0;
+}
+
+static int wh_sys_remove(wh_str path) { return remove(wh_cstr(path)); }
+static int wh_sys_mkdir(wh_str path) { return mkdir(wh_cstr(path), 0777); }
+#endif
 
 /* "cannot <what> <path>: <reason>" */
 static wh_str wh_os_error(const char *what, wh_str path) {
@@ -672,7 +767,7 @@ static wh_str wh_io_stdin_read_all(void) {
 }
 
 static wh_try_str wh_fs_read(wh_str path) {
-    FILE *f = fopen(wh_cstr(path), "rb");
+    FILE *f = wh_open(path, "rb");
     if (!f) return (wh_try_str){false, {"", 0}, wh_os_error("read", path)};
     wh_str text = wh_read_stream(f);
     bool failed = ferror(f);
@@ -682,7 +777,7 @@ static wh_try_str wh_fs_read(wh_str path) {
 }
 
 static wh_try_void wh_fs_put(wh_str path, wh_str text, const char *mode, const char *what) {
-    FILE *f = fopen(wh_cstr(path), mode);
+    FILE *f = wh_open(path, mode);
     if (!f) return (wh_try_void){false, wh_os_error(what, path)};
     size_t n = fwrite(text.ptr, 1, (size_t)text.len, f);
     if (fclose(f) != 0 || n != (size_t)text.len) return (wh_try_void){false, wh_os_error(what, path)};
@@ -693,17 +788,16 @@ static wh_try_void wh_fs_write(wh_str path, wh_str text) { return wh_fs_put(path
 static wh_try_void wh_fs_append(wh_str path, wh_str text) { return wh_fs_put(path, text, "ab", "append to"); }
 
 static bool wh_fs_exists(wh_str path) {
-    struct stat st;
-    return stat(wh_cstr(path), &st) == 0;
+    return wh_sys_exists(path);
 }
 
 static wh_try_void wh_fs_remove(wh_str path) {
-    if (remove(wh_cstr(path)) != 0) return (wh_try_void){false, wh_os_error("remove", path)};
+    if (wh_sys_remove(path) != 0) return (wh_try_void){false, wh_os_error("remove", path)};
     return (wh_try_void){true, {"", 0}};
 }
 
 static wh_try_void wh_fs_mkdir(wh_str path) {
-    if (mkdir(wh_cstr(path), 0777) != 0) return (wh_try_void){false, wh_os_error("create the directory", path)};
+    if (wh_sys_mkdir(path) != 0) return (wh_try_void){false, wh_os_error("create the directory", path)};
     return (wh_try_void){true, {"", 0}};
 }
 
@@ -713,6 +807,18 @@ static int wh_str_sort(const void *a, const void *b) {
 
 /* The names in a directory, sorted, without `.` and `..`. */
 static wh_try_list wh_fs_list(wh_str path) {
+#ifdef _WIN32
+    wh_str pattern = wh_concat(path, WH_STR("\\*"));
+    struct _wfinddata64_t found;
+    intptr_t h = _wfindfirst64(wh_wide(pattern), &found);
+    if (h == -1) return (wh_try_list){false, {0, 0, NULL}, wh_os_error("list", path)};
+    wh_list l = {0, 0, NULL};
+    do {
+        if (wcscmp(found.name, L".") == 0 || wcscmp(found.name, L"..") == 0) continue;
+        wh_str_push(&l, wh_narrow(found.name));
+    } while (_wfindnext64(h, &found) == 0);
+    _findclose(h);
+#else
     DIR *d = opendir(wh_cstr(path));
     if (!d) return (wh_try_list){false, {0, 0, NULL}, wh_os_error("list", path)};
     wh_list l = {0, 0, NULL};
@@ -722,6 +828,7 @@ static wh_try_list wh_fs_list(wh_str path) {
         wh_str_push(&l, wh_copy(e->d_name, strlen(e->d_name)));
     }
     closedir(d);
+#endif
     if (l.len > 1) qsort(l.data, (size_t)l.len, sizeof(wh_str), wh_str_sort);
     return (wh_try_list){true, l, {"", 0}};
 }
@@ -858,6 +965,40 @@ static double wh_dur_seconds(int64_t d) { return (double)d / 1e9; }
 static int64_t wh_dur_millis(int64_t d) { return d / 1000000; }
 static int64_t wh_dur_nanos(int64_t d) { return d; }
 
+#ifdef _WIN32
+/* Declared here instead of including windows.h (see std.fs above). */
+__declspec(dllimport) int __stdcall QueryPerformanceCounter(long long *count);
+__declspec(dllimport) int __stdcall QueryPerformanceFrequency(long long *frequency);
+__declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
+__declspec(dllimport) void __stdcall GetSystemTimeAsFileTime(unsigned long long *time);
+
+static int64_t wh_time_clock(void) {
+    long long count, freq;
+    QueryPerformanceCounter(&count);
+    QueryPerformanceFrequency(&freq);
+    return (int64_t)(count / freq * 1000000000 + count % freq * 1000000000 / freq);
+}
+
+/* Whole milliseconds, rounded up, so a sleep is never shorter than asked. */
+static void wh_time_sleep(int64_t d) {
+    if (d <= 0) return;
+    fflush(stdout);
+    int64_t ms = d / 1000000 + (d % 1000000 != 0);
+    while (ms > 0) {
+        unsigned long step = ms > 86400000 ? 86400000 : (unsigned long)ms;
+        Sleep(step);
+        ms -= step;
+    }
+}
+
+static int64_t wh_time_unix(void) { return (int64_t)time(NULL); }
+
+static int64_t wh_time_unix_ms(void) {
+    unsigned long long t; /* 100 ns ticks since 1601-01-01 */
+    GetSystemTimeAsFileTime(&t);
+    return (int64_t)((t - 116444736000000000ULL) / 10000);
+}
+#else
 /* Monotonic: only differences between two readings mean something. */
 static int64_t wh_time_clock(void) {
     struct timespec t;
@@ -879,4 +1020,18 @@ static int64_t wh_time_unix_ms(void) {
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+#endif
+
+/* Called first by `main`. On Windows: no \r added to output, and UTF-8 in the console. */
+#ifdef _WIN32
+__declspec(dllimport) int __stdcall SetConsoleOutputCP(unsigned int code_page);
+#endif
+static void wh_init(void) {
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stderr), _O_BINARY);
+    _setmode(_fileno(stdin), _O_BINARY);
+    SetConsoleOutputCP(65001);
+#endif
 }

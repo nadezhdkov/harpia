@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: C compiler
+        shell: bash
+        run: |
+          # On Windows, use MinGW's gcc (C11 and the -std/-O2/-o flags whope passes).
+          if [ "$RUNNER_OS" = "Windows" ]; then echo "WHOPE_CC=gcc" >> "$GITHUB_ENV"; fi
+          ${WHOPE_CC:-cc} --version || gcc --version
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test
