@@ -19,6 +19,16 @@ source ──lexer──▶ tokens ──parser──▶ AST ──sema──▶
 Support: `diagnostic.rs` (error codes and rendering), `span.rs` (byte spans, lines and columns),
 `ast_print.rs`, `hir_print.rs`, `tree.rs` and `inspect.rs` (the output of `whope inspect`).
 
+## Platforms
+
+The generated C is standard C11. The runtime (`src/runtime/whope_rt.h`) has one platform layer, for files and
+time: POSIX calls on Linux and macOS, and on Windows the C runtime's wide functions (`_wfopen`, `_wfindfirst64`,
+...) with paths converted from UTF-8 to UTF-16, plus a few Win32 calls declared by hand (`windows.h` is not
+included, so its macros cannot clash with names in programs). On Windows `main` also puts the standard streams in
+binary mode and the console in UTF-8. The C compiler must accept GNU-style flags (`-std=c11 -O2 -o`), so MinGW-w64
+gcc or clang; `-lm` is passed only outside Windows. CI (`.github/workflows/ci.yml`) runs `cargo test`, golden and
+run tests included, on Linux, macOS and Windows.
+
 ## Invariants
 
 - **The parser is ahead of the compiler.** A feature the parser reads but the checker does not support
