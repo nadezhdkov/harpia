@@ -167,6 +167,14 @@ fn it_says_what_it_can_do() {
     assert_eq!(result["capabilities"]["hoverProvider"], json!(true));
     assert_eq!(result["capabilities"]["definitionProvider"], json!(true));
     assert_eq!(
+        result["capabilities"]["documentFormattingProvider"],
+        json!(true)
+    );
+    assert_eq!(
+        result["capabilities"]["completionProvider"]["triggerCharacters"],
+        json!(["."])
+    );
+    assert_eq!(
         result["capabilities"]["textDocumentSync"]["change"],
         json!(1)
     );
@@ -445,4 +453,292 @@ fn every_place_of_a_program_can_be_asked_about() {
         }
     }
     assert!(found > 20, "only {found} places have something to show");
+}
+
+const TYPES: &str = "struct Point {
+    x: int
+    y: int
+
+    fn norm() -> int = self.x + self.y
+}
+
+enum Shape {
+    Circle(radius: float)
+    Square(side: float)
+}
+
+fn helper() -> int = 1
+
+fn main() {
+    let p = Point(x: 1, y: 2)
+    let s = Shape.Circle(radius: 1.0)
+    print(p.x)
+    print(p.norm())
+    if true {
+        let inner = 1
+        print(inner)
+    }
+    let after = 2
+    print(after)
+}
+";
+
+fn labels(result: &Value) -> Vec<String> {
+    result["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["label"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Opens `text` and asks for completion at the first `|` of it, which is taken out.
+fn complete(client: &mut Client, uri: &str, text: &str) -> Value {
+    let at = text.find('|').unwrap();
+    let before = &text[..at];
+    let line = before.matches('\n').count() as u32;
+    let character = before
+        .rsplit('\n')
+        .next()
+        .unwrap()
+        .chars()
+        .map(|c| c.len_utf16())
+        .sum::<usize>() as u32;
+    client.open(uri, &text.replacen('|', "", 1));
+    client.diagnostics(uri);
+    client.at("textDocument/completion", uri, line, character)
+}
+
+fn file_in(dir: &Path) -> String {
+    let file = dir.join("a.wh");
+    fs::write(&file, "").unwrap();
+    uri(&file)
+}
+
+#[test]
+fn it_completes_the_fields_and_methods_of_a_value() {
+    let (_work, dir) = folder();
+    let uri = file_in(&dir);
+    let mut client = Client::start();
+    client.initialize();
+    // Nothing typed after the dot, and a name started: both give the members of `Point`.
+    for call in ["print(p.|)", "print(p.no|)"] {
+        let text = TYPES.replace("print(p.x)", call);
+        let labels = labels(&complete(&mut client, &uri, &text));
+        assert_eq!(labels, ["norm", "x", "y"], "{call}");
+    }
+    let result = complete(
+        &mut client,
+        &uri,
+        &TYPES.replace("print(p.x)", "print(p.|)"),
+    );
+    let norm = result["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["label"] == "norm")
+        .unwrap();
+    assert_eq!(norm["detail"], "fn norm() -> int");
+    assert_eq!(norm["kind"], 2);
+    let x = result["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["label"] == "x")
+        .unwrap();
+    assert_eq!(x["detail"], "x: int");
+    assert_eq!(x["kind"], 5);
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn it_completes_the_variants_of_an_enum() {
+    let (_work, dir) = folder();
+    let uri = file_in(&dir);
+    let mut client = Client::start();
+    client.initialize();
+    let text = TYPES.replace("print(p.x)", "let t = Shape.|");
+    let result = complete(&mut client, &uri, &text);
+    assert_eq!(labels(&result), ["Circle", "Square"]);
+    let circle = &result["items"][0];
+    assert_eq!(circle["kind"], 20);
+    assert_eq!(circle["detail"], "Circle(radius: float)");
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn it_completes_the_names_in_scope() {
+    let (_work, dir) = folder();
+    let uri = file_in(&dir);
+    let mut client = Client::start();
+    client.initialize();
+
+    // After the block: `p`, `s` and `after`, the functions and types, but not `inner`, which is gone.
+    let names = labels(&complete(
+        &mut client,
+        &uri,
+        &TYPES.replace("print(after)", "print(|)"),
+    ));
+    for expected in [
+        "p", "s", "after", "helper", "main", "Point", "Shape", "print", "if", "return",
+    ] {
+        assert!(
+            names.contains(&expected.to_string()),
+            "{expected} is missing from {names:?}"
+        );
+    }
+    assert!(!names.contains(&"inner".to_string()), "{names:?}");
+
+    // Inside the block: `inner` is there, and `after`, which comes later, is not.
+    let names = labels(&complete(
+        &mut client,
+        &uri,
+        &TYPES.replace("print(inner)", "print(|)"),
+    ));
+    assert!(names.contains(&"inner".to_string()), "{names:?}");
+    assert!(names.contains(&"p".to_string()), "{names:?}");
+    assert!(!names.contains(&"after".to_string()), "{names:?}");
+
+    // A name started.
+    let names = labels(&complete(
+        &mut client,
+        &uri,
+        &TYPES.replace("print(after)", "print(af|)"),
+    ));
+    assert!(names.contains(&"after".to_string()), "{names:?}");
+
+    // In a comment or in a string there is nothing to complete.
+    let text = TYPES.replace("print(after)", "// sh|");
+    assert_eq!(complete(&mut client, &uri, &text), Value::Null);
+    let text = TYPES.replace("print(after)", "print(\"sh|\")");
+    assert_eq!(complete(&mut client, &uri, &text), Value::Null);
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn it_completes_the_members_of_modules() {
+    let (_work, root) = project();
+    let main = root.join("main.wh");
+    let main_uri = uri(&main);
+    let mut client = Client::start();
+    client.initialize();
+    // A module of the project: what it declares `pub`.
+    let text = "import ./api\nimport std.math\n\nfn main() {\n    api.|\n}\n";
+    fs::write(&main, text.replacen('|', "", 1)).unwrap();
+    let result = complete(&mut client, &main_uri, text);
+    assert_eq!(labels(&result), ["Item", "fetch"]);
+    let fetch = result["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["label"] == "fetch")
+        .unwrap();
+    assert_eq!(fetch["detail"], "fn fetch(id: int) -> string");
+
+    // A module of the standard library.
+    let text = "import std.math\n\nfn main() {\n    math.s|\n}\n";
+    let result = complete(&mut client, &main_uri, text);
+    let labels = labels(&result);
+    assert!(labels.contains(&"sqrt".to_string()), "{labels:?}");
+    let sqrt = result["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["label"] == "sqrt")
+        .unwrap();
+    assert_eq!(sqrt["detail"], "sqrt(float) -> float");
+
+    // The names of a module are offered where the module is named.
+    let text = "import ./api\n\nfn main() {\n    |\n}\n";
+    let names = self::labels(&complete(&mut client, &main_uri, text));
+    assert!(names.contains(&"api".to_string()), "{names:?}");
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn hover_and_definition_know_fields_methods_and_variants() {
+    let (_work, dir) = folder();
+    let uri = file_in(&dir);
+    let mut client = Client::start();
+    client.initialize();
+    client.open(&uri, TYPES);
+    assert!(client.diagnostics(&uri).is_empty());
+
+    // `x` in `print(p.x)`.
+    let hover = client.at("textDocument/hover", &uri, 17, 12);
+    assert_eq!(hover["contents"]["value"], "```whope\nx: int\n```");
+    let def = client.at("textDocument/definition", &uri, 17, 12);
+    assert_eq!(def["range"]["start"], json!({"line": 1, "character": 4}));
+
+    // `norm` in `p.norm()`.
+    let hover = client.at("textDocument/hover", &uri, 18, 12);
+    assert_eq!(
+        hover["contents"]["value"],
+        "```whope\nfn norm() -> int\n```"
+    );
+    let def = client.at("textDocument/definition", &uri, 18, 12);
+    assert_eq!(def["range"]["start"], json!({"line": 4, "character": 7}));
+
+    // `Circle` in `Shape.Circle(radius: 1.0)`.
+    let hover = client.at("textDocument/hover", &uri, 16, 20);
+    assert_eq!(
+        hover["contents"]["value"],
+        "```whope\nCircle(radius: float)\n```"
+    );
+    let def = client.at("textDocument/definition", &uri, 16, 20);
+    assert_eq!(def["range"]["start"], json!({"line": 8, "character": 4}));
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn formatting_is_one_edit_that_formats_the_file() {
+    let (_work, dir) = folder();
+    let uri = file_in(&dir);
+    let mut client = Client::start();
+    client.initialize();
+    let params =
+        json!({"textDocument": {"uri": uri}, "options": {"tabSize": 4, "insertSpaces": true}});
+
+    client.open(&uri, "fn main(){\nprint(1)\n}\n");
+    client.diagnostics(&uri);
+    let edits = client.request("textDocument/formatting", params.clone());
+    assert_eq!(edits.as_array().unwrap().len(), 1);
+    assert_eq!(edits[0]["newText"], "fn main() {\n    print(1)\n}\n");
+    assert_eq!(
+        edits[0]["range"]["start"],
+        json!({"line": 0, "character": 0})
+    );
+    assert_eq!(edits[0]["range"]["end"], json!({"line": 3, "character": 0}));
+
+    // Already formatted: nothing to change.
+    client.change(&uri, "fn main() {\n    print(1)\n}\n");
+    client.diagnostics(&uri);
+    assert_eq!(
+        client.request("textDocument/formatting", params.clone()),
+        json!([])
+    );
+
+    // A file with a syntax error is left as it is.
+    client.change(&uri, "fn main() {\n    let x = \n}\n");
+    client.diagnostics(&uri);
+    assert_eq!(
+        client.request("textDocument/formatting", params),
+        Value::Null
+    );
+    assert_eq!(client.finish(), 0);
+}
+
+#[test]
+fn completion_survives_every_truncation() {
+    let (_work, dir) = folder();
+    let path = dir.join("a.wh");
+    for (end, _) in TYPES.char_indices() {
+        let text = format!("{}__w{}", &TYPES[..end], &TYPES[end..]);
+        fs::write(&path, &text).unwrap();
+        let analysis =
+            whope::lsp::Analysis::new(&path.display().to_string(), text, Default::default());
+        let _ = analysis.complete(end);
+        let _ = analysis.complete(end + 3);
+        let _ = analysis.find(end);
+    }
 }

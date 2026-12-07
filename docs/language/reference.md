@@ -784,11 +784,18 @@ gets, as the file is typed:
   module's file); a file with no `main` is not an error while it is typed;
 - **hover**: the type of a variable or parameter (`let total: int`) and the signature of a function
   (`fn add(a: int, b: int) -> int`), also for `module.name`;
-- **go to definition** for the same names, in other files too.
+- **go to definition** for the same names, in other files too;
+- hover and definition also for the **fields and methods** of a struct, class, enum or interface (`p.x`, `p.norm()`)
+  and for the **variants** of an enum (`Shape.Circle`);
+- **completion**, on `.` and as a name is typed: after a value, its fields and methods; after an enum, its variants;
+  after a module, what it declares `pub` (or the functions of a `std` module); elsewhere, the variables in scope at
+  that place, what the file's module declares, the modules it imports, the built-in functions and the keywords;
+- **formatting** of the whole file, as `whope fmt` does it (a file with a syntax error is left as it is).
 
 The program a file belongs to is the project's `main.wh` and what it imports; the text of the files the editor has
-open is used, saved or not. Point the editor at the command `whope lsp` for files ending in `.wh`. Not yet:
-formatting and completion, and hover and definition for fields, methods, variants and the standard library.
+open is used, saved or not. Point the editor at the command `whope lsp` for files ending in `.wh`. Not yet: members
+of the built-in types (`"text".upper()`, lists, maps), of the standard library's own types and after `?.`; and
+nothing is offered inside a string (so not inside `{...}` of an interpolation) or a comment.
 
 ## Statements and line breaks
 

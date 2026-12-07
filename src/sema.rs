@@ -25,6 +25,31 @@ pub struct CheckResult {
     /// The variables and parameters of the program, where each is declared and used, for the language server.
     /// It is filled even when there are errors.
     pub symbols: Vec<Symbol>,
+    /// Every variable and parameter, with where it can be used, for completion.
+    pub declarations: Vec<Declaration>,
+    /// Every `value.name`, `value.name(...)` and `Enum.Variant`, with the type that owns the name.
+    pub accesses: Vec<Access>,
+}
+
+/// A variable or parameter, and the part of the file where its name means it.
+#[derive(Debug, Clone)]
+pub struct Declaration {
+    pub name: String,
+    /// Where it is declared.
+    pub def: Span,
+    /// `let x: int`.
+    pub detail: String,
+    /// Where its scope ends (a byte offset).
+    pub scope_end: usize,
+}
+
+/// A name after a dot whose owner is a struct, class, enum or interface of the program.
+#[derive(Debug, Clone)]
+pub struct Access {
+    /// The name after the dot.
+    pub span: Span,
+    /// The owner as the program names it (`Point`, `api.Item`), without type arguments.
+    pub owner: String,
 }
 
 /// A place where a local variable or parameter is declared or used.
@@ -77,10 +102,12 @@ pub fn check_for(
         program,
         diagnostics,
         symbols: checker.symbols,
+        declarations: checker.decls,
+        accesses: checker.accesses,
     }
 }
 
-const BUILTINS: &[&str] = &[
+pub(crate) const BUILTINS: &[&str] = &[
     "print",
     "input",
     "string",
@@ -218,7 +245,7 @@ pub(crate) const STD_LATER: &[&str] = &[
 
 type StdSignature = (Vec<Type>, Type, &'static str);
 
-fn std_names(module: &str) -> Vec<&'static str> {
+pub(crate) fn std_names(module: &str) -> Vec<&'static str> {
     match module {
         "math" => vec![
             "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "ln", "log10",
@@ -238,6 +265,33 @@ fn std_names(module: &str) -> Vec<&'static str> {
         ],
         _ => Vec::new(),
     }
+}
+
+/// The functions of a standard library module with what to show for each: `sqrt(float) -> float`. Only `std.math`
+/// says its types for now.
+pub fn std_members(module: &str) -> Vec<(String, String)> {
+    let show = |ty: &Type| match ty {
+        Type::Int => "int",
+        Type::Float => "float",
+        _ => "?",
+    };
+    std_names(module)
+        .into_iter()
+        .map(|name| {
+            let detail = match math_signatures(module, name) {
+                Some(signatures) => signatures
+                    .iter()
+                    .map(|(params, ret, _)| {
+                        let params: Vec<&str> = params.iter().map(show).collect();
+                        format!("{name}({}) -> {}", params.join(", "), show(ret))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("  |  "),
+                None => name.to_string(),
+            };
+            (name.to_string(), detail)
+        })
+        .collect()
 }
 
 /// The functions of a standard library module: parameter types, result and runtime name.
@@ -433,6 +487,12 @@ struct Checker {
     purpose: Purpose,
     /// Declarations and uses of locals, for the language server.
     symbols: Vec<Symbol>,
+    decls: Vec<Declaration>,
+    accesses: Vec<Access>,
+    /// For each open scope, how many of `decls` there were when it opened.
+    scope_marks: Vec<usize>,
+    /// The end of the furthest expression checked so far: where a scope that closes now ends.
+    max_end: usize,
     /// Where each local of the function being checked is declared, with what to show on hover.
     local_defs: HashMap<LocalId, (Span, String)>,
     /// The source, when known: `assert` quotes it and says where it failed.
@@ -2239,6 +2299,37 @@ impl Checker {
         id
     }
 
+    fn push_scope(&mut self) {
+        self.scopes.push(HashMap::new());
+        self.scope_marks.push(self.decls.len());
+    }
+
+    fn pop_scope(&mut self) {
+        self.scopes.pop();
+        if let Some(mark) = self.scope_marks.pop() {
+            let end = self.max_end;
+            for decl in &mut self.decls[mark..] {
+                // A scope inside this one has already said where it ends.
+                decl.scope_end = decl.scope_end.min(end);
+            }
+        }
+    }
+
+    /// Records that `name` after a dot belongs to the type `ty`, if the program declares it.
+    fn access(&mut self, name: &ast::Ident, ty: Type) {
+        let owner = match ty {
+            Type::Struct(id) | Type::Class(id) => self.structs[id].name.clone(),
+            Type::Enum(id) => self.enums[id].name.clone(),
+            Type::Interface(id) => self.interface_names[id].clone(),
+            _ => return,
+        };
+        let owner = owner.split('[').next().unwrap_or(&owner).to_string();
+        self.accesses.push(Access {
+            span: name.span,
+            owner,
+        });
+    }
+
     /// Declares a variable the user wrote at `span`, and remembers it for the language server.
     fn declare_at(
         &mut self,
@@ -2254,6 +2345,12 @@ impl Checker {
             span,
             def: span,
             detail: detail.clone(),
+        });
+        self.decls.push(Declaration {
+            name: name.to_string(),
+            def: span,
+            detail: detail.clone(),
+            scope_end: usize::MAX,
         });
         self.local_defs.insert(local, (span, detail));
         local
@@ -2281,6 +2378,7 @@ impl Checker {
         let sig = self.functions[id].clone();
         self.locals = Vec::new();
         self.local_defs.clear();
+        self.max_end = decl.span.start;
         self.scopes = vec![HashMap::new()];
         self.ret = sig.ret;
         self.param_count = sig.params.len() + usize::from(sig.receiver.is_some());
@@ -2384,9 +2482,9 @@ impl Checker {
     /// Checks a block in a new scope. With `as_value`, an expression at its
     /// end is its value; otherwise it is one more statement.
     fn block(&mut self, block: &ast::Block, as_value: bool) -> Block {
-        self.scopes.push(HashMap::new());
+        self.push_scope();
         let block = self.stmts(&block.stmts, as_value);
-        self.scopes.pop();
+        self.pop_scope();
         block
     }
 
@@ -2627,12 +2725,12 @@ impl Checker {
                 }
                 if let Type::List(id) = value.ty {
                     let elem = self.lists[id];
-                    self.scopes.push(HashMap::new());
+                    self.push_scope();
                     let (index, var) = self.for_each_vars(pattern, Type::Int, elem, false);
                     let body = self
                         .loop_body(LoopKind::For, false, |c| c.block(body, false))
                         .0;
-                    self.scopes.pop();
+                    self.pop_scope();
                     return Some(Stmt::ForEach {
                         index,
                         var,
@@ -2646,7 +2744,7 @@ impl Checker {
                         Type::Set(id) => (Type::Int, self.sets[id], false),
                         _ => unreachable!(),
                     };
-                    self.scopes.push(HashMap::new());
+                    self.push_scope();
                     let is_set = matches!(value.ty, Type::Set(_));
                     let (index, var) =
                         if is_set && matches!(pattern.kind, ast::PatternKind::Tuple(_)) {
@@ -2666,7 +2764,7 @@ impl Checker {
                     let body = self
                         .loop_body(LoopKind::For, false, |c| c.block(body, false))
                         .0;
-                    self.scopes.pop();
+                    self.pop_scope();
                     return Some(Stmt::ForEach {
                         index,
                         var,
@@ -2682,19 +2780,19 @@ impl Checker {
                     ),
                 }
                 // Still check the body, to report its own errors.
-                self.scopes.push(HashMap::new());
+                self.push_scope();
                 self.for_var(pattern);
                 self.loop_body(LoopKind::For, false, |c| c.block(body, false));
-                self.scopes.pop();
+                self.pop_scope();
                 return None;
             }
         };
-        self.scopes.push(HashMap::new());
+        self.push_scope();
         let var = self.for_var(pattern);
         let body = self
             .loop_body(LoopKind::For, false, |c| c.block(body, false))
             .0;
-        self.scopes.pop();
+        self.pop_scope();
         Some(Stmt::For {
             var,
             start,
@@ -3187,6 +3285,7 @@ impl Checker {
     /// branches of an `if` or the `break`s of a `loop` need not agree.
     fn expr_as(&mut self, expr: &ast::Expr, as_value: bool) -> Expr {
         let span = expr.span;
+        self.max_end = self.max_end.max(span.end);
         let literal = |kind, ty| Expr { kind, ty, span };
         match &expr.kind {
             ast::ExprKind::Int(text) => match parse_int(text) {
@@ -3316,10 +3415,10 @@ impl Checker {
             }
             ast::Condition::Expr(cond) => cond,
         };
-        self.scopes.push(HashMap::new());
+        self.push_scope();
         let cond = self.condition(cond);
         let then_block = self.block(then_block, as_value);
-        self.scopes.pop();
+        self.pop_scope();
         let else_branch = else_branch.map(|e| Box::new(self.expr_as(e, as_value)));
 
         let then_ty = then_block.ty();
@@ -3398,12 +3497,16 @@ impl Checker {
 
     fn field(&mut self, base: &ast::Expr, name: &ast::Ident, optional: bool, span: Span) -> Expr {
         if !optional && let Some(id) = self.enum_path(base) {
+            self.access(name, Type::Enum(id));
             return self.variant_expr(id, name, None, span);
         }
         if !optional && let Some((generic, explicit)) = self.generic_enum_base(base) {
             return match explicit {
                 Some(targs) => match self.instantiate_type(&generic, targs, span) {
-                    Type::Enum(id) => self.variant_expr(id, name, None, span),
+                    Type::Enum(id) => {
+                        self.access(name, Type::Enum(id));
+                        self.variant_expr(id, name, None, span)
+                    }
                     _ => error_expr(span),
                 },
                 None => self.generic_variant_infer(&generic, Some(name), None, &[], span),
@@ -3418,6 +3521,7 @@ impl Checker {
 
     /// `value.name`, once `value` is checked.
     fn field_of(&mut self, value: Expr, name: &ast::Ident, span: Span) -> Expr {
+        self.access(name, value.ty);
         let id = match value.ty {
             Type::Struct(id) | Type::Class(id) => id,
             Type::Failure if name.name == "message" => {
@@ -3560,6 +3664,7 @@ impl Checker {
         args: &[ast::Arg],
         span: Span,
     ) -> Expr {
+        self.access(name, receiver.ty);
         let check_args = |c: &mut Self| {
             for arg in args {
                 c.expr(&arg.value);
@@ -3921,12 +4026,12 @@ impl Checker {
         // The type of the arms that finish; `None` while all of them never do.
         let mut result: Option<Type> = None;
         for arm in arms {
-            self.scopes.push(HashMap::new());
+            self.push_scope();
             let mut bound = Vec::new();
             let pattern = self.pattern(&arm.pattern, sty, &mut bound);
             let guard = arm.guard.as_ref().map(|guard| self.condition(guard));
             let body = self.expr_as(&arm.body, as_value);
-            self.scopes.pop();
+            self.pop_scope();
             match (result, body.ty) {
                 (_, Type::Never) => {}
                 (None, ty) => result = Some(ty),
@@ -5353,7 +5458,7 @@ impl Checker {
         } else {
             Type::Error
         };
-        self.scopes.push(HashMap::new());
+        self.push_scope();
         let mut bound = Vec::new();
         let explicit = matches!(
             &pattern.kind,
@@ -5381,7 +5486,7 @@ impl Checker {
             _ => self.pattern(pattern, sty, &mut bound),
         };
         let then_block = self.block(then_block, as_value);
-        self.scopes.pop();
+        self.pop_scope();
         let else_branch = else_branch.map(|e| Box::new(self.expr_as(e, as_value)));
         let then_ty = then_block.ty();
         let ty = self.if_type(then_ty, else_branch.as_deref(), span, as_value);
@@ -7133,6 +7238,7 @@ impl Checker {
                     return self.module_call(&module, &joined, args, span);
                 }
                 if !*optional && let Some(id) = self.enum_path(base) {
+                    self.access(name, Type::Enum(id));
                     return self.variant_expr(id, name, Some(args), span);
                 }
                 if !*optional && let Some((generic, explicit)) = self.generic_enum_base(base) {
@@ -7519,7 +7625,7 @@ impl Checker {
             return error_expr(span);
         }
 
-        self.scopes.push(HashMap::new());
+        self.push_scope();
         let mut stmts = Vec::new();
         let mut locals = [0, 0];
         let mut operands = [Some(*lhs), Some(*rhs)];
@@ -7533,7 +7639,7 @@ impl Checker {
                 value,
             });
         }
-        self.scopes.pop();
+        self.pop_scope();
         let read = |this: &Self, i: usize| Expr {
             kind: ExprKind::Local(locals[i]),
             ty: this.locals[locals[i]].ty,
