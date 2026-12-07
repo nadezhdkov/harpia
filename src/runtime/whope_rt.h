@@ -588,3 +588,137 @@ static wh_str wh_input(wh_str prompt) {
     if (len > 0 && ptr[len - 1] == '\r') len--;
     return (wh_str){ptr, (int64_t)len};
 }
+
+/* ---- std.io and std.fs -----------------------------------------------------
+ * Functions that can fail give `{ ok, value, error }`; the compiler turns that
+ * into the program's own `!T` or `?T`. Paths are copied to C strings. */
+
+#include <dirent.h>
+#include <errno.h>
+#include <sys/stat.h>
+
+typedef struct { bool ok; wh_str value; wh_str error; } wh_try_str;
+typedef struct { bool ok; wh_str error; } wh_try_void;
+typedef struct { bool ok; wh_list value; wh_str error; } wh_try_list;
+
+static char *wh_cstr(wh_str s) {
+    char *p = wh_alloc((size_t)s.len + 1);
+    memcpy(p, s.ptr, (size_t)s.len);
+    p[s.len] = '\0';
+    return p;
+}
+
+/* "cannot <what> <path>: <reason>" */
+static wh_str wh_os_error(const char *what, wh_str path) {
+    const char *reason = strerror(errno);
+    wh_str r = wh_concat(WH_STR("cannot "), wh_copy(what, strlen(what)));
+    r = wh_concat(r, WH_STR(" "));
+    r = wh_concat(r, path);
+    r = wh_concat(r, WH_STR(": "));
+    return wh_concat(r, wh_copy(reason, strlen(reason)));
+}
+
+static void wh_io_stdout_write(wh_str s) { fwrite(s.ptr, 1, (size_t)s.len, stdout); }
+static void wh_io_stdout_flush(void) { fflush(stdout); }
+static void wh_io_stderr_write(wh_str s) {
+    fflush(stdout);
+    fwrite(s.ptr, 1, (size_t)s.len, stderr);
+}
+
+/* A line without its line break; not ok at the end of input. */
+static wh_try_str wh_io_stdin_read_line(void) {
+    fflush(stdout);
+    size_t cap = 64, len = 0;
+    char *p = wh_alloc(cap);
+    int c;
+    bool any = false;
+    while ((c = getchar()) != EOF) {
+        any = true;
+        if (c == '\n') break;
+        if (len == cap) {
+            cap *= 2;
+            p = realloc(p, cap);
+            if (!p) wh_panic("out of memory");
+        }
+        p[len++] = (char)c;
+    }
+    if (!any) return (wh_try_str){false, {"", 0}, {"", 0}};
+    if (len > 0 && p[len - 1] == '\r') len--;
+    return (wh_try_str){true, {p, (int64_t)len}, {"", 0}};
+}
+
+static wh_str wh_read_stream(FILE *f) {
+    size_t cap = 4096, len = 0;
+    char *p = wh_alloc(cap);
+    size_t n;
+    while ((n = fread(p + len, 1, cap - len, f)) > 0) {
+        len += n;
+        if (len == cap) {
+            cap *= 2;
+            p = realloc(p, cap);
+            if (!p) wh_panic("out of memory");
+        }
+    }
+    return (wh_str){p, (int64_t)len};
+}
+
+static wh_str wh_io_stdin_read_all(void) {
+    fflush(stdout);
+    return wh_read_stream(stdin);
+}
+
+static wh_try_str wh_fs_read(wh_str path) {
+    FILE *f = fopen(wh_cstr(path), "rb");
+    if (!f) return (wh_try_str){false, {"", 0}, wh_os_error("read", path)};
+    wh_str text = wh_read_stream(f);
+    bool failed = ferror(f);
+    fclose(f);
+    if (failed) return (wh_try_str){false, {"", 0}, wh_os_error("read", path)};
+    return (wh_try_str){true, text, {"", 0}};
+}
+
+static wh_try_void wh_fs_put(wh_str path, wh_str text, const char *mode, const char *what) {
+    FILE *f = fopen(wh_cstr(path), mode);
+    if (!f) return (wh_try_void){false, wh_os_error(what, path)};
+    size_t n = fwrite(text.ptr, 1, (size_t)text.len, f);
+    if (fclose(f) != 0 || n != (size_t)text.len) return (wh_try_void){false, wh_os_error(what, path)};
+    return (wh_try_void){true, {"", 0}};
+}
+
+static wh_try_void wh_fs_write(wh_str path, wh_str text) { return wh_fs_put(path, text, "wb", "write"); }
+static wh_try_void wh_fs_append(wh_str path, wh_str text) { return wh_fs_put(path, text, "ab", "append to"); }
+
+static bool wh_fs_exists(wh_str path) {
+    struct stat st;
+    return stat(wh_cstr(path), &st) == 0;
+}
+
+static wh_try_void wh_fs_remove(wh_str path) {
+    if (remove(wh_cstr(path)) != 0) return (wh_try_void){false, wh_os_error("remove", path)};
+    return (wh_try_void){true, {"", 0}};
+}
+
+static wh_try_void wh_fs_mkdir(wh_str path) {
+    if (mkdir(wh_cstr(path), 0777) != 0) return (wh_try_void){false, wh_os_error("create the directory", path)};
+    return (wh_try_void){true, {"", 0}};
+}
+
+static int wh_str_sort(const void *a, const void *b) {
+    return wh_str_cmp(*(const wh_str *)a, *(const wh_str *)b);
+}
+
+/* The names in a directory, sorted, without `.` and `..`. */
+static wh_try_list wh_fs_list(wh_str path) {
+    DIR *d = opendir(wh_cstr(path));
+    if (!d) return (wh_try_list){false, {0, 0, NULL}, wh_os_error("list", path)};
+    wh_list l = {0, 0, NULL};
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        wh_str_push(&l, wh_copy(e->d_name, strlen(e->d_name)));
+    }
+    closedir(d);
+    if (l.len > 1) qsort(l.data, (size_t)l.len, sizeof(wh_str), wh_str_sort);
+    return (wh_try_list){true, l, {"", 0}};
+}
+

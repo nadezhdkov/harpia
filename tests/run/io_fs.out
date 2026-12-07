@@ -1,0 +1,14 @@
+line one
+line two
+Ok(2) true
+Ok(["notes.txt"])
+Err(cannot read io_fs_demo/missing.txt: No such file or directory)
+Err(cannot create the directory io_fs_demo: File exists)
+false false
+no newline, then print
+got first
+rest: ["second", "third"]
+none
+--- stderr
+error: cannot read io_fs_demo/gone.txt: No such file or directory
+--- exit code 1

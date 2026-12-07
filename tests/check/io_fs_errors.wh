@@ -1,0 +1,13 @@
+import std.fs
+import std.io
+
+fn main() {
+    let text: string = fs.read("a.txt")
+    fs.write("a.txt")
+    fs.write("a.txt", 5)
+    io.stdout.print("x")
+    io.stdout
+    io.stdin.read_line(1)
+    fs.open("a.txt")
+    let ok: bool = fs.remove("a.txt")
+}

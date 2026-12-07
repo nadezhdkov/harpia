@@ -29,9 +29,9 @@ enums with `match`, optionals and errors as types (`?T`, `!T`), generics, interf
 working with C, Rust, Go, Python, Java and Kotlin.
 
 > [!NOTE]
-> **Status: roadmap phase 6, part 2 of 4.** The compiler handles real programs today: variables, functions,
+> **Status: roadmap phase 6, part 3 of 4.** The compiler handles real programs today: variables, functions,
 > control flow, structs, enums and `match`, optionals and errors, generics and interfaces, lists, maps and sets,
-> classes with reference counting, interfaces as value types, string methods and `import std.math`. The parser already reads the
+> classes with reference counting, interfaces as value types, string methods, and the `std.math`, `std.io` and `std.fs` modules. The parser already reads the
 > whole language; what the compiler does not support yet is reported as `E0299`, naming the roadmap phase that
 > brings it. Details: [language reference](docs/language/reference.md).
 

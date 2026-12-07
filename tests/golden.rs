@@ -5,7 +5,7 @@
 //! - `tests/check/*.hir`: `whope inspect --hir`, the checked program or its errors;
 //! - `tests/run/*.out`: what the compiled program prints. When it fails, the
 //!   file also holds its error output and exit code. A `.in` file next to the
-//!   program is its standard input.
+//!   program is its standard input. Programs run in a temporary directory.
 //!
 //! After an intended change, regenerate them with:
 //!
@@ -104,7 +104,9 @@ fn run_golden_files() {
         if driver::build(&file, &exe).is_err() {
             return format!("{}: does not compile\n", file.name);
         }
+        // Programs run in the temporary directory, so files they write stay out of the repository.
         let mut child = Command::new(&exe)
+            .current_dir(&work.path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

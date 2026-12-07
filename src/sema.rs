@@ -48,11 +48,10 @@ const BUILTIN_TYPES: &[&str] = &[
 ];
 
 /// Standard library modules that exist, and those that are planned.
-const STD_MODULES: &[&str] = &["math"];
+const STD_MODULES: &[&str] = &["math", "io", "fs"];
 const STD_LATER: &[&str] = &[
     "io",
     "fmt",
-    "fs",
     "collections",
     "strings",
     "time",
@@ -65,17 +64,28 @@ const STD_LATER: &[&str] = &[
 type StdSignature = (Vec<Type>, Type, &'static str);
 
 fn std_names(module: &str) -> Vec<&'static str> {
-    if module != "math" {
-        return Vec::new();
+    match module {
+        "math" => vec![
+            "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "ln", "log10",
+            "log2", "pow", "hypot", "floor", "ceil", "round", "trunc", "abs", "min", "max",
+            "clamp",
+        ],
+        "io" => vec![
+            "stdout.write",
+            "stdout.flush",
+            "stderr.write",
+            "stdin.read_line",
+            "stdin.read_all",
+        ],
+        "fs" => vec![
+            "read", "write", "append", "exists", "remove", "list", "mkdir",
+        ],
+        _ => Vec::new(),
     }
-    vec![
-        "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "ln", "log10", "log2",
-        "pow", "hypot", "floor", "ceil", "round", "trunc", "abs", "min", "max", "clamp",
-    ]
 }
 
 /// The functions of a standard library module: parameter types, result and runtime name.
-fn std_signatures(module: &str, name: &str) -> Option<Vec<StdSignature>> {
+fn math_signatures(module: &str, name: &str) -> Option<Vec<StdSignature>> {
     use Type::{Float as F, Int as I};
     if module != "math" {
         return None;
@@ -5853,6 +5863,53 @@ impl Checker {
         }
     }
 
+    /// The functions of `std.io` and `std.fs`, whose results are compound types;
+    /// `std.math` for the rest.
+    fn std_signatures(&mut self, module: &str, name: &str) -> Option<Vec<StdSignature>> {
+        use Type::{Bool, Str, Void};
+        let s = Str;
+        let sig = |params: Vec<Type>, ret: Type, c: &'static str| Some(vec![(params, ret, c)]);
+        match (module, name) {
+            ("io", "stdout.write") => sig(vec![s], Void, "io_stdout_write"),
+            ("io", "stdout.flush") => sig(vec![], Void, "io_stdout_flush"),
+            ("io", "stderr.write") => sig(vec![s], Void, "io_stderr_write"),
+            ("io", "stdin.read_line") => {
+                let ret = self.optional_of(Str);
+                sig(vec![], ret, "io_stdin_read_line")
+            }
+            ("io", "stdin.read_all") => sig(vec![], Str, "io_stdin_read_all"),
+            ("fs", "read") => {
+                let ret = self.result_of(Str);
+                sig(vec![s], ret, "fs_read")
+            }
+            ("fs", "write" | "append") => {
+                let ret = self.result_of(Void);
+                let c = if name == "write" {
+                    "fs_write"
+                } else {
+                    "fs_append"
+                };
+                sig(vec![s, s], ret, c)
+            }
+            ("fs", "remove" | "mkdir") => {
+                let ret = self.result_of(Void);
+                let c = if name == "remove" {
+                    "fs_remove"
+                } else {
+                    "fs_mkdir"
+                };
+                sig(vec![s], ret, c)
+            }
+            ("fs", "exists") => sig(vec![s], Bool, "fs_exists"),
+            ("fs", "list") => {
+                let list = self.list_of(Str);
+                let ret = self.result_of(list);
+                sig(vec![s], ret, "fs_list")
+            }
+            _ => math_signatures(module, name),
+        }
+    }
+
     /// `math.PI`
     fn module_constant(&mut self, module: &str, name: &ast::Ident, span: Span) -> Expr {
         let value = match (module, name.name.as_str()) {
@@ -5861,7 +5918,18 @@ impl Checker {
             ("math", "TAU") => std::f64::consts::TAU,
             ("math", "INF") => f64::INFINITY,
             _ => {
-                let what = if std_signatures(module, &name.name).is_some() {
+                let prefix = format!("{}.", name.name);
+                let what = if std_names(module).iter().any(|n| n.starts_with(&prefix)) {
+                    let methods: Vec<String> = std_names(module)
+                        .iter()
+                        .filter_map(|n| n.strip_prefix(&prefix).map(|m| format!("`{m}`")))
+                        .collect();
+                    format!(
+                        "`{module}.{}` is a stream; use its methods: {}",
+                        name.name,
+                        methods.join(", ")
+                    )
+                } else if self.std_signatures(module, &name.name).is_some() {
                     format!(
                         "`{module}.{}` is a function; call it with `(...)`",
                         name.name
@@ -5888,12 +5956,14 @@ impl Checker {
         args: &[ast::Arg],
         span: Span,
     ) -> Expr {
-        let Some(signatures) = std_signatures(module, &name.name) else {
-            let mut diagnostic = Diagnostic::error(
-                "E0253",
-                format!("`{module}` has no function named `{}`", name.name),
-                name.span,
-            );
+        let Some(signatures) = self.std_signatures(module, &name.name) else {
+            let message = match name.name.split_once('.') {
+                Some((stream, method)) => {
+                    format!("`{module}.{stream}` has no method named `{method}`")
+                }
+                None => format!("`{module}` has no function named `{}`", name.name),
+            };
+            let mut diagnostic = Diagnostic::error("E0253", message, name.span);
             if let Some(similar) = closest(&name.name, std_names(module).into_iter()) {
                 diagnostic = diagnostic.with_help(format!("did you mean `{similar}`?"));
             }
@@ -5939,7 +6009,9 @@ impl Checker {
                 span,
             );
             if types.contains(&Type::Int)
-                && signatures.iter().all(|(p, _, _)| !p.contains(&Type::Int))
+                && signatures
+                    .iter()
+                    .all(|(p, _, _)| !p.contains(&Type::Int) && p.contains(&Type::Float))
             {
                 diagnostic = diagnostic.with_help("convert an `int` with `float(x)`");
             }
@@ -6194,6 +6266,21 @@ impl Checker {
             } => {
                 if !*optional && let Some(module) = self.module_of(base) {
                     return self.module_call(&module, name, args, span);
+                }
+                // `io.stdout.write(...)`: a stream of a module, then its method.
+                if !*optional
+                    && let ast::ExprKind::Field {
+                        expr: inner,
+                        name: stream,
+                        optional: false,
+                    } = &base.kind
+                    && let Some(module) = self.module_of(inner)
+                {
+                    let joined = ast::Ident {
+                        name: format!("{}.{}", stream.name, name.name),
+                        span: Span::new(stream.span.start, name.span.end),
+                    };
+                    return self.module_call(&module, &joined, args, span);
                 }
                 if !*optional && let Some(id) = self.enum_path(base) {
                     return self.variant_expr(id, name, Some(args), span);

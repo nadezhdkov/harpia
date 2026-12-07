@@ -1,8 +1,8 @@
-error[E0299]: `std.fs` is not supported yet
+error[E0299]: `std.json` is not supported yet
  --> tests/check/unsupported.wh:1:1
   |
-1 | import std.fs
-  | ^^^^^^^^^^^^^
+1 | import std.json
+  | ^^^^^^^^^^^^^^^
   = help: this arrives in roadmap phase 6 (standard library)
 
 error[E0299]: generic classes are not supported yet

@@ -442,8 +442,41 @@ fn main() {
 - There are no implicit conversions: `math.sqrt(2)` is an error, write `math.sqrt(float(2))`. `floor`, `ceil`,
   `round` and `trunc` give a `float`; use `int(...)` to get an `int`. `float` functions follow IEEE 754
   (`math.sqrt(-1.0)` is `NaN`); `math.abs` of the smallest `int` and `clamp` with `lo > hi` stop the program.
-- An unknown module is E0252, an unknown member E0253. `std.io`, `std.fs`, `std.time` and the other planned
+- An unknown module is E0252, an unknown member E0253. `std.time`, `std.fmt`, `std.json` and the other planned
   modules, and imports of packages or files (`import ./api`), are reported as `E0299`.
+
+### `std.io` and `std.fs`
+
+```whope
+import std.fs
+import std.io
+
+fn count_lines(path: string) -> !int {
+    let text = fs.read(path)?                // `?` passes the error up
+    return text.trim().split("\n").len
+}
+
+fn main() -> !void {
+    fs.write("notes.txt", "one\n")?
+    fs.append("notes.txt", "two\n")?
+    print(count_lines("notes.txt"))          // Ok(2)
+    print(fs.read("missing.txt"))            // Err(cannot read missing.txt: No such file or directory)
+    io.stdout.write("no line break")
+    if let line = io.stdin.read_line() { print(line) }
+}
+```
+
+- `fs.read(path)` gives a `!string`; `fs.write`, `fs.append`, `fs.remove` and `fs.mkdir` give a `!void`;
+  `fs.list(dir)` gives a `![]string` with the names in the directory, sorted, without `.` and `..`;
+  `fs.exists(path)` gives a `bool`.
+- A failure is an `Error` whose message says what failed and why, in the words of the operating system:
+  `cannot read missing.txt: No such file or directory`. Handle it with `?`, `match` or `if let`; a `main` that
+  returns `!void` prints it to standard error and exits with code 1.
+- `io.stdout.write(s)` and `io.stderr.write(s)` write without a line break; `io.stdout.flush()` sends what is
+  buffered. `io.stdin.read_line()` gives a `?string` (`none` at the end of input) and `io.stdin.read_all()` the
+  rest of the input. `print` and `input` still work and share the same streams.
+- Files are read and written as bytes; paths are relative to the directory the program runs in.
+- Not yet: opening a file and reading it piece by piece, file metadata, paths as a type, working directories.
 
 ## Statements and line breaks
 

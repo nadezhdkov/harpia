@@ -2127,6 +2127,38 @@ impl<'p> FnEmitter<'p> {
                 ));
                 r
             }
+            ExprKind::Builtin(builtin @ Builtin::Std { .. })
+                if matches!(expr.ty, Type::Result(_) | Type::Optional(_)) =>
+            {
+                // The runtime gives `{ ok, value, error }`; the program's own
+                // `!T` or `?T` is made from it.
+                let call = self.builtin(builtin);
+                let inner = match expr.ty {
+                    Type::Result(id) => self.program.results[id],
+                    Type::Optional(id) => self.program.optionals[id],
+                    _ => unreachable!(),
+                };
+                let kind = match inner {
+                    Type::Void => "wh_try_void",
+                    Type::List(_) => "wh_try_list",
+                    _ => "wh_try_str",
+                };
+                let t = self.fresh();
+                self.line(format!("{kind} {t} = {call};"));
+                let ct = c_type(self.program, expr.ty);
+                let r = self.fresh();
+                let text = match (expr.ty, inner) {
+                    (Type::Optional(_), _) => {
+                        format!("({ct}){{ .has = {t}.ok, .value = {t}.value }}")
+                    }
+                    (_, Type::Void) => format!("({ct}){{ .ok = {t}.ok, .error = {t}.error }}"),
+                    _ => {
+                        format!("({ct}){{ .ok = {t}.ok, .value = {t}.value, .error = {t}.error }}")
+                    }
+                };
+                self.line(format!("{ct} {r} = {text};"));
+                r
+            }
             ExprKind::Builtin(builtin) => self.builtin(builtin),
             ExprKind::None => format!("({}){{ .has = false }}", c_type(self.program, expr.ty)),
             ExprKind::ToInterface(value) => {

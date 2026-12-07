@@ -10,8 +10,8 @@ split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](de
 
 ## Where we are
 
-**Phase 6, the standard library**: string methods and modules with `std.math` are done.
-Next is `std.io` and `std.fs` (6c).
+**Phase 6, the standard library**: string methods, modules with `std.math`, and `std.io` with `std.fs` are done.
+Next is 6d: `std.time`, `std.fmt`, and indexing and iterating strings.
 
 ## Phases
 
@@ -58,7 +58,7 @@ references are not collected, and generic classes report `E0299`.
 | ---- | ------- | ------ |
 | 6a | string methods: `contains`, `split`, `join`, `trim`, `replace`, `reverse`, ... | done |
 | 6b | `import std.x` and `std.math` | done |
-| 6c | `std.io` and `std.fs`: streams, files, errors as `!T` | planned |
+| 6c | `std.io` and `std.fs`: streams, files, errors as `!T` | done |
 | 6d | `std.time` durations, string indexing and iteration, `std.fmt` | planned |
 
 After these, the design also lists `std.collections`, `std.json`, `std.net`, `std.http` and `std.sync`; they are

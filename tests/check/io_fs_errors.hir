@@ -1,0 +1,47 @@
+error[E0202]: the value should be `string`, but this is `!string`
+ --> tests/check/io_fs_errors.wh:5:24
+  |
+5 |     let text: string = fs.read("a.txt")
+  |                        ^^^^^^^^^^^^^^^^
+
+error[E0215]: `fs.write` takes 2 arguments, but 1 were given
+ --> tests/check/io_fs_errors.wh:6:5
+  |
+6 |     fs.write("a.txt")
+  |     ^^^^^^^^^^^^^^^^^
+
+error[E0202]: `fs.write` does not take (string, int), it takes (string, string)
+ --> tests/check/io_fs_errors.wh:7:5
+  |
+7 |     fs.write("a.txt", 5)
+  |     ^^^^^^^^^^^^^^^^^^^^
+
+error[E0253]: `io.stdout` has no method named `print`
+ --> tests/check/io_fs_errors.wh:8:8
+  |
+8 |     io.stdout.print("x")
+  |        ^^^^^^^^^^^^
+
+error[E0253]: `io.stdout` is a stream; use its methods: `write`, `flush`
+ --> tests/check/io_fs_errors.wh:9:8
+  |
+9 |     io.stdout
+  |        ^^^^^^
+
+error[E0215]: `io.stdin.read_line` takes 0 arguments, but 1 were given
+  --> tests/check/io_fs_errors.wh:10:5
+   |
+10 |     io.stdin.read_line(1)
+   |     ^^^^^^^^^^^^^^^^^^^^^
+
+error[E0253]: `fs` has no function named `open`
+  --> tests/check/io_fs_errors.wh:11:8
+   |
+11 |     fs.open("a.txt")
+   |        ^^^^
+
+error[E0202]: the value should be `bool`, but this is `!void`
+  --> tests/check/io_fs_errors.wh:12:20
+   |
+12 |     let ok: bool = fs.remove("a.txt")
+   |                    ^^^^^^^^^^^^^^^^^^

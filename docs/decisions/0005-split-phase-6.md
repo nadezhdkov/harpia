@@ -13,8 +13,8 @@ pull request.
 | Part | Content | Status |
 | ---- | ------- | ------ |
 | 6a | string methods: `contains`, `split`, `join`, `trim`, `replace`, ... | merged (#15) |
-| 6b | `import std.x` and module paths; `std.math` | done (pull request open) |
-| 6c | `std.io` and `std.fs` (streams, files, `!T` errors) | planned |
+| 6b | `import std.x` and module paths; `std.math` | merged (#17) |
+| 6c | `std.io` and `std.fs` (streams, files, `!T` errors) | done (pull request open) |
 | 6d | `std.time` durations, string indexing and iteration, `std.fmt` | planned |
 
 String methods come first because they need no modules: they are built-in methods like the list and map ones.
