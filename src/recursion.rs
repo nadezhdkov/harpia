@@ -351,6 +351,12 @@ impl Walk<'_> {
                     order,
                 )
             }
+            // What a closure does when it runs is not known here: the call of a value is not a recursion.
+            ExprKind::Lambda { captures, .. } => self.under_all("captured value", captures),
+            ExprKind::CallValue { callee, args } => {
+                let paths = self.under("callee", callee);
+                paths.then(self.under_all("argument of a function value", args))
+            }
             ExprKind::MethodCall {
                 func,
                 receiver,

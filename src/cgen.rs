@@ -132,6 +132,13 @@ fn emit_program(program: &Program) -> String {
         emit_map(program, Type::Set(id), &mut out);
     }
     emit_counting(program, &mut out);
+    for func in program
+        .functions
+        .iter()
+        .filter(|f| f.captured.as_ref().is_some_and(|c| !c.is_empty()))
+    {
+        emit_env(program, func, &mut out);
+    }
     if program.functions.iter().any(|f| f.export) {
         // What the wrappers of the exported functions call first (see `with_extern_unit`).
         out.push_str("void wh_lib_ready(void) {\n    static bool done = false;\n    if (!done) {\n        done = true;\n        wh_init();\n    }\n}\n\n");
@@ -194,6 +201,38 @@ pub fn header(program: &Program, name: &str) -> String {
     }
     out.push_str("\n/* Gives back a `char *` that a function of the library returned. */\nvoid whope_free(void *pointer);\n\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n");
     out
+}
+
+/// The name of the environment type of a lambda that captures variables.
+fn env_name(func: &Function) -> String {
+    format!("wh_env_{}", ident(&func.name))
+}
+
+/// The environment of a closure: a counted object holding the values the lambda captured, and what lets go of
+/// them when the last closure that shares it does.
+fn emit_env(program: &Program, func: &Function, out: &mut String) {
+    let name = env_name(func);
+    let captured = func.captured.as_deref().unwrap_or_default();
+    let _ = writeln!(out, "\ntypedef struct {{\n    wh_obj hdr;");
+    for (i, &local) in captured.iter().enumerate() {
+        let _ = writeln!(out, "    {} c{i};", c_type(program, func.locals[local].ty));
+    }
+    let _ = writeln!(out, "}} {name};");
+    let _ = writeln!(
+        out,
+        "static void {name}_destroy(void *p) {{\n    {name} *env = p;\n    (void)env;"
+    );
+    for (i, &local) in captured.iter().enumerate() {
+        let ty = func.locals[local].ty;
+        if is_ref(program, ty) {
+            let _ = writeln!(
+                out,
+                "    {}",
+                ref_op(program, ty, "wh_release", &format!("env->c{i}"))
+            );
+        }
+    }
+    let _ = writeln!(out, "}}");
 }
 
 /// `extern "c"` functions are called through a wrapper that lives in a unit of its own, so that the C function
@@ -382,6 +421,7 @@ fn counts(program: &Program, ty: Type, seen: &mut Vec<Type>) -> bool {
         | Type::Interface(_)
         | Type::Str
         | Type::Secret
+        | Type::Fn(_)
         | Type::Failure
         | Type::List(_)
         | Type::Map(_)
@@ -417,6 +457,8 @@ fn counts(program: &Program, ty: Type, seen: &mut Vec<Type>) -> bool {
 fn ref_op(program: &Program, ty: Type, op: &str, name: &str) -> String {
     match ty {
         Type::Class(_) | Type::Interface(_) => format!("{op}({name});"),
+        // A closure counts its environment, which is NULL when it captured nothing.
+        Type::Fn(_) => format!("{op}({name}.env);"),
         Type::Str | Type::Secret | Type::Failure => {
             let op = op.strip_prefix("wh_").unwrap_or(op);
             format!("wh_str_{op}({name});")
@@ -609,6 +651,7 @@ fn comparable(program: &Program, ty: Type) -> bool {
         Type::Map(id) => comparable(program, program.maps[id].1),
         Type::Set(_) => true,
         Type::EmptyMap
+        | Type::Fn(_)
         | Type::Result(_)
         | Type::Failure
         | Type::NoneLit
@@ -1207,6 +1250,8 @@ fn equal(program: &Program, ty: Type, a: &str, b: &str) -> String {
         // The checker never lets a program compare secrets with `==`; the derived comparison of a struct that
         // holds one is still written, and it takes the same time whatever the bytes are.
         Type::Secret => format!("wh_secrets_equal({a}, {b})"),
+        // Functions are never compared: the derived comparison of a struct that holds one is false.
+        Type::Fn(_) => "false".to_string(),
         Type::Struct(id) => format!("wh_eq_{}({a}, {b})", ident(&program.structs[id].name)),
         Type::Enum(id) => format!("wh_eq_{}({a}, {b})", ident(&program.enums[id].name)),
         Type::Optional(id) if comparable(program, ty) => format!("wh_eq_opt_{id}({a}, {b})"),
@@ -1228,6 +1273,7 @@ fn c_type(program: &Program, ty: Type) -> String {
         Type::Float => "double".into(),
         Type::Bool => "bool".into(),
         Type::Str | Type::Secret => "wh_str".into(),
+        Type::Fn(_) => "wh_closure".into(),
         Type::Struct(id) => struct_name(program, id),
         Type::Class(id) => format!("{} *", struct_name(program, id)),
         Type::Interface(_) => "wh_obj *".to_string(),
@@ -1350,6 +1396,10 @@ fn signature(program: &Program, func: &Function, params: &[String]) -> String {
             0,
             format!("{} {pointer}self", c_type(program, receiver.owner)),
         );
+    }
+    // A lambda gets the environment of its closure first.
+    if func.captured.is_some() {
+        params.insert(0, "void *wh_env".to_string());
     }
     let params = if params.is_empty() {
         "void".to_string()
@@ -1511,6 +1561,7 @@ impl<'p> FnEmitter<'p> {
             | ExprKind::Str(_)
             | ExprKind::ToInterface(_)
             | ExprKind::Call { .. }
+            | ExprKind::CallValue { .. }
             | ExprKind::MethodCall { .. }
             | ExprKind::If { .. }
             | ExprKind::Block(_)
@@ -1532,6 +1583,7 @@ impl<'p> FnEmitter<'p> {
         match &expr.kind {
             ExprKind::Construct { .. }
             | ExprKind::Variant { .. }
+            | ExprKind::Lambda { .. }
             | ExprKind::List(_)
             | ExprKind::Map(_)
             | ExprKind::Slice { .. } => true,
@@ -1656,6 +1708,15 @@ impl<'p> FnEmitter<'p> {
                         temp: false,
                     });
                 }
+            }
+        }
+        // A lambda reads the variables it captured from the environment of its closure.
+        if let Some(captured) = &self.func.captured {
+            let env = env_name(self.func);
+            for (i, &local) in captured.iter().enumerate() {
+                let ty = c_type(self.program, self.func.locals[local].ty);
+                let name = self.names[local].clone();
+                self.line(format!("{ty} {name} = (({env} *)wh_env)->c{i};"));
             }
         }
         let start = self.lines.len();
@@ -2212,6 +2273,7 @@ impl<'p> FnEmitter<'p> {
             | ExprKind::Block(_)
             | ExprKind::Loop(_)
             | ExprKind::Match { .. }
+            | ExprKind::CallValue { .. }
             | ExprKind::Builtin(
                 Builtin::Push { .. }
                 | Builtin::Pop(_)
@@ -2471,6 +2533,63 @@ impl<'p> FnEmitter<'p> {
                     return self.rc_temp(expr.ty, call);
                 }
                 self.temp(expr.ty, call)
+            }
+            ExprKind::Lambda { func, captures } => {
+                let lambda = &self.program.functions[*func];
+                let call = format!("(void (*)(void)){}", fn_name(lambda));
+                if captures.is_empty() {
+                    return format!("((wh_closure){{ {call}, NULL }})");
+                }
+                let env_type = env_name(lambda);
+                let refs: Vec<&Expr> = captures.iter().collect();
+                let values = self.ordered(&refs);
+                let env = self.fresh();
+                self.line(format!("{env_type} *{env} = wh_alloc(sizeof({env_type}));"));
+                self.line(format!(
+                    "{env}->hdr = (wh_obj){{ 1, 0, {env_type}_destroy, 0 }};"
+                ));
+                for (i, (value, capture)) in values.iter().zip(captures).enumerate() {
+                    self.line(format!("{env}->c{i} = {value};"));
+                    if is_ref(self.program, capture.ty) {
+                        let place = format!("{env}->c{i}");
+                        self.line(ref_op(self.program, capture.ty, "wh_retain", &place));
+                    }
+                }
+                format!("((wh_closure){{ {call}, {env} }})")
+            }
+            ExprKind::CallValue { callee, args } => {
+                let Type::Fn(id) = callee.ty else {
+                    unreachable!("the checker only calls function values")
+                };
+                let sig = &self.program.fn_types[id];
+                let mut types = vec!["void *".to_string()];
+                types.extend(sig.params.iter().map(|&p| c_type(self.program, p)));
+                let ret = c_type(self.program, sig.ret);
+                let closure = self.expr(callee);
+                let closure = if is_simple(&closure) {
+                    closure
+                } else {
+                    self.temp(callee.ty, closure)
+                };
+                let refs: Vec<&Expr> = args.iter().collect();
+                let values = self.ordered(&refs);
+                let extra: String = values.iter().map(|v| format!(", {v}")).collect();
+                let call = format!(
+                    "(({ret} (*)({})){closure}.call)({closure}.env{extra})",
+                    types.join(", ")
+                );
+                // The call keeps the environment alive: the closure may be reassigned by what it runs.
+                self.line(format!("wh_retain({closure}.env);"));
+                let result = if expr.ty == Type::Void {
+                    self.line(format!("{call};"));
+                    "/* void */".to_string()
+                } else if is_ref(self.program, expr.ty) {
+                    self.rc_temp(expr.ty, call)
+                } else {
+                    self.temp(expr.ty, call)
+                };
+                self.line(format!("wh_release({closure}.env);"));
+                result
             }
             ExprKind::Construct { .. } | ExprKind::Variant { .. } => self.call_text(expr),
             ExprKind::Match { scrutinee, arms } => self.match_expr(expr.ty, scrutinee, arms),
@@ -3312,6 +3431,8 @@ fn put(program: &Program, b: &str, value: &str, ty: Type) -> String {
     match ty {
         // Never reached by a checked program (E0320); written so a secret can never be shown by this path either.
         Type::Secret => format!("wh_put_lit({b}, \"Secret[****]\");"),
+        // Never reached by a checked program: a function cannot be shown.
+        Type::Fn(_) => format!("wh_put_lit({b}, \"<fn>\");"),
         Type::Struct(id) => format!("wh_put_{}({b}, {value});", ident(&program.structs[id].name)),
         Type::Class(id) => format!(
             "wh_put_lit({b}, {});",
@@ -3401,11 +3522,13 @@ fn has_effects(expr: &Expr) -> bool {
         ExprKind::Binary { lhs, rhs, .. } => has_effects(lhs) || has_effects(rhs),
         // Conservative: they hold statements of their own.
         ExprKind::Call { .. }
+        | ExprKind::CallValue { .. }
         | ExprKind::MethodCall { .. }
         | ExprKind::If { .. }
         | ExprKind::Block(_)
         | ExprKind::Loop(_)
         | ExprKind::Match { .. } => true,
+        ExprKind::Lambda { captures, .. } => captures.iter().any(has_effects),
         ExprKind::Builtin(builtin) => match builtin {
             Builtin::Print { .. }
             | Builtin::Input { .. }

@@ -128,7 +128,7 @@ Teams, rotation, audit, OS keyrings and cloud providers are not planned; the dec
 Features the parser reads but no phase has delivered. The compiler reports each as `E0299` and says it is not
 scheduled yet.
 
-- Lambdas and function types, tuples, `char` and the sized number types (`i32`, `u8`, `f32`, ...).
+- Tuples, `char` and the sized number types (`i32`, `u8`, `f32`, ...).
 - Destructuring: `let (a, b) = ...`, `let ... else`, patterns in `for`, assigning several values at
   once, tuple patterns and names in `|` patterns.
 - Dependencies on other packages (`[dependencies]` in `whope.toml`) and a lock file.

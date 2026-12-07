@@ -12,9 +12,9 @@ use std::collections::HashMap;
 use crate::ast::{self, BinaryOp, LetKind, UnaryOp};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
-    self, Arm, Block, Builtin, CType, EnumDef, EnumId, Expr, ExprKind, FieldDef, Function, Local,
-    LocalId, Pat, Place, Receiver, Step, Stmt, StructDef, StructId, Type, TypeNames, TypeTables,
-    VariantDef, holds_reference,
+    self, Arm, Block, Builtin, CType, EnumDef, EnumId, Expr, ExprKind, FieldDef, FnType, Function,
+    Local, LocalId, Pat, Place, Receiver, Step, Stmt, StructDef, StructId, Type, TypeNames,
+    TypeTables, VariantDef, holds_reference,
 };
 use crate::span::{SourceFile, Span};
 
@@ -490,6 +490,8 @@ enum ArgsOf {
 #[derive(Debug, Clone)]
 enum Binding {
     Local(LocalId),
+    /// A variable of a function that encloses the lambda being checked: reading it captures it.
+    Outer,
     /// A `const`, already computed: a literal expression.
     Const(Expr),
 }
@@ -512,6 +514,27 @@ struct LoopCtx {
     has_break: bool,
     /// The type of the first `break` (`void` for a plain `break`).
     break_ty: Option<Type>,
+}
+
+/// What the checker knows of the function whose body it is checking. A lambda has its own while its body is
+/// checked; the context of the function around it waits in `Checker::frames`.
+#[derive(Default)]
+struct Ctx {
+    locals: Vec<Local>,
+    scopes: Vec<HashMap<String, Binding>>,
+    ret: Type,
+    param_count: usize,
+    loops: Vec<LoopCtx>,
+    defer_depth: usize,
+    unsafe_depth: usize,
+    recurs: Vec<Span>,
+    for_vars: std::collections::HashSet<LocalId>,
+    self_local: Option<LocalId>,
+    local_defs: HashMap<LocalId, (Span, String)>,
+    /// For a lambda: each variable it captured, as (the local of the function around it, its own local).
+    captures: Vec<(LocalId, LocalId)>,
+    /// The result type of the lambda is not known yet: the first `return` or the value of the body sets it.
+    infer_ret: bool,
 }
 
 #[derive(Default)]
@@ -593,6 +616,18 @@ struct Checker {
     for_vars: std::collections::HashSet<LocalId>,
     /// The `self` of the method being checked.
     self_local: Option<LocalId>,
+    /// The variables a lambda being checked has captured so far, as (outer local, own local).
+    captures: Vec<(LocalId, LocalId)>,
+    infer_ret: bool,
+    /// The contexts of the functions around the lambda being checked, the outermost first.
+    frames: Vec<Ctx>,
+    /// The parameters and result of every function type.
+    fn_types: Vec<FnType>,
+    /// Lambdas, already checked, by the id they were given: they join the program's functions.
+    lifted: HashMap<usize, Function>,
+    lambda_count: usize,
+    /// The lambda made for a function used as a value, by the function.
+    fn_values: HashMap<usize, usize>,
 }
 
 /// The place an expression reads, if it reads a local or a field of one.
@@ -705,6 +740,7 @@ impl Checker {
     /// The name of a type, as the programmer writes it.
     fn tn(&self, ty: Type) -> String {
         ty.name(&TypeNames {
+            fns: &self.fn_types,
             structs: &self.structs,
             enums: &self.enums,
             optionals: &self.optionals,
@@ -753,6 +789,15 @@ impl Checker {
                 false
             }
         }
+    }
+
+    fn fn_of(&mut self, params: Vec<Type>, ret: Type) -> Type {
+        let wanted = FnType { params, ret };
+        let id = self.fn_types.iter().position(|t| *t == wanted);
+        Type::Fn(id.unwrap_or_else(|| {
+            self.fn_types.push(wanted);
+            self.fn_types.len() - 1
+        }))
     }
 
     fn list_of(&mut self, elem: Type) -> Type {
@@ -1440,6 +1485,7 @@ impl Checker {
                         uses_recur: false,
                         c_name: None,
                         export: false,
+                        captured: None,
                     },
                 );
             }
@@ -1469,6 +1515,8 @@ impl Checker {
             }
             checked.insert(pending.id, function);
         }
+        // The lambdas, and the functions used as values, are functions of the program.
+        checked.extend(std::mem::take(&mut self.lifted));
         // Instances made while checking bodies can hold themselves too.
         self.check_cycles();
         let mut functions = Vec::with_capacity(self.functions.len());
@@ -1488,6 +1536,7 @@ impl Checker {
             enums: self.enums.clone(),
             optionals: self.optionals.clone(),
             results: self.results.clone(),
+            fn_types: self.fn_types.clone(),
             lists: self.lists.clone(),
             maps: self.maps.clone(),
             sets: self.sets.clone(),
@@ -2235,9 +2284,16 @@ impl Checker {
                 self.unsupported("tuples are", 4, ty.span);
                 Type::Error
             }
-            ast::TypeKind::Fn { .. } => {
-                self.unsupported("function types are", 4, ty.span);
-                Type::Error
+            ast::TypeKind::Fn { params, ret } => {
+                let params: Vec<Type> = params.iter().map(|p| self.resolve_type(p)).collect();
+                let ret = match ret {
+                    Some(ret) => self.resolve_type(ret),
+                    None => Type::Void,
+                };
+                if params.contains(&Type::Error) || ret == Type::Error {
+                    return Type::Error;
+                }
+                self.fn_of(params, ret)
             }
             ast::TypeKind::Pointer(inner) => {
                 // `*c_void` is the only place `c_void` can be written.
@@ -2607,10 +2663,448 @@ impl Checker {
         local
     }
 
+    /// Exchanges the state of the function being checked with `ctx`.
+    fn swap_ctx(&mut self, ctx: &mut Ctx) {
+        std::mem::swap(&mut self.locals, &mut ctx.locals);
+        std::mem::swap(&mut self.scopes, &mut ctx.scopes);
+        std::mem::swap(&mut self.ret, &mut ctx.ret);
+        std::mem::swap(&mut self.param_count, &mut ctx.param_count);
+        std::mem::swap(&mut self.loops, &mut ctx.loops);
+        std::mem::swap(&mut self.defer_depth, &mut ctx.defer_depth);
+        std::mem::swap(&mut self.unsafe_depth, &mut ctx.unsafe_depth);
+        std::mem::swap(&mut self.recurs, &mut ctx.recurs);
+        std::mem::swap(&mut self.for_vars, &mut ctx.for_vars);
+        std::mem::swap(&mut self.self_local, &mut ctx.self_local);
+        std::mem::swap(&mut self.local_defs, &mut ctx.local_defs);
+        std::mem::swap(&mut self.captures, &mut ctx.captures);
+        std::mem::swap(&mut self.infer_ret, &mut ctx.infer_ret);
+    }
+
+    /// The local of the function being checked that holds `name` (`self` too): a variable of its own, or, in a
+    /// lambda, a copy of one of a function around it, made now and kept for the rest of the lambda.
+    fn capture(&mut self, name: &str) -> Option<LocalId> {
+        if name == "self" {
+            if let Some(local) = self.self_local {
+                return Some(local);
+            }
+        } else if let Some(Binding::Local(local)) =
+            self.scopes.iter().rev().find_map(|s| s.get(name)).cloned()
+        {
+            return Some(local);
+        }
+        let mut parent = self.frames.pop()?;
+        self.swap_ctx(&mut parent);
+        let outer = self.capture(name);
+        self.swap_ctx(&mut parent);
+        self.frames.push(parent);
+        let outer = outer?;
+        let ty = self.frames.last().unwrap().locals[outer].ty;
+        let own = self.locals.len();
+        self.locals.push(Local {
+            name: name.to_string(),
+            ty,
+            mutable: false,
+        });
+        if name == "self" {
+            self.self_local = Some(own);
+        } else {
+            self.scopes[0].insert(name.to_string(), Binding::Local(own));
+        }
+        self.captures.push((outer, own));
+        Some(own)
+    }
+
+    /// Whether `local` is a copy of a variable of a function around the lambda being checked.
+    fn is_captured(&self, local: LocalId) -> bool {
+        self.captures.iter().any(|&(_, own)| own == local)
+    }
+
+    /// `expr`, knowing the type its place wants: a lambda takes its parameter types from it.
+    fn expr_expecting(&mut self, expr: &ast::Expr, expected: Option<Type>) -> Expr {
+        match &expr.kind {
+            ast::ExprKind::Lambda { params, body } => {
+                self.lambda(params, body, expected, expr.span)
+            }
+            ast::ExprKind::Map(entries) => match expected {
+                Some(Type::Map(id)) => {
+                    let value = self.maps[id].1;
+                    self.map_literal(entries, expr.span, Some(value))
+                }
+                _ => self.expr(expr),
+            },
+            // `[x => x + 1, double]` for a `[]fn(int) -> int`.
+            ast::ExprKind::List(items) => match expected {
+                Some(Type::List(id)) => {
+                    let elem = self.lists[id];
+                    self.list_literal(items, expr.span, Some(elem))
+                }
+                _ => self.expr(expr),
+            },
+            _ => self.expr(expr),
+        }
+    }
+
+    /// `x => x + 1`, `(a: int, b) => { ... }`: a function with no name, closed over the variables it uses.
+    fn lambda(
+        &mut self,
+        params: &[ast::LambdaParam],
+        body: &ast::Expr,
+        expected: Option<Type>,
+        span: Span,
+    ) -> Expr {
+        // `?fn(int) -> int`: the lambda is for the function inside.
+        let expected = match expected {
+            Some(Type::Optional(id)) => Some(self.optionals[id]),
+            other => other,
+        };
+        let wanted = match expected {
+            Some(Type::Fn(id)) => Some(self.fn_types[id].clone()),
+            _ => None,
+        };
+        if let Some(sig) = &wanted
+            && sig.params.len() != params.len()
+        {
+            let plural = |n: usize| if n == 1 { "" } else { "s" };
+            self.report(Diagnostic::error(
+                "E0331",
+                format!(
+                    "this lambda takes {} parameter{}, but `{}` takes {}",
+                    params.len(),
+                    plural(params.len()),
+                    self.tn(expected.unwrap_or(Type::Error)),
+                    sig.params.len()
+                ),
+                span,
+            ));
+            return error_expr(span);
+        }
+        let mut types = Vec::with_capacity(params.len());
+        let mut known = true;
+        for (i, param) in params.iter().enumerate() {
+            let written = param.ty.as_ref().map(|t| self.resolve_type(t));
+            let from_place = wanted.as_ref().map(|s| s.params[i]);
+            let ty = match (written, from_place) {
+                (Some(w), Some(p)) if w != p && w != Type::Error && p != Type::Error => {
+                    self.report(Diagnostic::error(
+                        "E0202",
+                        format!(
+                            "the parameter `{}` is `{}`, but `{}` takes a `{}` there",
+                            param.name.name,
+                            self.tn(w),
+                            self.tn(expected.unwrap_or(Type::Error)),
+                            self.tn(p)
+                        ),
+                        param.name.span,
+                    ));
+                    known = false;
+                    w
+                }
+                (Some(w), _) => w,
+                (None, Some(p)) => p,
+                (None, None) => {
+                    self.report(
+                        Diagnostic::error(
+                            "E0330",
+                            format!("cannot tell the type of the parameter `{}`", param.name.name),
+                            param.name.span,
+                        )
+                        .with_help(format!(
+                            "write it, `({}: int) => ...`, or give the lambda a place with a function type: `let f: fn(int) -> int = ...`",
+                            param.name.name
+                        )),
+                    );
+                    known = false;
+                    Type::Error
+                }
+            };
+            types.push(ty);
+        }
+        if !known || types.contains(&Type::Error) {
+            return error_expr(span);
+        }
+        let known_ret = wanted.as_ref().map(|s| s.ret);
+
+        // The lambda is a function of the program; its id is taken now, its body checked in a context of its own.
+        let id = self.functions.len();
+        self.lambda_count += 1;
+        let name = format!(
+            "{}.lambda{}",
+            self.functions[self.current_fn].name, self.lambda_count
+        );
+        self.functions.push(Signature {
+            name: name.clone(),
+            span,
+            receiver: None,
+            params: params
+                .iter()
+                .zip(&types)
+                .map(|(p, &ty)| ParamSig {
+                    name: p.name.name.clone(),
+                    ty,
+                    default: None,
+                })
+                .collect(),
+            ret: known_ret.unwrap_or(Type::Error),
+        });
+        let mut parent = Ctx::default();
+        self.swap_ctx(&mut parent);
+        self.frames.push(parent);
+        self.scopes = vec![HashMap::new()];
+        self.ret = known_ret.unwrap_or(Type::Error);
+        self.infer_ret = known_ret.is_none();
+        self.param_count = params.len();
+        let param_ids: Vec<LocalId> = params
+            .iter()
+            .zip(&types)
+            .map(|(p, &ty)| self.declare_at(&p.name.name, ty, false, "param", p.name.span))
+            .collect();
+
+        // `b => c => a + b + c`: the lambda that is the body takes its parameter types from the result type.
+        let value = match &body.kind {
+            ast::ExprKind::Lambda { .. } | ast::ExprKind::List(_) => {
+                self.expr_expecting(body, known_ret)
+            }
+            _ => self.expr_as(body, known_ret != Some(Type::Void)),
+        };
+        let ret = match known_ret {
+            Some(ret) => ret,
+            None if self.ret != Type::Error => self.ret,
+            None if matches!(value.ty, Type::Never) => Type::Void,
+            None => value.ty,
+        };
+        let stmt = if matches!(value.ty, Type::Never | Type::Error) || ret == Type::Void {
+            Stmt::Expr(value)
+        } else {
+            let value = self.coerce(value, ret, "the return value");
+            Stmt::Return(Some(value))
+        };
+
+        let mut lambda = self
+            .frames
+            .pop()
+            .expect("the context of the enclosing function");
+        self.swap_ctx(&mut lambda);
+        let captures: Vec<Expr> = lambda
+            .captures
+            .iter()
+            .map(|&(outer, own)| Expr {
+                kind: ExprKind::Local(outer),
+                ty: lambda.locals[own].ty,
+                span,
+            })
+            .collect();
+        let captured: Vec<LocalId> = lambda.captures.iter().map(|&(_, own)| own).collect();
+        self.functions[id].ret = ret;
+        self.lifted.insert(
+            id,
+            Function {
+                name,
+                receiver: None,
+                params: param_ids,
+                ret,
+                locals: lambda.locals,
+                body: Block {
+                    stmts: vec![stmt],
+                    value: None,
+                },
+                dispatch: None,
+                uses_recur: false,
+                c_name: None,
+                export: false,
+                captured: Some(captured),
+            },
+        );
+        let ty = self.fn_of(types, ret);
+        Expr {
+            kind: ExprKind::Lambda { func: id, captures },
+            ty,
+            span,
+        }
+    }
+
+    /// A function used as a value, `apply(double, 3)`: a lambda that calls it, made once for each function.
+    fn function_value(&mut self, name: &str, span: Span) -> Expr {
+        let func = self.function_ids[name];
+        let sig = self.functions[func].clone();
+        if sig.receiver.is_some() || self.extern_names.contains_key(&func) {
+            let what = if sig.receiver.is_some() {
+                "a method"
+            } else {
+                "a C function"
+            };
+            self.report(
+                Diagnostic::error("E0209", format!("`{name}` is {what}, not a value"), span)
+                    .with_help("write a lambda that calls it: `x => ...`"),
+            );
+            return error_expr(span);
+        }
+        let types: Vec<Type> = sig.params.iter().map(|p| p.ty).collect();
+        let id = match self.fn_values.get(&func) {
+            Some(&id) => id,
+            None => {
+                let id = self.functions.len();
+                self.functions.push(Signature {
+                    name: format!("{}.value", sig.name),
+                    span: sig.span,
+                    receiver: None,
+                    params: sig.params.clone(),
+                    ret: sig.ret,
+                });
+                let locals: Vec<Local> = sig
+                    .params
+                    .iter()
+                    .map(|p| Local {
+                        name: p.name.clone(),
+                        ty: p.ty,
+                        mutable: false,
+                    })
+                    .collect();
+                let args: Vec<Expr> = locals
+                    .iter()
+                    .enumerate()
+                    .map(|(i, l)| Expr {
+                        kind: ExprKind::Local(i),
+                        ty: l.ty,
+                        span: sig.span,
+                    })
+                    .collect();
+                let call = Expr {
+                    kind: ExprKind::Call {
+                        func,
+                        order: (0..args.len()).collect(),
+                        args,
+                    },
+                    ty: sig.ret,
+                    span: sig.span,
+                };
+                let stmt = if sig.ret == Type::Void {
+                    Stmt::Expr(call)
+                } else {
+                    Stmt::Return(Some(call))
+                };
+                self.lifted.insert(
+                    id,
+                    Function {
+                        name: format!("{}.value", sig.name),
+                        receiver: None,
+                        params: (0..locals.len()).collect(),
+                        ret: sig.ret,
+                        locals,
+                        body: Block {
+                            stmts: vec![stmt],
+                            value: None,
+                        },
+                        dispatch: None,
+                        uses_recur: false,
+                        c_name: None,
+                        export: false,
+                        captured: Some(Vec::new()),
+                    },
+                );
+                self.fn_values.insert(func, id);
+                id
+            }
+        };
+        let ty = self.fn_of(types, sig.ret);
+        Expr {
+            kind: ExprKind::Lambda {
+                func: id,
+                captures: Vec::new(),
+            },
+            ty,
+            span,
+        }
+    }
+
+    /// `f(a, b)` where `f` is a value of a function type.
+    fn call_value(&mut self, callee: Expr, args: &[ast::Arg], span: Span) -> Expr {
+        let Type::Fn(id) = callee.ty else {
+            if callee.ty != Type::Error {
+                self.report(
+                    Diagnostic::error(
+                        "E0209",
+                        format!("this cannot be called: it is a `{}`", self.tn(callee.ty)),
+                        callee.span,
+                    )
+                    .with_help(
+                        "only functions, lambdas and values of a function type can be called",
+                    ),
+                );
+            }
+            for arg in args {
+                self.expr(&arg.value);
+            }
+            return error_expr(span);
+        };
+        let sig = self.fn_types[id].clone();
+        let mut values = Vec::with_capacity(args.len());
+        let mut ok = true;
+        for (i, arg) in args.iter().enumerate() {
+            if let Some(name) = &arg.name {
+                self.report(
+                    Diagnostic::error(
+                        "E0215",
+                        format!(
+                            "a function value takes its arguments by position, not `{}:`",
+                            name.name
+                        ),
+                        name.span,
+                    )
+                    .with_help("the names of the parameters are not part of a function type"),
+                );
+                ok = false;
+            }
+            let hint = sig.params.get(i).copied();
+            let value = self.expr_expecting(&arg.value, hint);
+            match sig.params.get(i) {
+                Some(&param) if self.expect_value(&value) => {
+                    values.push(self.coerce(value, param, &format!("argument {}", i + 1)));
+                }
+                Some(_) => values.push(value),
+                None => {}
+            }
+        }
+        if args.len() != sig.params.len() {
+            let plural = if sig.params.len() == 1 { "" } else { "s" };
+            self.report(Diagnostic::error(
+                "E0205",
+                format!(
+                    "`{}` takes {} argument{plural}, but {} were given",
+                    self.tn(callee.ty),
+                    sig.params.len(),
+                    args.len()
+                ),
+                span,
+            ));
+            return error_expr(span);
+        }
+        if !ok {
+            return error_expr(span);
+        }
+        Expr {
+            kind: ExprKind::CallValue {
+                callee: Box::new(callee),
+                args: values,
+            },
+            ty: sig.ret,
+            span,
+        }
+    }
+
     fn lookup(&self, name: &str) -> Option<Binding> {
         for scope in self.scopes.iter().rev() {
             if let Some(binding) = scope.get(name) {
                 return Some(binding.clone());
+            }
+        }
+        // A variable of a function around a lambda.
+        for frame in self.frames.iter().rev() {
+            for scope in frame.scopes.iter().rev() {
+                match scope.get(name) {
+                    Some(Binding::Const(literal)) => return Some(Binding::Const(literal.clone())),
+                    Some(_) => return Some(Binding::Outer),
+                    None => {}
+                }
             }
         }
         self.consts
@@ -2734,6 +3228,7 @@ impl Checker {
                 .or_else(|| self.export_names.get(&id))
                 .cloned(),
             export: self.export_names.contains_key(&id),
+            captured: None,
         }
     }
 
@@ -3164,8 +3659,8 @@ impl Checker {
             return None;
         };
 
-        let mut value = self.expr(&decl.value);
         let declared = decl.ty.as_ref().map(|ty| self.resolve_type(ty));
+        let mut value = self.expr_expecting(&decl.value, declared);
         // `let x: ?int = none` gives `none` its type; without one it has none.
         let has_value = (declared.is_some()
             && matches!(value.ty, Type::NoneLit | Type::EmptyList | Type::EmptyMap))
@@ -3248,6 +3743,7 @@ impl Checker {
             ast::ExprKind::Name(name) => {
                 let local = match self.lookup(name) {
                     Some(Binding::Local(local)) => local,
+                    Some(Binding::Outer) => self.capture(name)?,
                     Some(Binding::Const(_)) => {
                         self.report(Diagnostic::error(
                             "E0206",
@@ -3331,7 +3827,7 @@ impl Checker {
                 return None;
             }
         };
-        let value = self.expr(value);
+        let value = self.expr_expecting(value, Some(ty));
         self.check_mutable(&place, target.span, None);
         // `xs[i] += 1` reads `xs[i]` and writes it back: a computed index would run twice.
         if op != ast::AssignOp::Assign
@@ -3461,7 +3957,14 @@ impl Checker {
                 "declare the method with `mut fn` to let it change `self`".to_string(),
             )
         } else {
-            let (what, help) = if local < self.param_count {
+            let (what, help) = if self.is_captured(local) {
+                (
+                    "a variable the lambda captured",
+                    format!(
+                        "a lambda keeps a copy of the variables it uses; to share a change, keep `{root}` in a class or a list"
+                    ),
+                )
+            } else if local < self.param_count {
                 (
                     "a parameter",
                     format!("parameters cannot change; copy it first: `var {root} = {root}`"),
@@ -3509,7 +4012,13 @@ impl Checker {
             }
             return Stmt::Return(None);
         };
-        let value = self.expr(value);
+        let expected = (self.ret != Type::Error).then_some(self.ret);
+        let value = self.expr_expecting(value, expected);
+        if self.infer_ret && self.ret == Type::Error && value.ty != Type::Error {
+            // The first `return` of a lambda says what it returns.
+            self.ret = value.ty;
+            return Stmt::Return(Some(value));
+        }
         // `return recur(...)` never returns; the jump is all it does.
         if matches!(value.kind, ExprKind::Recur { .. }) {
             return Stmt::Return(Some(value));
@@ -3586,7 +4095,7 @@ impl Checker {
             },
             ast::ExprKind::Char(_) => self.unsupported_expr("the `char` type is", 4, span),
             ast::ExprKind::None => literal(ExprKind::None, Type::NoneLit),
-            ast::ExprKind::SelfValue => match self.self_local {
+            ast::ExprKind::SelfValue => match self.capture("self") {
                 Some(local) => Expr {
                     kind: ExprKind::Local(local),
                     ty: self.locals[local].ty,
@@ -3600,8 +4109,8 @@ impl Checker {
                     error_expr(span)
                 }
             },
-            ast::ExprKind::List(items) => self.list_literal(items, span),
-            ast::ExprKind::Map(entries) => self.map_literal(entries, span),
+            ast::ExprKind::List(items) => self.list_literal(items, span, None),
+            ast::ExprKind::Map(entries) => self.map_literal(entries, span, None),
             ast::ExprKind::Tuple(_) => self.unsupported_expr("tuples are", 4, span),
             ast::ExprKind::Field {
                 expr: base,
@@ -3628,7 +4137,7 @@ impl Checker {
             ast::ExprKind::Match { scrutinee, arms } => {
                 self.match_expr(scrutinee, arms, span, as_value)
             }
-            ast::ExprKind::Lambda { .. } => self.unsupported_expr("lambdas are", 4, span),
+            ast::ExprKind::Lambda { params, body } => self.lambda(params, body, None, span),
             ast::ExprKind::Block(block) => {
                 let block = self.block(block, as_value);
                 let ty = block.ty();
@@ -4063,6 +4572,24 @@ impl Checker {
             );
             check_args(self);
             return error_expr(span);
+        }
+        // `button.on_click(x)` calls the function a field holds.
+        if !self.struct_info[id].methods.contains_key(&name.name)
+            && let Some(field) = self.structs[id]
+                .fields
+                .iter()
+                .position(|f| f.name == name.name && matches!(f.ty, Type::Fn(_)))
+        {
+            let ty = self.structs[id].fields[field].ty;
+            let callee = Expr {
+                kind: ExprKind::Field {
+                    expr: Box::new(receiver),
+                    field,
+                },
+                ty,
+                span: Span::new(base.span.start, name.span.end),
+            };
+            return self.call_value(callee, args, span);
         }
         let Some(&func) = self.struct_info[id].methods.get(&name.name) else {
             let def = &self.structs[id];
@@ -4864,8 +5391,8 @@ impl Checker {
 
     /// `[a, b, c]`. Its type is a list of the type of the elements; `[]` has
     /// none until it is used where a list type is known.
-    fn list_literal(&mut self, items: &[ast::Expr], span: Span) -> Expr {
-        let values: Vec<Expr> = items.iter().map(|i| self.expr(i)).collect();
+    fn list_literal(&mut self, items: &[ast::Expr], span: Span, elem: Option<Type>) -> Expr {
+        let values: Vec<Expr> = items.iter().map(|i| self.expr_expecting(i, elem)).collect();
         let first = values
             .iter()
             .map(|v| v.ty)
@@ -5322,10 +5849,15 @@ impl Checker {
     }
 
     /// `{"a": 1, "b": 2}`. `{}` has no type until it is used where one is known.
-    fn map_literal(&mut self, entries: &[(ast::Expr, ast::Expr)], span: Span) -> Expr {
+    fn map_literal(
+        &mut self,
+        entries: &[(ast::Expr, ast::Expr)],
+        span: Span,
+        value_hint: Option<Type>,
+    ) -> Expr {
         let pairs: Vec<(Expr, Expr)> = entries
             .iter()
-            .map(|(k, v)| (self.expr(k), self.expr(v)))
+            .map(|(k, v)| (self.expr(k), self.expr_expecting(v, value_hint)))
             .collect();
         let unknown = |t: Type| {
             matches!(
@@ -5574,7 +6106,12 @@ impl Checker {
     /// Types `==` can compare: not `void`, errors or results, and no optional of them.
     fn comparable(&self, ty: Type) -> bool {
         match ty {
-            Type::Void | Type::Never | Type::Failure | Type::Result(_) | Type::NoneLit => false,
+            Type::Void
+            | Type::Never
+            | Type::Failure
+            | Type::Result(_)
+            | Type::NoneLit
+            | Type::Fn(_) => false,
             Type::Optional(id) => self.comparable(self.optionals[id]),
             Type::List(id) => self.comparable(self.lists[id]),
             Type::Map(id) => self.comparable(self.maps[id].1),
@@ -6884,6 +7421,16 @@ impl Checker {
 
     /// `recur(args)`: the arguments of a call to the current function.
     fn recur_call(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        if !self.frames.is_empty() {
+            self.report(
+                Diagnostic::error("E0332", "`recur` cannot be used in a lambda", span)
+                    .with_help("a lambda has no name to start again; write a function"),
+            );
+            for arg in args {
+                self.expr(&arg.value);
+            }
+            return error_expr(span);
+        }
         let sig = self.functions[self.current_fn].clone();
         match self.match_args(&sig.name, &sig.params, args, span, ArgsOf::Function) {
             Some((args, order)) => {
@@ -7364,7 +7911,12 @@ impl Checker {
     }
 
     fn name(&mut self, name: &str, span: Span) -> Expr {
-        match self.lookup(name) {
+        let binding = match self.lookup(name) {
+            Some(Binding::Outer) => self.capture(name).map(Binding::Local),
+            other => other,
+        };
+        match binding {
+            Some(Binding::Outer) => unreachable!("a captured variable is a local of the lambda"),
             Some(Binding::Local(local)) => {
                 if let Some((def, detail)) = self.local_defs.get(&local) {
                     self.symbols.push(Symbol {
@@ -7416,13 +7968,11 @@ impl Checker {
                 );
                 error_expr(span)
             }
-            None if self.function_ids.contains_key(name) || BUILTINS.contains(&name) => {
+            None if self.function_ids.contains_key(name) => self.function_value(name, span),
+            None if BUILTINS.contains(&name) => {
                 self.report(
-                    Diagnostic::error("E0209", format!("`{name}` is a function"), span).with_help(
-                        format!(
-                            "call it with `{name}(...)`; functions as values are not scheduled yet"
-                        ),
-                    ),
+                    Diagnostic::error("E0209", format!("`{name}` is a function"), span)
+                        .with_help(format!("call it with `{name}(...)`")),
                 );
                 error_expr(span)
             }
@@ -7641,7 +8191,9 @@ impl Checker {
             {
                 return self.call_with_type_args(base, items, args, span);
             }
-            _ => {
+            // `print[int](1)`: indexing something that is not a variable.
+            ast::ExprKind::Index { expr: base, .. } if matches!(&base.kind, ast::ExprKind::Name(n) if self.lookup(n).is_none()) =>
+            {
                 self.report(Diagnostic::error(
                     "E0209",
                     "this cannot be called",
@@ -7649,14 +8201,18 @@ impl Checker {
                 ));
                 return error_expr(span);
             }
+            // `fs[0](x)`, `make()(x)`: a value that is a function.
+            _ => {
+                let value = self.expr(callee);
+                return self.call_value(value, args, span);
+            }
         };
-        if self.scopes.iter().any(|s| s.contains_key(name)) {
-            self.report(Diagnostic::error(
-                "E0209",
-                format!("`{name}` is a variable, not a function"),
-                callee.span,
-            ));
-            return error_expr(span);
+        if matches!(
+            self.lookup(name),
+            Some(Binding::Local(_) | Binding::Outer | Binding::Const(_))
+        ) {
+            let value = self.name(name, callee.span);
+            return self.call_value(value, args, span);
         }
 
         match name.as_str() {
@@ -7996,7 +8552,14 @@ impl Checker {
         for (arg_index, arg) in args.iter().enumerate() {
             let value = match values[arg_index].take() {
                 Some(value) => value,
-                None => self.expr(&arg.value),
+                None => {
+                    // A lambda takes the types of its parameters from the one it is given for.
+                    let hint = match &arg.name {
+                        None => params.get(positional).map(|p| p.ty),
+                        Some(name) => params.iter().find(|p| p.name == name.name).map(|p| p.ty),
+                    };
+                    self.expr_expecting(&arg.value, hint)
+                }
             };
             let index = match &arg.name {
                 None => {

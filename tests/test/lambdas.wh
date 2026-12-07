@@ -1,0 +1,14 @@
+fn apply(f: fn(int) -> int, x: int) -> int { return f(x) }
+
+@test
+fn a_lambda_is_called() {
+    assert_eq(apply(x => x + 1, 2), 3)
+}
+
+@test
+fn a_lambda_keeps_what_it_captured() {
+    var n = 10
+    let f = () => n + 1
+    n = 50
+    assert_eq(f(), 11)
+}

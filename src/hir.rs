@@ -23,6 +23,9 @@ pub enum Type {
     Class(StructId),
     /// A span of time, held as a number of nanoseconds: `5s`, `100ms`.
     Duration,
+    /// `fn(A, B) -> R`: a function as a value, a function or a lambda with the variables it captured. The index is
+    /// in `Program::fn_types`; equal types have equal indices.
+    Fn(usize),
     /// `Secret[string]`: a credential that cannot be shown, compared or written by accident. It is a counted
     /// string whose buffer is overwritten when the last count goes; `.expose()` is the way out.
     Secret,
@@ -141,8 +144,16 @@ impl CType {
     }
 }
 
+/// The parameters and the result of a function type, `fn(int, string) -> bool`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FnType {
+    pub params: Vec<Type>,
+    pub ret: Type,
+}
+
 /// The tables that name the types made of other types.
 pub struct TypeNames<'a> {
+    pub fns: &'a [FnType],
     pub structs: &'a [StructDef],
     pub enums: &'a [EnumDef],
     pub optionals: &'a [Type],
@@ -163,6 +174,14 @@ impl Type {
     pub fn name(self, names: &TypeNames) -> String {
         let (structs, enums) = (names.structs, names.enums);
         match self {
+            Type::Fn(id) => {
+                let sig = &names.fns[id];
+                let params: Vec<String> = sig.params.iter().map(|p| p.name(names)).collect();
+                return match sig.ret {
+                    Type::Void => format!("fn({})", params.join(", ")),
+                    ret => format!("fn({}) -> {}", params.join(", "), ret.name(names)),
+                };
+            }
             Type::Optional(id) => return format!("?{}", names.optionals[id].name(names)),
             Type::Result(id) => return format!("!{}", names.results[id].name(names)),
             Type::List(id) => return format!("[]{}", names.lists[id].name(names)),
@@ -228,6 +247,7 @@ impl Type {
                 | Type::Bool
                 | Type::Str
                 | Type::Secret
+                | Type::Fn(_)
                 | Type::Duration
                 | Type::Struct(_)
                 | Type::Class(_)
@@ -264,6 +284,8 @@ pub struct Program {
     pub sets: Vec<Type>,
     /// The `T` of every `!T` the program uses.
     pub results: Vec<Type>,
+    /// The parameters and result of every `fn(...) -> R` the program uses.
+    pub fn_types: Vec<FnType>,
     /// The name of every interface.
     pub interfaces: Vec<String>,
     pub functions: Vec<Function>,
@@ -325,6 +347,7 @@ pub fn holds_reference(tables: &TypeTables, ty: Type) -> bool {
 impl Program {
     pub fn names(&self) -> TypeNames<'_> {
         TypeNames {
+            fns: &self.fn_types,
             structs: &self.structs,
             enums: &self.enums,
             optionals: &self.optionals,
@@ -408,6 +431,9 @@ pub struct Function {
     pub c_name: Option<String>,
     /// An `extern "c" fn` with a body: C can call it, by `c_name`.
     pub export: bool,
+    /// For a lambda: the locals the function reads from the environment of its closure when it starts, in the order
+    /// the closure stores them. Such a function takes the environment as a first, hidden parameter.
+    pub captured: Option<Vec<LocalId>>,
 }
 
 /// Statements in their own scope, and the value of the block when it is used
@@ -525,6 +551,17 @@ pub enum ExprKind {
         func: FuncId,
         args: Vec<Expr>,
         order: Vec<usize>,
+    },
+    /// `x => x + 1`: makes a closure of the lambda `func` (a function of the program that takes the environment
+    /// first), with a copy of each captured value, evaluated now, in the order `Function::captured` lists them.
+    Lambda {
+        func: FuncId,
+        captures: Vec<Expr>,
+    },
+    /// `f(a, b)` where `f` is a value of a function type: the arguments are in parameter order, as written.
+    CallValue {
+        callee: Box<Expr>,
+        args: Vec<Expr>,
     },
     /// `recv.method(args)`. A `mut fn` gets `recv` as a place, which it changes.
     MethodCall {
