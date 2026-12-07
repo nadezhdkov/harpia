@@ -1,0 +1,10 @@
+fn nothing() {}
+
+fn main() {
+    var _ = 1
+    const _ = 2
+    let _ = nothing()
+    let _ = none
+    let _ = []
+    let _: string = 3
+}

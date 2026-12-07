@@ -78,6 +78,7 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0255 | `recur` not in tail position |
 | E0256 | `recur` past a pending `defer`, or while a variable holds an object |
 | E0257 | `@test` on something other than a top-level function, with arguments or twice, or on a function with parameters or a return value |
+| E0258 | `var _` or `const _`: only `let _ = value` ignores a value |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it, or says it is not scheduled) |
 | E0301 | `whope.toml` that is not TOML, has a key or table the manifest does not have, misses `[package]`, `name` or `version`, or has a value of the wrong type |
 | E0302 | `name`, `version` or `whope` of the manifest not written the way it asks |

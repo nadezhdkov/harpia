@@ -26,6 +26,9 @@ fn main() {
 - Types `int` (64-bit), `float` (64-bit), `bool`, `string`; no implicit conversions:
   `float(x)`, `int(x)` (drops the fraction) and `string(x)` convert.
 - `let`, `var` and `const`; `+=` and friends; parameters with defaults; named arguments.
+- `let _ = value` computes the value and throws it away: for a result ignored on purpose, such as an error
+  (`let _ = fs.remove(path)`). `let _: T = value` also checks the type. The value must exist (E0214), and `var _`
+  and `const _` are an error (E0258).
 - Arithmetic on `int` stops the program with a `panic:` message on overflow and on division
   by zero (exit code 101). `float` follows IEEE 754.
 - `+` joins strings; `==` and `<` compare them byte by byte; `"{expr}"` interpolates.
@@ -631,7 +634,8 @@ test result: ok. 2 passed; 0 failed; 0 filtered out
   It is the only attribute before phase 10; others report E0299.
 - `whope test <file.wh> [filter]` builds the file once and runs each test (or each whose name contains `filter`)
   in a process of its own, so a failed assertion, an error or a panic fails that test and the others still run.
-  The output of a failing test is shown; the exit code is 1 when one failed. A file of tests needs no `main`;
+  A test still running after 60 seconds is stopped and fails (`--timeout <seconds>` changes the limit, `0` removes
+  it). The output of a failing test is shown; the exit code is 1 when one failed. A file of tests needs no `main`;
   `whope run` and `whope build` ignore the tests.
 - `assert(condition)` stops the program when `condition` is false, quoting it and saying where:
   `assertion failed: add(2, 2) == 5` then `--> math.wh:10:5`. `assert(condition, "message")` shows the message

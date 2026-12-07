@@ -1,0 +1,11 @@
+running 3 tests
+test quick ... ok
+test never_ends ... FAILED
+test after_the_hang ... ok
+
+failures:
+
+---- never_ends
+timed out after 3s
+
+test result: FAILED. 2 passed; 1 failed; 0 filtered out

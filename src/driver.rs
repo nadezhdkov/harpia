@@ -2,9 +2,11 @@
 
 use std::env;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use crate::cgen;
 use crate::diagnostic::Diagnostic;
@@ -160,13 +162,74 @@ impl TestRun {
     }
 }
 
+/// How long one test may run before `whope test` stops it, unless told otherwise.
+pub const DEFAULT_TEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// What a process left behind: how it ended (`None` when it was killed for running too long) and what
+/// it printed.
+struct Finished {
+    status: Option<ExitStatus>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// Runs `command` to the end, or kills it after `timeout` (never, when `None`).
+fn run_limited(mut command: Command, timeout: Option<Duration>) -> std::io::Result<Finished> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Read both pipes while waiting, or a test that prints a lot would block on a full pipe.
+    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout = drain(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let stderr = drain(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        if timeout.is_some_and(|limit| start.elapsed() >= limit) {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    Ok(Finished {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    })
+}
+
 /// Builds the `@test` functions of `file` into one executable and runs each in a
 /// process of its own, in `dir` (the current directory when `None`). Only tests
-/// whose name contains `filter` run.
+/// whose name contains `filter` run. A test still running after `timeout` is
+/// stopped and fails (`None`: no limit).
 pub fn run_tests(
     file: &SourceFile,
     filter: Option<&str>,
     dir: Option<&Path>,
+    timeout: Option<Duration>,
 ) -> Result<TestRun, BuildError> {
     let program = check_for(file, Purpose::Test).map_err(BuildError::Program)?;
     let work = WorkDir::new()?;
@@ -188,10 +251,10 @@ pub fn run_tests(
         if let Some(dir) = dir {
             command.current_dir(dir);
         }
-        let result = command.output().map_err(|err| {
+        let result = run_limited(command, timeout).map_err(|err| {
             BuildError::CCompiler(format!("cannot run the tests of {}: {err}", file.name))
         })?;
-        let passed = result.status.success();
+        let passed = result.status.is_some_and(|s| s.success());
         let mut output = String::new();
         if !passed {
             output.push_str(&String::from_utf8_lossy(&result.stdout));
@@ -199,10 +262,16 @@ pub fn run_tests(
                 output.push('\n');
             }
             output.push_str(&String::from_utf8_lossy(&result.stderr));
-            match result.status.code() {
-                Some(101) | Some(1) => {}
-                Some(code) => output.push_str(&format!("exit code {code}\n")),
-                None => output.push_str("stopped by a signal\n"),
+            match result.status {
+                None => output.push_str(&format!(
+                    "timed out after {}s\n",
+                    timeout.map_or(0.0, |t| t.as_secs_f64())
+                )),
+                Some(status) => match status.code() {
+                    Some(101) | Some(1) => {}
+                    Some(code) => output.push_str(&format!("exit code {code}\n")),
+                    None => output.push_str("stopped by a signal\n"),
+                },
             }
         }
         outcomes.push(TestOutcome {
