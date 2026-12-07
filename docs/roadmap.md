@@ -1,0 +1,83 @@
+# Roadmap
+
+whope is built in phases. A phase, or a part of one, is one pull request (see
+[how we work](development/workflow.md)). Each part leaves the compiler working and tested, and anything the compiler
+does not support yet is reported as `E0299`, naming the phase that adds it.
+
+The phases follow the design document (section 22, "Roadmap: from creation to production"). Phases 4, 5 and 6 are
+split into parts by decisions [0003](decisions/0003-split-phase-4.md), [0004](decisions/0004-split-phase-5.md) and
+[0005](decisions/0005-split-phase-6.md).
+
+## Where we are
+
+**Phase 6, the standard library**: string methods and modules with `std.math` are done.
+Next is `std.io` and `std.fs` (6c).
+
+## Phases
+
+| Phase | Delivery | Status |
+| ----- | -------- | ------ |
+| 1 | Foundations: grammar, lexer, parser, AST | done |
+| 2 | Minimal compiler: variables, functions, arithmetic, `print`, C output, executable | done |
+| 3 | Control flow: `if`, `while`, `for`, `loop`, `break`, `continue`, `defer` | done |
+| 4 | Composite types: structs, enums and `match`, optionals and errors, interfaces and generics | done |
+| 5 | Runtime: lists, maps and sets, classes with ARC, interfaces as values | done |
+| 6 | Standard library | in progress |
+| 7 | Tools: formatter, test runner, manifest and lock file, language server | planned |
+| 8 | Interop: C ABI, generated headers, first bindings | planned |
+| 9 | Concurrency: scheduler, channels, `scope`, `Sendable` | planned |
+| 10 | Metaprogramming: attributes, derives, decorators, `comptime` | planned |
+| 11 | Production: fuzzing, sanitizers, audit, benchmarks, compatibility, distribution | planned |
+
+Structured recursion (`recur`) is a separate track, described [below](#structured-recursion).
+
+### Phase 4: composite types
+
+| Part | Content | Status |
+| ---- | ------- | ------ |
+| 4a | structs and methods | done |
+| 4b | enums and `match` | done |
+| 4c | optionals and errors: `?T`, `!T`, `?`, `if let` | done |
+| 4d | interfaces and generics | done |
+
+### Phase 5: runtime
+
+| Part | Content | Status |
+| ---- | ------- | ------ |
+| 5a | lists: `[]T`, indexing, slices, `for` over lists | done |
+| 5b | maps and sets | done |
+| 5c | classes with ARC: `init`, `deinit`, `weak`, shared references | done |
+| 5d | interfaces as the type of a value | done |
+
+Known limits, to be lifted later: objects kept inside lists and maps are never released, cycles of strong
+references are not collected, and generic classes report `E0299`.
+
+### Phase 6: standard library
+
+| Part | Content | Status |
+| ---- | ------- | ------ |
+| 6a | string methods: `contains`, `split`, `join`, `trim`, `replace`, `reverse`, ... | done |
+| 6b | `import std.x` and `std.math` | done |
+| 6c | `std.io` and `std.fs`: streams, files, errors as `!T` | planned |
+| 6d | `std.time` durations, string indexing and iteration, `std.fmt` | planned |
+
+After these, the design also lists `std.collections`, `std.json`, `std.net`, `std.http` and `std.sync`; they are
+not scheduled yet.
+
+## Structured recursion
+
+A separate track, planned for after phase 6 ([decision 0006](decisions/0006-structured-recursion.md)):
+
+| Part | Content | Status |
+| ---- | ------- | ------ |
+| R1 | `recur(...)`: restart the current function with new arguments, as a checked loop in the generated C | planned |
+| R2 | `whope inspect <file> --recursion` | planned |
+| R3 | `@tailrec`, with attributes (phase 10) | planned |
+
+`@pure`, `@memoize`, `@stackless`, `@bottom_up`, `@parallel` and `rec` are not planned; the decision says why.
+
+## Not scheduled
+
+- Lambdas, tuples and generic methods (reported as `E0299` today).
+- Unicode-aware `upper` and `lower`, and string indexing and slicing (the second is part of 6d).
+- A step in slices (`xs[::-1]`), `+` on lists, fixed-size arrays `[N]T`.
