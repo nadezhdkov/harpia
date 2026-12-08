@@ -484,7 +484,9 @@ impl Walk<'_> {
             Builtin::PtrOffset { ptr, count } => self
                 .under("receiver of `offset`", ptr)
                 .then(self.under("argument of `offset`", count)),
-            Builtin::PtrCast(_, e) => self.under("receiver of a pointer conversion", e),
+            Builtin::PtrCast(_, e) | Builtin::PtrCastStruct(_, e) => {
+                self.under("receiver of a pointer conversion", e)
+            }
             Builtin::PtrElemSize(_, e) => self.under("receiver of `elem_size`", e),
             Builtin::Interpolate(parts) => self.under_all("string interpolation", parts),
             Builtin::Error(e) => self.under("argument of `error`", e),

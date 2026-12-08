@@ -950,7 +950,7 @@ impl Checker {
         match (from, to) {
             (Type::Class(_), Type::Interface(i)) => self.implements(from, i).is_ok(),
             // As in C, a pointer to anything is a `*c_void`.
-            (Type::CPtr(_), Type::CPtr(CType::Void)) => true,
+            (Type::CPtr(_) | Type::CStructPtr(_), Type::CPtr(CType::Void)) => true,
             (Type::NoneLit, Type::Optional(_))
             | (Type::Failure, Type::Result(_))
             | (Type::EmptyList, Type::List(_))
@@ -1038,7 +1038,7 @@ impl Checker {
             };
         }
         // `none` is the null pointer.
-        if expr.ty == Type::NoneLit && matches!(expected, Type::CPtr(_)) {
+        if expr.ty == Type::NoneLit && matches!(expected, Type::CPtr(_) | Type::CStructPtr(_)) {
             return Expr {
                 kind: ExprKind::None,
                 ty: expected,
@@ -1058,7 +1058,7 @@ impl Checker {
             (Type::Interface(_), Type::Class(_)) => {
                 wrap(ExprKind::ToInterface(Box::new(expr)), expected)
             }
-            (Type::CPtr(CType::Void), Type::CPtr(_)) => wrap(
+            (Type::CPtr(CType::Void), Type::CPtr(_) | Type::CStructPtr(_)) => wrap(
                 ExprKind::Builtin(Builtin::PtrCast(CType::Void, Box::new(expr))),
                 expected,
             ),
@@ -1641,6 +1641,17 @@ impl Checker {
             self.unsupported_names.insert(name.clone());
             return None;
         }
+        if decl.is_extern
+            && let Some(generic) = decl.generics.first()
+        {
+            self.report(Diagnostic::error(
+                "E0343",
+                "an `extern \"c\" struct` cannot be generic",
+                generic.name.span,
+            ));
+            self.unsupported_names.insert(name.clone());
+            return None;
+        }
         if !decl.generics.is_empty() {
             self.declare_generic_type(
                 &decl.name,
@@ -1673,6 +1684,7 @@ impl Checker {
         self.structs.push(StructDef {
             name: name.clone(),
             is_class,
+            is_c: decl.is_extern,
             ..Default::default()
         });
         self.struct_info.push(StructInfo {
@@ -1779,11 +1791,54 @@ impl Checker {
     }
 
     fn struct_fields(&mut self, id: StructId, decl: &ast::TypeDecl) {
+        let is_c = self.structs[id].is_c;
+        if is_c && let Some(interface) = decl.implements.first() {
+            self.report(Diagnostic::error(
+                "E0343",
+                "an `extern \"c\" struct` cannot implement an interface",
+                interface.span,
+            ));
+        }
         for member in &decl.members {
             let ast::MemberKind::Field(field) = &member.kind else {
+                if is_c {
+                    self.report(
+                        Diagnostic::error(
+                            "E0343",
+                            "an `extern \"c\" struct` has only fields",
+                            member.span,
+                        )
+                        .with_help(
+                            "a struct C defines has no methods: write a function that takes it",
+                        ),
+                    );
+                }
                 continue;
             };
             let ty = self.resolve_type(&field.ty);
+            if is_c {
+                if !self.is_c_field_type(ty) {
+                    self.report(
+                        Diagnostic::error(
+                            "E0343",
+                            format!(
+                                "the field `{}` of an `extern \"c\" struct` is a `{}`, which C does not have",
+                                field.name.name,
+                                self.tn(ty)
+                            ),
+                            field.ty.span,
+                        )
+                        .with_help("use a C type (`c_int`, `c_double`, `*c_char`, ...), a pointer, or another `extern \"c\" struct`"),
+                    );
+                }
+                if let Some(default) = &field.default {
+                    self.report(Diagnostic::error(
+                        "E0343",
+                        "a field of an `extern \"c\" struct` has no default value",
+                        default.span,
+                    ));
+                }
+            }
             if field.is_weak {
                 let optional_class =
                     matches!(ty, Type::Optional(o) if matches!(self.optionals[o], Type::Class(_)));
@@ -1828,11 +1883,15 @@ impl Checker {
                 ));
                 continue;
             }
-            let default = field.default.as_ref().and_then(|default| {
-                let value = self.expr(default);
-                let value = self.coerce(value, ty, "the default value");
-                self.const_value(&value)
-            });
+            let default = field
+                .default
+                .as_ref()
+                .filter(|_| !is_c)
+                .and_then(|default| {
+                    let value = self.expr(default);
+                    let value = self.coerce(value, ty, "the default value");
+                    self.const_value(&value)
+                });
             self.structs[id].fields.push(FieldDef {
                 name: field.name.name.clone(),
                 ty,
@@ -2326,6 +2385,7 @@ impl Checker {
                     }
                     _ => match self.resolve_type(inner) {
                         Type::C(c) => Some(c),
+                        Type::Struct(id) if self.structs[id].is_c => return Type::CStructPtr(id),
                         Type::Error => return Type::Error,
                         _ => None,
                     },
@@ -2336,11 +2396,11 @@ impl Checker {
                         self.report(
                             Diagnostic::error(
                                 "E0312",
-                                "a pointer can only point to a C type",
+                                "a pointer can only point to a C type or an `extern \"c\" struct`",
                                 inner.span,
                             )
                             .with_help(
-                                "write `*c_char`, `*c_int`, `*c_double`, ... or `*c_void` for any pointer",
+                                "write `*c_char`, `*c_int`, `*c_double`, `*Name` for an `extern \"c\" struct`, or `*c_void` for any pointer",
                             ),
                         );
                         Type::Error
@@ -2493,6 +2553,25 @@ impl Checker {
 
     /// `extern "c" fn name(...) -> T`: a C function the program calls. It is a function with no body; the
     /// types it can have are the ones C has.
+    /// What can be a parameter or a result of a C function: C types, pointers and the structs C defines.
+    fn crosses_to_c(&self, ty: Type) -> bool {
+        match ty {
+            Type::C(_) | Type::CPtr(_) | Type::CStructPtr(_) | Type::Error => true,
+            Type::Struct(id) => self.structs[id].is_c,
+            _ => false,
+        }
+    }
+
+    /// What a field of an `extern "c" struct` can hold.
+    fn is_c_field_type(&self, ty: Type) -> bool {
+        match ty {
+            Type::C(c) => c != CType::Void,
+            Type::CPtr(_) | Type::CStructPtr(_) | Type::Error => true,
+            Type::Struct(id) => self.structs[id].is_c,
+            _ => false,
+        }
+    }
+
     fn declare_extern(&mut self, abi: &str, decl: &ast::FnDecl) {
         if abi != "c" {
             self.report(
@@ -2520,7 +2599,7 @@ impl Checker {
         let export = decl.body.is_some();
         let sig = self.functions[id].clone();
         for (written, param) in decl.params.iter().zip(&sig.params) {
-            if !matches!(param.ty, Type::C(_) | Type::CPtr(_) | Type::Error) {
+            if !self.crosses_to_c(param.ty) {
                 // A function type is a callback C can call, when it takes and gives only C types.
                 if !export && self.is_c_callback_type(param.ty) {
                     continue;
@@ -2529,7 +2608,7 @@ impl Checker {
             }
         }
         if let Some(ret) = &decl.ret
-            && !matches!(sig.ret, Type::C(_) | Type::CPtr(_) | Type::Error)
+            && !self.crosses_to_c(sig.ret)
         {
             self.report(self.crossing_error(sig.ret, ret.span, export));
         }
@@ -2579,7 +2658,7 @@ impl Checker {
             }
             Type::Fn(_) => "a callback takes and gives only C types: `fn(c_int, *c_char) -> c_int`",
             _ => {
-                "use the C types: `c_int`, `c_char`, `c_double`, ... and pointers `*c_char`, `*c_void`, ..."
+                "use the C types: `c_int`, `c_char`, `c_double`, ..., pointers `*c_char`, `*c_void`, ..., or an `extern \"c\" struct`"
             }
         };
         Diagnostic::error(
@@ -4497,16 +4576,23 @@ impl Checker {
         &mut self,
         receiver: Expr,
         c: CType,
+        strukt: Option<StructId>,
         name: &ast::Ident,
         args: &[ast::Arg],
         span: Span,
     ) -> Expr {
         let method = name.name.as_str();
-        let cast = method
-            .strip_prefix("cast_")
-            .and_then(|t| CType::from_name(&format!("c_{t}")));
+        // The type behind the pointer, and the pointer type itself.
+        let elem = strukt.map_or(Type::C(c), Type::Struct);
+        let ptr_ty = strukt.map_or(Type::CPtr(c), Type::CStructPtr);
+        let cast_name = method.strip_prefix("cast_");
+        let cast = cast_name.and_then(|t| CType::from_name(&format!("c_{t}")));
+        // `cast_Point` for an `extern "c" struct Point`.
+        let cast_struct = cast_name
+            .and_then(|t| self.struct_ids.get(t).copied())
+            .filter(|&id| self.structs[id].is_c);
         let typed = matches!(method, "read" | "write" | "offset" | "elem_size");
-        if typed && c == CType::Void {
+        if typed && strukt.is_none() && c == CType::Void {
             self.report(
                 Diagnostic::error(
                     "E0342",
@@ -4522,6 +4608,8 @@ impl Checker {
         }
         let (params, ty, kind): (Vec<ParamSig>, Type, u8) = if let Some(target) = cast {
             (Vec::new(), Type::CPtr(target), 0)
+        } else if let Some(id) = cast_struct {
+            (Vec::new(), Type::CStructPtr(id), 0)
         } else {
             let one = |name: &str, ty: Type| {
                 vec![ParamSig {
@@ -4531,9 +4619,9 @@ impl Checker {
                 }]
             };
             match method {
-                "read" => (Vec::new(), Type::C(c), 1),
-                "write" => (one("value", Type::C(c)), Type::Void, 2),
-                "offset" => (one("count", Type::Int), Type::CPtr(c), 3),
+                "read" => (Vec::new(), elem, 1),
+                "write" => (one("value", elem), Type::Void, 2),
+                "offset" => (one("count", Type::Int), ptr_ty, 3),
                 "elem_size" => (Vec::new(), Type::C(CType::Size), 4),
                 _ => {
                     self.report(
@@ -4563,6 +4651,9 @@ impl Checker {
         let receiver = Box::new(receiver);
         let builtin = match (kind, cast) {
             (0, Some(target)) => Builtin::PtrCast(target, receiver),
+            (0, None) => {
+                Builtin::PtrCastStruct(cast_struct.expect("a conversion to a struct"), receiver)
+            }
             (1, _) => Builtin::PtrRead(receiver),
             (2, _) => Builtin::PtrWrite {
                 ptr: receiver,
@@ -4686,7 +4777,10 @@ impl Checker {
             }
             Type::Str => return self.string_method(receiver, name, args, span),
             Type::Secret => return self.secret_method(receiver, name, args, span),
-            Type::CPtr(c) => return self.pointer_method(receiver, c, name, args, span),
+            Type::CPtr(c) => return self.pointer_method(receiver, c, None, name, args, span),
+            Type::CStructPtr(id) => {
+                return self.pointer_method(receiver, CType::Void, Some(id), name, args, span);
+            }
             Type::Duration => return self.duration_method(receiver, name, args, span),
             Type::List(id) => return self.list_method(receiver, id, base, name, args, span),
             Type::Map(_) | Type::Set(_) => {
@@ -8514,7 +8608,7 @@ impl Checker {
             return false;
         };
         let fn_type = &self.fn_types[id];
-        let is_c = |t: &Type| matches!(t, Type::C(_) | Type::CPtr(_));
+        let is_c = |t: &Type| matches!(t, Type::C(_) | Type::CPtr(_) | Type::CStructPtr(_));
         fn_type.params.iter().all(is_c) && (fn_type.ret == Type::Void || is_c(&fn_type.ret))
     }
 
@@ -8695,7 +8789,10 @@ impl Checker {
             return error_expr(span);
         };
         let pointer = args.remove(0);
-        if !matches!(pointer.ty, Type::CPtr(_) | Type::Error) {
+        if !matches!(
+            pointer.ty,
+            Type::CPtr(_) | Type::CStructPtr(_) | Type::Error
+        ) {
             self.report(
                 Diagnostic::error(
                     "E0202",
@@ -8728,7 +8825,10 @@ impl Checker {
             return error_expr(span);
         };
         let pointer = args.remove(0);
-        if !matches!(pointer.ty, Type::CPtr(_) | Type::Error) {
+        if !matches!(
+            pointer.ty,
+            Type::CPtr(_) | Type::CStructPtr(_) | Type::Error
+        ) {
             self.report(
                 Diagnostic::error(
                     "E0202",

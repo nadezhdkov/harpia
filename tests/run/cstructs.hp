@@ -1,0 +1,79 @@
+// An `extern "c" struct` has the layout of a struct C defines: it crosses by value, and `*Name` points to one.
+extern "c" struct DivResult {
+    quot: c_int
+    rem: c_int
+}
+
+extern "c" struct Tm {
+    sec: c_int
+    min: c_int
+    hour: c_int
+    mday: c_int
+    mon: c_int
+    year: c_int
+    wday: c_int
+    yday: c_int
+    isdst: c_int
+    gmtoff: c_long
+    zone: *c_char
+}
+
+extern "c" struct Pair {
+    key: c_int
+    weight: c_double
+}
+
+extern "c" fn div(a: c_int, b: c_int) -> DivResult
+extern "c" fn gmtime(t: *c_long) -> *Tm
+extern "c" fn malloc(n: c_size) -> *c_void
+extern "c" fn free(p: *c_void)
+extern "c" fn qsort(base: *c_void, n: c_size, size: c_size, cmp: fn(*c_void, *c_void) -> c_int)
+
+fn show(r: DivResult) {
+    print("quot", int(r.quot), "rem", int(r.rem))
+}
+
+fn by_weight(a: *c_void, b: *c_void) -> c_int {
+    unsafe {
+        let x = a.cast_Pair().read()
+        let y = b.cast_Pair().read()
+        if float(x.weight) < float(y.weight) { return c_int(-1) }
+        if float(x.weight) > float(y.weight) { return c_int(1) }
+        return c_int(0)
+    }
+}
+
+fn main() {
+    // by value, both ways
+    unsafe {
+        let r = div(c_int(17), c_int(5))
+        show(r)
+        var copy = r
+        copy.quot = c_int(99)
+        print(copy, r == copy)
+    }
+    let made = DivResult(quot: c_int(1), rem: c_int(2))
+    print(made == DivResult(quot: c_int(1), rem: c_int(2)))
+
+    unsafe {
+        // a pointer C gives back, and the struct behind it
+        let secs = malloc(c_size(8)).cast_long()
+        secs.write(c_long(86400 * 365))
+        let t = gmtime(secs)
+        print(is_null(t))
+        let tm = t.read()
+        print(int(tm.year) + 1900, int(tm.mon) + 1, int(tm.mday))
+        free(secs)
+
+        // an array of structs, written, sorted by C with a comparator written here, read
+        let pairs = malloc(c_size(48)).cast_Pair()
+        pairs.write(Pair(key: c_int(1), weight: c_double(3.5)))
+        pairs.offset(1).write(Pair(key: c_int(2), weight: c_double(1.5)))
+        pairs.offset(2).write(Pair(key: c_int(3), weight: c_double(2.5)))
+        print(int(pairs.elem_size()))
+        qsort(pairs, c_size(3), pairs.elem_size(), by_weight)
+        print(pairs.read(), pairs.offset(1).read(), pairs.offset(2).read())
+        let again: *c_void = pairs
+        free(again)
+    }
+}

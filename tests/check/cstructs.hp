@@ -1,0 +1,40 @@
+// An `extern "c" struct` can hold C types, pointers and other C structs, and crosses to C by value or by pointer.
+extern "c" struct Point {
+    x: c_int
+    y: c_int
+}
+
+extern "c" struct Segment {
+    from: Point
+    to: Point
+    label: *c_char
+}
+
+extern "c" fn length(s: Segment) -> c_double
+extern "c" fn shift(p: *Point, dx: c_int)
+extern "c" fn origin() -> Point
+extern "c" fn alloc(n: c_size) -> *c_void
+
+fn main() {
+    let start = Point(x: c_int(1), y: c_int(2))
+    var seg = Segment(from: start, to: Point(x: c_int(4), y: c_int(6)), label: none)
+    seg.to.x = c_int(5)
+    print(int(seg.from.x), start == origin_point())
+    unsafe {
+        print(float(length(seg)))
+        let p = alloc(c_size(8)).cast_Point()
+        p.write(origin())
+        shift(p, c_int(2))
+        print(int(p.offset(1).read().y), int(p.elem_size()))
+        let q: *c_void = p
+        let _ = q
+        let n: *Point = none
+        print(is_null(n))
+    }
+}
+
+fn origin_point() -> Point {
+    unsafe {
+        return origin()
+    }
+}

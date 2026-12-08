@@ -1,0 +1,40 @@
+Struct Point
+  x: c_int
+  y: c_int
+
+Struct Segment
+  from: Point
+  to: Point
+  label: *c_char
+
+Fn length(s: Segment) -> c_double
+
+Fn shift(p: *Point, dx: c_int)
+
+Fn origin() -> Point
+
+Fn alloc(n: c_size) -> *c_void
+
+Fn main()
+  Let start: Point(Point(x: c_int(1), y: c_int(2)))
+  Var seg: Segment(Segment(from: start, to: Point(x: c_int(4), y: c_int(6)), label: none:*c_char))
+  Assign seg.to.x(c_int(5))
+  print
+    int(.x:c_int(.from:Point(seg)))
+    ==:bool(start, call origin_point:Point)
+    sep(" ")
+    end("\n")
+  Block:void
+    print(float(call length:c_double(seg)), sep(" "), end("\n"))
+    Let p: *Point(cast_Point(call alloc:*c_void(c_size(8))))
+    write(p, call origin:Point)
+    call shift:void(p, c_int(2))
+    print(int(.y:c_int(read(offset(p, 1)))), int(elem_size(p)), sep(" "), end("\n"))
+    Let q: *c_void(cast_void(p))
+    q
+    Let n: *Point(none:*Point)
+    print(is_null(n), sep(" "), end("\n"))
+
+Fn origin_point() -> Point
+  Block:never
+    Return(call origin:Point)

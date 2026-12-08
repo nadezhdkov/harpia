@@ -484,6 +484,10 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             Builtin::PtrCast(c, ptr) => {
                 Node::new(format!("cast_{}", &c.name()[2..]), children(&[ptr]))
             }
+            Builtin::PtrCastStruct(id, ptr) => Node::new(
+                format!("cast_{}", program.structs[*id].name),
+                children(&[ptr]),
+            ),
             Builtin::PtrElemSize(_, ptr) => Node::new("elem_size", children(&[ptr])),
             Builtin::Interpolate(parts) => Node::new(
                 "interpolate",

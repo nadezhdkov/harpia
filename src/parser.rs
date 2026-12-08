@@ -492,6 +492,22 @@ impl<'a> Parser<'a> {
             },
             _ => return Err(self.error_expected("an ABI string such as \"c\"")),
         };
+        if self.at_kw(Keyword::Struct) {
+            // `extern "c" struct Name { x: c_int }`: the layout of a struct C defines.
+            if abi != "c" {
+                let diagnostic = Diagnostic::error(
+                    "E0311",
+                    format!("the ABI \"{abi}\" is not supported"),
+                    self.span(),
+                )
+                .with_help("write `extern \"c\" struct ...`: C is the only ABI");
+                return Err(self.error(diagnostic));
+            }
+            self.bump();
+            let mut decl = self.type_decl()?;
+            decl.is_extern = true;
+            return Ok(ItemKind::Struct(decl));
+        }
         let decl = self.fn_decl(false, false)?;
         Ok(ItemKind::ExternFn { abi, decl })
     }
@@ -610,6 +626,7 @@ impl<'a> Parser<'a> {
             generics,
             implements,
             members,
+            is_extern: false,
         })
     }
 

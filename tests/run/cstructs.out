@@ -1,0 +1,7 @@
+quot 3 rem 2
+DivResult(quot: 99, rem: 2) false
+true
+false
+1971 1 1
+16
+Pair(key: 2, weight: 1.5) Pair(key: 3, weight: 2.5) Pair(key: 1, weight: 3.5)

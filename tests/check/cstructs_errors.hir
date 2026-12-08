@@ -1,0 +1,73 @@
+error[E0343]: the field `name` of an `extern "c" struct` is a `string`, which C does not have
+ --> tests/check/cstructs_errors.hp:2:11
+  |
+2 |     name: string
+  |           ^^^^^^
+  = help: use a C type (`c_int`, `c_double`, `*c_char`, ...), a pointer, or another `extern "c" struct`
+
+error[E0343]: the field `items` of an `extern "c" struct` is a `[]int`, which C does not have
+ --> tests/check/cstructs_errors.hp:6:12
+  |
+6 |     items: []int
+  |            ^^^^^
+  = help: use a C type (`c_int`, `c_double`, `*c_char`, ...), a pointer, or another `extern "c" struct`
+
+error[E0343]: a field of an `extern "c" struct` has no default value
+ --> tests/check/cstructs_errors.hp:7:17
+  |
+7 |     id: c_int = c_int(0)
+  |                 ^^^^^^^^
+
+error[E0343]: an `extern "c" struct` cannot be generic
+  --> tests/check/cstructs_errors.hp:10:25
+   |
+10 | extern "c" struct Boxed[T] {
+   |                         ^
+
+error[E0343]: an `extern "c" struct` cannot implement an interface
+  --> tests/check/cstructs_errors.hp:14:37
+   |
+14 | extern "c" struct Active implements Shape {
+   |                                     ^^^^^
+
+error[E0343]: an `extern "c" struct` has only fields
+  --> tests/check/cstructs_errors.hp:17:5
+   |
+17 |     fn area() -> float = 0.0
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: a struct C defines has no methods: write a function that takes it
+
+error[E0312]: `Plain` cannot be passed to or returned from C as it is
+  --> tests/check/cstructs_errors.hp:32:30
+   |
+32 | extern "c" fn takes_plain(p: Plain)
+   |                              ^^^^^
+   = help: use the C types: `c_int`, `c_char`, `c_double`, ..., pointers `*c_char`, `*c_void`, ..., or an `extern "c" struct`
+
+error[E0312]: a pointer can only point to a C type or an `extern "c" struct`
+  --> tests/check/cstructs_errors.hp:33:33
+   |
+33 | extern "c" fn gives_plain() -> *Plain
+   |                                 ^^^^^
+   = help: write `*c_char`, `*c_int`, `*c_double`, `*Name` for an `extern "c" struct`, or `*c_void` for any pointer
+
+error[E0310]: calling the C function `take_point` needs `unsafe`
+  --> tests/check/cstructs_errors.hp:38:5
+   |
+38 |     take_point(p)
+   |     ^^^^^^^^^^^^^
+   = help: C does not check what it is given: write the call inside `unsafe { ... }`
+
+error[E0222]: a pointer has no method named `cast_Plain`
+  --> tests/check/cstructs_errors.hp:41:19
+   |
+41 |         let _ = q.cast_Plain()
+   |                   ^^^^^^^^^^
+   = help: a pointer has `read()`, `write(v)`, `offset(n)`, `elem_size()` and `cast_int()`, `cast_char()`, ...
+
+error[E0310]: `write` on a pointer needs `unsafe`
+  --> tests/check/cstructs_errors.hp:43:5
+   |
+43 |     q.write(p)
+   |     ^^^^^^^^^^
+   = help: C does not check what it is given: write the call inside `unsafe { ... }`

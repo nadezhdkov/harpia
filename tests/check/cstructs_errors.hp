@@ -1,0 +1,44 @@
+extern "c" struct Named {
+    name: string
+}
+
+extern "c" struct Listed {
+    items: []int
+    id: c_int = c_int(0)
+}
+
+extern "c" struct Boxed[T] {
+    value: c_int
+}
+
+extern "c" struct Active implements Shape {
+    id: c_int
+
+    fn area() -> float = 0.0
+}
+
+interface Shape {
+    fn area() -> float
+}
+
+struct Plain {
+    id: int
+}
+
+extern "c" struct Point {
+    x: c_int
+}
+
+extern "c" fn takes_plain(p: Plain)
+extern "c" fn gives_plain() -> *Plain
+extern "c" fn take_point(p: Point)
+
+fn main() {
+    let p = Point(x: c_int(1))
+    take_point(p)
+    let q: *Point = none
+    unsafe {
+        let _ = q.cast_Plain()
+    }
+    q.write(p)
+}

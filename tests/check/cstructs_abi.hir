@@ -1,0 +1,6 @@
+error[E0311]: the ABI "go" is not supported
+ --> tests/check/cstructs_abi.hp:1:13
+  |
+1 | extern "go" struct Other {
+  |             ^^^^^^
+  = help: write `extern "c" struct ...`: C is the only ABI
