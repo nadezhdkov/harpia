@@ -1,0 +1,4 @@
+true false true
+10 1
+Node(kids: [Leaf(value: 1), Node(kids: [Leaf(value: 2), Leaf(value: 3)]), Named(by_name: {"x": Leaf(value: 4)})])
+10 20 false

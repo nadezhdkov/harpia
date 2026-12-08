@@ -1,0 +1,346 @@
+// std.json: reading and writing JSON (RFC 8259). It is written in Harpia and compiled with the program that
+// imports it, so it follows the same rules as any other module.
+
+import std.strings
+
+// How deep arrays and objects may nest before `parse` gives up, so that a hostile text cannot use up the stack.
+const MAX_DEPTH = 512
+
+// A JSON value. A number is a `float`, as in JavaScript: integers above 2^53 lose their last digits.
+pub enum Json {
+    Null
+    Bool(value: bool)
+    Number(value: float)
+    Str(value: string)
+    List(items: []Json)
+    Object(fields: map[string, Json])
+
+    // The field of an object, or `none` when this is not an object or has no such field.
+    fn get(key: string) -> ?Json {
+        if let Json.Object(fields) = self { return fields.get(key) }
+        return none
+    }
+
+    // The element of an array, or `none` when this is not an array or the index is out of range.
+    fn at(index: int) -> ?Json {
+        if let Json.List(items) = self {
+            if index >= 0 and index < items.len { return items[index] }
+        }
+        return none
+    }
+
+    fn is_null() -> bool = match self {
+        Null => true
+        _    => false
+    }
+
+    fn as_bool() -> ?bool {
+        if let Json.Bool(value) = self { return value }
+        return none
+    }
+
+    fn as_float() -> ?float {
+        if let Json.Number(value) = self { return value }
+        return none
+    }
+
+    // The number as an `int`, or `none` when this is not a number or it has a fraction or is too large.
+    fn as_int() -> ?int {
+        if let Json.Number(value) = self {
+            if is_whole(value) { return int(value) }
+        }
+        return none
+    }
+
+    fn as_string() -> ?string {
+        if let Json.Str(value) = self { return value }
+        return none
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------
+
+// Reads a JSON text. The error says where: `line 2, column 7: expected ':'`.
+pub fn parse(text: string) -> !Json {
+    let (value, next) = parse_value(text, skip_space(text, 0), 0)?
+    let end           = skip_space(text, next)
+    if end < text.len { return error(problem(text, end, "unexpected data after the value")) }
+    return value
+}
+
+// The message of a mistake at byte `at` of `text`.
+fn problem(text: string, at: int, what: string) -> string {
+    var line   = 1
+    var column = 1
+    var i      = 0
+    while i < at and i < text.len {
+        let c = text[i]
+        if c == "\n" {
+            line   += 1
+            column = 1
+        } else {
+            column += 1
+        }
+        i += c.len
+    }
+    return "line {line}, column {column}: {what}"
+}
+
+// The character that starts at byte `i`, or an empty string past the end.
+fn char_at(text: string, i: int) -> string = if i >= 0 and i < text.len { text[i] } else { "" }
+
+fn is_digit(c: string) -> bool = c.len == 1 and c >= "0" and c <= "9"
+
+fn skip_space(text: string, from: int) -> int {
+    var i = from
+    while i < text.len {
+        let c = text[i]
+        if c == " " or c == "\n" or c == "\t" or c == "\r" { i += 1 } else { break }
+    }
+    return i
+}
+
+// The index after the digits that start at `from`.
+fn skip_digits(text: string, from: int) -> int {
+    var i = from
+    while is_digit(char_at(text, i)) { i += 1 }
+    return i
+}
+
+fn has_word(text: string, at: int, word: string) -> bool =
+    at + word.len <= text.len and text[at:at + word.len] == word
+
+// A value that starts at `i`, and the index just after it.
+fn parse_value(text: string, i: int, depth: int) -> !(Json, int) {
+    let c = char_at(text, i)
+    if c == "" { return error(problem(text, i, "expected a value")) }
+    if depth > MAX_DEPTH { return error(problem(text, i, "nested too deeply")) }
+    if c == "{{" { return parse_object(text, i + 1, depth) }
+    if c == "[" { return parse_array(text, i + 1, depth) }
+    if c == "\"" {
+        let (value, next) = parse_string(text, i + 1)?
+        return (Json.Str(value), next)
+    }
+    if c == "-" or is_digit(c) { return parse_number(text, i) }
+    if has_word(text, i, "true") { return (Json.Bool(true), i + 4) }
+    if has_word(text, i, "false") { return (Json.Bool(false), i + 5) }
+    if has_word(text, i, "null") { return (Json.Null, i + 4) }
+    return error(problem(text, i, "expected a value"))
+}
+
+// `-?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?`
+fn parse_number(text: string, start: int) -> !(Json, int) {
+    var i = start
+    if char_at(text, i) == "-" { i += 1 }
+    if char_at(text, i) == "0" {
+        i += 1
+    } else if is_digit(char_at(text, i)) {
+        i = skip_digits(text, i)
+    } else {
+        return error(problem(text, i, "expected a digit"))
+    }
+    if char_at(text, i) == "." {
+        let after = skip_digits(text, i + 1)
+        if after == i + 1 { return error(problem(text, i + 1, "expected a digit after the point")) }
+        i = after
+    }
+    let e = char_at(text, i)
+    if e == "e" or e == "E" {
+        i        += 1
+        let sign = char_at(text, i)
+        if sign == "+" or sign == "-" { i += 1 }
+        let after = skip_digits(text, i)
+        if after == i { return error(problem(text, i, "expected a digit in the exponent")) }
+        i = after
+    }
+    let value = strings.parse_float(text[start:i])
+    if let n  = value { return (Json.Number(n), i) }
+    return error(problem(text, start, "the number is too large"))
+}
+
+fn hex_value(c: string) -> ?int = if c.len == 1 { "0123456789abcdef".index_of(c.lower()) } else { none }
+
+// The four hex digits at `at`, as a number.
+fn hex4(text: string, at: int) -> ?int {
+    var n = 0
+    for k in 0..4 {
+        let d        = hex_value(char_at(text, at + k))
+        if let digit = d { n = n * 16 + digit } else { return none }
+    }
+    return n
+}
+
+// The text of a string whose opening quote is just before `start`, and the index after its closing quote.
+fn parse_string(text: string, start: int) -> !(string, int) {
+    // The text between escapes is copied whole; `parts` joins them.
+    var parts: []string = []
+    var i               = start
+    var run             = start
+    loop {
+        let c = char_at(text, i)
+        if c == "" { return error(problem(text, i, "the string is not closed")) }
+        if c == "\"" {
+            parts.push(text[run:i])
+            return (parts.join(""), i + 1)
+        }
+        if c != "\\" {
+            if (strings.code(c) ?? 32) < 32 {
+                return error(problem(text, i, "a control character must be written as an escape"))
+            }
+            i += c.len
+            continue
+        }
+        parts.push(text[run:i])
+        let e = char_at(text, i + 1)
+        i     += 2
+        if e == "\"" or e == "\\" or e == "/" {
+            parts.push(e)
+        } else if e == "n" {
+            parts.push("\n")
+        } else if e == "t" {
+            parts.push("\t")
+        } else if e == "r" {
+            parts.push("\r")
+        } else if e == "b" {
+            parts.push(strings.from_code(8) ?? "")
+        } else if e == "f" {
+            parts.push(strings.from_code(12) ?? "")
+        } else if e == "u" {
+            let high = hex4(text, i) ?? -1
+            if high < 0 { return error(problem(text, i, "expected four hex digits after \\u")) }
+            i        += 4
+            var code = high
+            if high >= 55296 and high < 56320 and has_word(text, i, "\\u") {
+                // A high surrogate and the low one after it make one character.
+                let low = hex4(text, i + 2) ?? -1
+                if low >= 56320 and low < 57344 {
+                    code = 65536 + (high - 55296) * 1024 + (low - 56320)
+                    i    += 6
+                }
+            }
+            // A lone surrogate is not a character: it becomes U+FFFD.
+            parts.push(strings.from_code(code) ?? strings.from_code(65533) ?? "")
+        } else {
+            return error(problem(text, i - 1, "unknown escape"))
+        }
+        run = i
+    }
+}
+
+fn parse_array(text: string, start: int, depth: int) -> !(Json, int) {
+    var items: []Json = []
+    var i             = skip_space(text, start)
+    if char_at(text, i) == "]" { return (Json.List(items), i + 1) }
+    loop {
+        let (value, next) = parse_value(text, skip_space(text, i), depth + 1)?
+        items.push(value)
+        i     = skip_space(text, next)
+        let c = char_at(text, i)
+        if c == "," {
+            i += 1
+        } else if c == "]" {
+            return (Json.List(items), i + 1)
+        } else {
+            return error(problem(text, i, "expected ',' or ']'"))
+        }
+    }
+}
+
+fn parse_object(text: string, start: int, depth: int) -> !(Json, int) {
+    var fields: map[string, Json] = {}
+    var i                         = skip_space(text, start)
+    if char_at(text, i) == "}}" { return (Json.Object(fields), i + 1) }
+    loop {
+        i = skip_space(text, i)
+        if char_at(text, i) != "\"" { return error(problem(text, i, "expected a string as the key")) }
+        let (key, after_key) = parse_string(text, i + 1)?
+        i                    = skip_space(text, after_key)
+        if char_at(text, i) != ":" { return error(problem(text, i, "expected ':'")) }
+        let (value, next) = parse_value(text, skip_space(text, i + 1), depth + 1)?
+        // When a key repeats, the last one counts.
+        fields[key] = value
+        i           = skip_space(text, next)
+        let c       = char_at(text, i)
+        if c == "," {
+            i += 1
+        } else if c == "}}" {
+            return (Json.Object(fields), i + 1)
+        } else {
+            return error(problem(text, i, "expected ',' or '}}'"))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Writing
+// ---------------------------------------------------------------------------
+
+fn is_whole(n: float) -> bool = n - n == 0.0 and n >= -1.0e15 and n <= 1.0e15 and n == float(int(n))
+
+// A number the way JSON writes it: whole numbers without `.0`, and `null` for what JSON cannot say (infinity, NaN).
+fn number_text(n: float) -> string {
+    if n - n != 0.0 { return "null" }
+    if is_whole(n) { return string(int(n)) }
+    return string(n)
+}
+
+fn hex_digit(n: int) -> string = "0123456789abcdef"[n]
+
+// A string as JSON writes it, with quotes.
+fn quote(text: string) -> string {
+    var parts: []string = ["\""]
+    for c in text {
+        let code = strings.code(c) ?? 0
+        if c == "\"" {
+            parts.push("\\\"")
+        } else if c == "\\" {
+            parts.push("\\\\")
+        } else if c == "\n" {
+            parts.push("\\n")
+        } else if c == "\t" {
+            parts.push("\\t")
+        } else if c == "\r" {
+            parts.push("\\r")
+        } else if code < 32 {
+            parts.push("\\u00{hex_digit(code / 16)}{hex_digit(code % 16)}")
+        } else {
+            parts.push(c)
+        }
+    }
+    parts.push("\"")
+    return parts.join("")
+}
+
+// The compact text of a value, with no spaces.
+pub fn stringify(value: Json) -> string = write(value, "", 0)
+
+// The text of a value over several lines, indented by two spaces for each level.
+pub fn pretty(value: Json) -> string = write(value, "  ", 0)
+
+// `indent` is empty for the compact form.
+fn write(value: Json, indent: string, level: int) -> string = match value {
+    Null        => "null"
+    Bool(b)     => if b { "true" } else { "false" }
+    Number(n)   => number_text(n)
+    Str(s)      => quote(s)
+    List(items) => {
+        if items.len == 0 { return "[]" }
+        var parts: []string = []
+        for item in items { parts.push(line_start(indent, level + 1) + write(item, indent, level + 1)) }
+        "[" + parts.join(",") + line_start(indent, level) + "]"
+    }
+    Object(fields) => {
+        if fields.len == 0 { return "{{}}" }
+        var parts: []string = []
+        let colon           = if indent == "" { ":" } else { ": " }
+        for key, item in fields {
+            parts.push(line_start(indent, level + 1) + quote(key) + colon + write(item, indent, level + 1))
+        }
+        "{{" + parts.join(",") + line_start(indent, level) + "}}"
+    }
+}
+
+// A new line and its indentation, or nothing in the compact form.
+fn line_start(indent: string, level: int) -> string = if indent == "" { "" } else { "\n" + indent.repeat(level) }

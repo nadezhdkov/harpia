@@ -1,0 +1,9 @@
+import std.strings
+
+fn main() {
+    let a: ?int    = strings.parse_int("1")
+    let b: ?float  = strings.parse_float("1.5")
+    let c: ?string = strings.from_code(65)
+    let d: ?int    = strings.code("A")
+    print(a ?? 0, b ?? 0.0, c ?? "", d ?? 0)
+}

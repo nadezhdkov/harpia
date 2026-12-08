@@ -262,17 +262,8 @@ fn parse_format(spec: &str) -> Result<Format, String> {
 }
 
 /// Standard library modules that exist, and those that are planned.
-pub(crate) const STD_MODULES: &[&str] = &["math", "io", "fs", "time", "secrets", "env"];
-pub(crate) const STD_LATER: &[&str] = &[
-    "io",
-    "fmt",
-    "collections",
-    "strings",
-    "json",
-    "net",
-    "http",
-    "sync",
-];
+pub(crate) const STD_MODULES: &[&str] = &["math", "io", "fs", "time", "secrets", "env", "strings"];
+pub(crate) const STD_LATER: &[&str] = &["io", "fmt", "collections", "net", "http", "sync"];
 
 type StdSignature = (Vec<Type>, Type, &'static str);
 
@@ -293,6 +284,7 @@ pub(crate) fn std_names(module: &str) -> Vec<&'static str> {
         "time" => vec!["clock", "sleep", "unix", "unix_ms"],
         "secrets" => vec!["get", "wrap", "equal"],
         "env" => vec!["get", "has", "set", "args"],
+        "strings" => vec!["parse_int", "parse_float", "from_code", "code"],
         "fs" => vec![
             "read", "write", "append", "exists", "remove", "list", "mkdir",
         ],
@@ -6740,6 +6732,12 @@ impl Checker {
 
     /// Types `==` can compare: not `void`, errors or results, and no optional of them.
     fn comparable(&self, ty: Type) -> bool {
+        self.comparable_in(ty, &mut Vec::new())
+    }
+
+    /// `seen` holds the structs and enums being looked at: one that holds itself through a list or a map (a tree) is
+    /// comparable if its other parts are.
+    fn comparable_in(&self, ty: Type, seen: &mut Vec<Type>) -> bool {
         match ty {
             Type::Void
             | Type::Never
@@ -6747,18 +6745,29 @@ impl Checker {
             | Type::Result(_)
             | Type::NoneLit
             | Type::Fn(_) => false,
-            Type::Optional(id) => self.comparable(self.optionals[id]),
-            Type::List(id) => self.comparable(self.lists[id]),
-            Type::Map(id) => self.comparable(self.maps[id].1),
+            Type::Optional(id) => self.comparable_in(self.optionals[id], seen),
+            Type::List(id) => self.comparable_in(self.lists[id], seen),
+            Type::Map(id) => self.comparable_in(self.maps[id].1, seen),
             Type::EmptyList | Type::EmptyMap => false,
-            Type::Struct(id) => self.structs[id]
-                .fields
-                .iter()
-                .all(|f| self.comparable(f.ty)),
-            Type::Enum(id) => self.enums[id]
-                .variants
-                .iter()
-                .all(|v| v.fields.iter().all(|f| self.comparable(f.ty))),
+            Type::Struct(id) | Type::Enum(id) => {
+                if seen.contains(&ty) {
+                    return true;
+                }
+                seen.push(ty);
+                let ok = if matches!(ty, Type::Struct(_)) {
+                    self.structs[id]
+                        .fields
+                        .iter()
+                        .all(|f| self.comparable_in(f.ty, seen))
+                } else {
+                    self.enums[id]
+                        .variants
+                        .iter()
+                        .all(|v| v.fields.iter().all(|f| self.comparable_in(f.ty, seen)))
+                };
+                seen.pop();
+                ok
+            }
             _ => true,
         }
     }
@@ -8323,7 +8332,17 @@ impl Checker {
             }
             return;
         };
-        if STD_MODULES.contains(&module) {
+        if crate::modules::embedded_names().any(|n| n == module) {
+            // `modules::load` brings in its text and `modules::link` takes this import away.
+            self.report(
+                Diagnostic::error(
+                    "E0259",
+                    format!("the module `{path}` was not loaded"),
+                    import.span,
+                )
+                .with_help("run the file with `harpia`, which reads the files it imports"),
+            );
+        } else if STD_MODULES.contains(&module) {
             self.modules.insert(module.to_string());
             self.module_imports.push((module.to_string(), import.span));
         } else if STD_LATER.contains(&module) {
@@ -8398,6 +8417,22 @@ impl Checker {
             ("env", "get") => {
                 let ret = self.optional_of(Str);
                 sig(vec![s], ret, "env_get")
+            }
+            ("strings", "parse_int") => {
+                let ret = self.optional_of(Type::Int);
+                sig(vec![s], ret, "strings_parse_int")
+            }
+            ("strings", "parse_float") => {
+                let ret = self.optional_of(Type::Float);
+                sig(vec![s], ret, "strings_parse_float")
+            }
+            ("strings", "from_code") => {
+                let ret = self.optional_of(Str);
+                sig(vec![Type::Int], ret, "strings_from_code")
+            }
+            ("strings", "code") => {
+                let ret = self.optional_of(Type::Int);
+                sig(vec![s], ret, "strings_code")
             }
             ("env", "has") => sig(vec![s], Bool, "env_has"),
             ("env", "set") => sig(vec![s, s], Void, "env_set"),
@@ -8551,7 +8586,10 @@ impl Checker {
         if self.unsupported_names.contains(name) {
             return;
         }
-        if STD_MODULES.contains(&name) || STD_LATER.contains(&name) {
+        if STD_MODULES.contains(&name)
+            || STD_LATER.contains(&name)
+            || crate::modules::embedded_names().any(|n| n == name)
+        {
             self.report(
                 Diagnostic::error("E0203", format!("unknown name `{name}`"), span).with_help(
                     format!("to use the standard library module, write `import std.{name}`"),
@@ -9734,7 +9772,8 @@ impl Checker {
             );
             if value.ty == Type::Str {
                 diagnostic = diagnostic.with_help(
-                    "reading numbers from text is not supported yet; it is not scheduled",
+                    "to read a number from text, use `strings.parse_int` or `strings.parse_float` \
+                     from `std.strings`",
                 );
             }
             self.report(diagnostic);

@@ -67,8 +67,8 @@ report `E0299`.
 | 6d | string indexing, slicing and iteration; formats in interpolation (`{x:.2}`) | done |
 | 6e | `std.time`: a `Duration` type for literals like `5s`, clocks, `sleep` | done |
 
-After these, the design also lists `std.collections`, `std.json`, `std.net`, `std.http` and `std.sync`; they are
-not scheduled yet.
+After these, the design also lists `std.collections`, `std.net`, `std.http` and `std.sync`; they are
+not scheduled yet. `std.json` was added later, with `std.strings`.
 
 ### Phase 7: tools
 
@@ -131,8 +131,8 @@ Teams, rotation, audit, OS keyrings and cloud providers are not planned; the dec
 Who the language is for and why is in [decision 0015](decisions/0015-positioning.md): libraries with a C ABI first,
 then tools and services. The order of the work, each item its own pull request:
 
-1. The C boundary: callbacks (done, 8c), readable pointers (done, 8d), structs across it (done, 8e). Tuples (decision 0019) are done. Nested named functions (0018) are done. `std.env` is done. Next: `std.json`, then HTTP.
-2. `std.json` and a base for HTTP (client, then server).
+1. The C boundary: callbacks (done, 8c), readable pointers (done, 8d), structs across it (done, 8e). Tuples (decision 0019) are done. Nested named functions (0018) are done. `std.env` is done. `std.json` (with `std.strings`) is done. Next: HTTP.
+2. A base for HTTP (client, then server); `std.json` is done.
 3. Concurrency (phase 9).
 4. Packages: `[dependencies]` and a lock file.
 5. Version 1.0 with a compatibility promise.
@@ -154,8 +154,8 @@ scheduled yet.
 - Dependencies on other packages (`[dependencies]` in `harpia.toml`) and a lock file.
 - Generic methods, generic classes, generic interfaces and default methods in interfaces.
 - `init` and `deinit` outside classes.
-- Reading numbers from text (`int("42")`), Unicode-aware `upper` and `lower`.
-- `std.collections`, `std.json`, `std.net`, `std.http`, `std.sync`, and a `std.fmt` module (formats live in
+- Unicode-aware `upper` and `lower`.
+- `std.collections`, `std.net`, `std.http`, `std.sync`, and a `std.fmt` module (formats live in
   interpolation since 6d).
 - Hiding fields and methods with `pub` (items of a module are checked, the members of a struct are not), and module
   paths for the standard library's types.

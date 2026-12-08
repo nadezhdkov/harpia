@@ -1,7 +1,7 @@
-error[E0299]: `std.json` is not supported yet
+error[E0299]: `std.http` is not supported yet
  --> tests/check/unsupported.hp:1:1
   |
-1 | import std.json
+1 | import std.http
   | ^^^^^^^^^^^^^^^
   = help: this is not scheduled yet; the roadmap lists it under "Not scheduled"
 

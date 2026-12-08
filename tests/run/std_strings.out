@@ -1,0 +1,12 @@
+Some(42) Some(-7) Some(3)
+none none none none
+Some(9223372036854775807) none
+Some(-9223372036854775808) none
+Some(1.5) Some(-2000.0) Some(7.0)
+none none none none
+none none none
+Some("A") Some("é") Some("€") Some("😀")
+none none none
+Some(65) Some(233) Some(8364) Some(128512) Some(97)
+none
+13

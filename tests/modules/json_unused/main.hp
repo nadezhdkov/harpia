@@ -1,0 +1,5 @@
+import std.json
+
+fn main() {
+    print("no json here")
+}
