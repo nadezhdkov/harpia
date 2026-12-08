@@ -148,6 +148,45 @@ fn main() {
 - A struct cannot hold itself, even through another struct: its size would be infinite.
   Structs have no `init` or `deinit`; those belong to classes.
 
+### Tuples
+
+A tuple groups two to four values without declaring a type: `(int, string)` is the type, `(1, "a")` the value. It is
+how a function gives back more than one thing, and it is taken apart by destructuring, not by position: there is no
+`pair.0`.
+
+```harpia
+fn min_max(xs: []int) -> (int, int) {
+    var lo = xs[0]
+    var hi = xs[0]
+    for x in xs {
+        if x < lo { lo = x }
+        if x > hi { hi = x }
+    }
+    return (lo, hi)
+}
+
+fn main() {
+    let (lo, hi) = min_max([3, 9, 1])
+    print(lo, hi)                       // 1 9
+    let (_, second) = ("ana", 30)
+    match min_max([4, 8]) {
+        (4, top) => print("from four to", top)
+        _ => print("other")
+    }
+}
+```
+
+- `let (a, b) = value` and `var (a, b) = value` bind one name for each element; `_` skips one. The names follow the
+  rule of unused names (E0333). The number of names must be the tuple's (E0345).
+- Tuple patterns work in `match`, `if let` and inside `Some(...)`, `Ok(...)`: `Ok((n, text))`. Each part is a name, a
+  literal or `_`.
+- A tuple is a value like a struct: copied on assignment, compared with `==` when its elements can be, shown by
+  `print` as `(1, "a")`, stored in fields, lists, maps, optionals and results (`!(int, string)`).
+- Errors stay `!T`: a value together with an error is `!(A, B)`, not `(value, error)`.
+- Two to four elements (E0344); more than that, or names, is a `struct`.
+- Not yet: nested tuples (`(a, (b, c))`), tuples as map keys, tuple patterns in `for` (write `for p in pairs { let (a, b) = p }`),
+  `const (a, b)`, assigning several values at once, the empty tuple.
+
 ### Enums and `match`
 
 ```harpia

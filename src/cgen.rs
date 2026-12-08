@@ -1236,14 +1236,36 @@ fn emit_struct(program: &Program, id: StructId, out: &mut String) {
         let _ = writeln!(out, "    return v;\n}}\n");
     }
 
-    let text = put_record(program, &def.name, &def.fields, false, |field| {
-        format!("v.{}", field_name(field))
-    });
+    let text = if def.is_tuple {
+        put_tuple(program, &def.fields)
+    } else {
+        put_record(program, &def.name, &def.fields, false, |field| {
+            format!("v.{}", field_name(field))
+        })
+    };
     let _ = writeln!(
         out,
         "static void hp_put_{}(hp_buf *b, {c_name} v) {{\n    {text}\n}}\n",
         ident(&def.name)
     );
+}
+
+/// The C statements that add the text of a tuple to `b`: `(1, "a")`.
+fn put_tuple(program: &Program, fields: &[FieldDef]) -> String {
+    let mut parts = vec!["hp_put_lit(b, \"(\");".to_string()];
+    for (i, field) in fields.iter().enumerate() {
+        if i > 0 {
+            parts.push("hp_put_lit(b, \", \");".to_string());
+        }
+        parts.push(put_quoted(
+            program,
+            "b",
+            &format!("v.{}", field_name(&field.name)),
+            field.ty,
+        ));
+    }
+    parts.push("hp_put_lit(b, \")\");".to_string());
+    parts.join(" ")
 }
 
 /// The C statements that add the text of a struct or variant to `b`:
@@ -3166,6 +3188,16 @@ impl<'p> FnEmitter<'p> {
                 }
                 tests
             }
+            Pat::Tuple(items) => {
+                let Type::Struct(id) = ty else { unreachable!() };
+                let fields = &self.program.structs[id].fields;
+                let mut tests = Vec::new();
+                for (field, sub) in fields.iter().zip(items) {
+                    let sub_path = format!("{path}.{}", field_name(&field.name));
+                    tests.extend(self.pattern_tests(sub, &sub_path, field.ty));
+                }
+                tests
+            }
             Pat::Some(sub) => {
                 let Type::Optional(id) = ty else {
                     unreachable!()
@@ -3227,6 +3259,14 @@ impl<'p> FnEmitter<'p> {
                         variant_def.name,
                         field_name(&field.name)
                     );
+                    self.pattern_binds(sub, &sub_path, field.ty, out);
+                }
+            }
+            Pat::Tuple(items) => {
+                let Type::Struct(id) = ty else { unreachable!() };
+                let fields = &self.program.structs[id].fields;
+                for (field, sub) in fields.iter().zip(items) {
+                    let sub_path = format!("{path}.{}", field_name(&field.name));
                     self.pattern_binds(sub, &sub_path, field.ty, out);
                 }
             }

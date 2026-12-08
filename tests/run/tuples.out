@@ -1,0 +1,15 @@
+1 9
+("ana", 30) true
+3 BIA
+err empty
+xy 30
+[(1, "one"), (2, "two")]
+Some(("pi", 3.14))
+pi 3.14
+ana is 30
+true true true
+Cell(at: (1, 2), tag: ("t", true))
+3
+("seven", 7)
+1 x
+1 two 3.0

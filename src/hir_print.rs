@@ -221,6 +221,15 @@ fn pat_text(program: &Program, func: &Function, pat: &Pat, ty: Type) -> String {
                 .collect();
             format!("{name}({})", subs.join(", "))
         }
+        Pat::Tuple(items) => {
+            let Type::Struct(id) = ty else { unreachable!() };
+            let subs: Vec<String> = items
+                .iter()
+                .zip(&program.structs[id].fields)
+                .map(|(p, f)| pat_text(program, func, p, f.ty))
+                .collect();
+            format!("({})", subs.join(", "))
+        }
         Pat::Some(sub) => {
             let Type::Optional(id) = ty else {
                 unreachable!()

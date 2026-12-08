@@ -572,6 +572,10 @@ struct Checker {
     lists: Vec<Type>,
     maps: Vec<(Type, Type)>,
     sets: Vec<Type>,
+    /// The tuple types used so far, by the types of their elements: each is a struct no program can name.
+    tuples: HashMap<Vec<Type>, StructId>,
+    /// Statements a statement leaves before itself (`let (a, b) = f()` is a temporary and a `let` for each name).
+    extra_stmts: Vec<Stmt>,
     /// Generic functions, structs and enums by name, as written.
     generic_fns: HashMap<String, ast::FnDecl>,
     generic_types: HashMap<String, GenericType>,
@@ -811,6 +815,36 @@ impl Checker {
             self.fn_types.push(wanted);
             self.fn_types.len() - 1
         }))
+    }
+
+    /// The type `(A, B)`: a struct made for these element types, the same one every time.
+    fn tuple_of(&mut self, elems: Vec<Type>) -> Type {
+        if let Some(&id) = self.tuples.get(&elems) {
+            return Type::Struct(id);
+        }
+        let names: Vec<String> = elems.iter().map(|&t| self.tn(t)).collect();
+        let id = self.structs.len();
+        self.structs.push(StructDef {
+            name: format!("({})", names.join(", ")),
+            is_tuple: true,
+            fields: elems
+                .iter()
+                .enumerate()
+                .map(|(i, &ty)| FieldDef {
+                    name: format!("_{i}"),
+                    ty,
+                    weak: false,
+                })
+                .collect(),
+            ..Default::default()
+        });
+        self.struct_info.push(StructInfo {
+            span: Span::new(0, 0),
+            defaults: vec![None; elems.len()],
+            methods: HashMap::new(),
+        });
+        self.tuples.insert(elems, id);
+        Type::Struct(id)
     }
 
     fn list_of(&mut self, elem: Type) -> Type {
@@ -2360,9 +2394,27 @@ impl Checker {
                 self.unsupported("fixed-size arrays are", 5, ty.span);
                 Type::Error
             }
-            ast::TypeKind::Tuple(_) => {
-                self.unsupported("tuples are", 4, ty.span);
-                Type::Error
+            ast::TypeKind::Tuple(items) => {
+                let elems: Vec<Type> = items.iter().map(|t| self.resolve_type(t)).collect();
+                if elems.contains(&Type::Error) {
+                    return Type::Error;
+                }
+                if !(2..=4).contains(&elems.len()) {
+                    self.report(
+                        Diagnostic::error("E0344", "a tuple has two to four elements", ty.span)
+                            .with_help("for more, or for names, declare a `struct`"),
+                    );
+                    return Type::Error;
+                }
+                if let Some(bad) = elems.iter().position(|t| !t.has_value()) {
+                    self.report(Diagnostic::error(
+                        "E0202",
+                        format!("a tuple cannot hold `{}`", self.tn(elems[bad])),
+                        items[bad].span,
+                    ));
+                    return Type::Error;
+                }
+                self.tuple_of(elems)
             }
             ast::TypeKind::Fn { params, ret } => {
                 let params: Vec<Type> = params.iter().map(|p| self.resolve_type(p)).collect();
@@ -2864,6 +2916,15 @@ impl Checker {
                 }
                 _ => self.expr(expr),
             },
+            ast::ExprKind::Tuple(items) => {
+                let elems = match expected {
+                    Some(Type::Struct(id)) if self.structs[id].is_tuple => {
+                        Some(self.structs[id].fields.iter().map(|f| f.ty).collect())
+                    }
+                    _ => None,
+                };
+                self.tuple_expr(items, expr.span, elems)
+            }
             // `[x => x + 1, double]` for a `[]fn(int) -> int`.
             ast::ExprKind::List(items) => match expected {
                 Some(Type::List(id)) => {
@@ -3388,8 +3449,12 @@ impl Checker {
                 && let ast::StmtKind::Expr(expr) = &stmt.kind
             {
                 block.value = Some(Box::new(self.expr(expr)));
-            } else if let Some(stmt) = self.stmt(stmt) {
-                block.stmts.push(stmt);
+            } else {
+                let stmt = self.stmt(stmt);
+                block.stmts.append(&mut self.extra_stmts);
+                if let Some(stmt) = stmt {
+                    block.stmts.push(stmt);
+                }
             }
         }
         block
@@ -3790,6 +3855,9 @@ impl Checker {
         if decl.pattern.kind == ast::PatternKind::Wildcard {
             return self.discard(decl);
         }
+        if let ast::PatternKind::Tuple(names) = &decl.pattern.kind {
+            return self.destructure(decl, names);
+        }
         let ast::PatternKind::Name(name) = &decl.pattern.kind else {
             self.unsupported("destructuring is", 4, decl.pattern.span);
             self.expr(&decl.value);
@@ -3842,6 +3910,176 @@ impl Checker {
         };
         let local = self.declare_at(name, ty, decl.kind == LetKind::Var, kind, decl.pattern.span);
         Some(Stmt::Let { local, value })
+    }
+
+    /// `(a, b)`: the elements, in a struct for their types. `expected` gives the types of the elements when the
+    /// context knows them, so that `let p: (float, ?int) = (1.5, none)` works.
+    fn tuple_expr(&mut self, items: &[ast::Expr], span: Span, expected: Option<Vec<Type>>) -> Expr {
+        if !(2..=4).contains(&items.len()) {
+            if items.is_empty() {
+                return self.unsupported_expr("the empty tuple is", 4, span);
+            }
+            self.report(
+                Diagnostic::error("E0344", "a tuple has two to four elements", span)
+                    .with_help("for more, or for names, declare a `struct`"),
+            );
+            return error_expr(span);
+        }
+        let expected = expected.filter(|e| e.len() == items.len());
+        let mut values = Vec::new();
+        let mut ok = true;
+        for (i, item) in items.iter().enumerate() {
+            let want = expected.as_ref().map(|e| e[i]);
+            let mut value = self.expr_expecting(item, want);
+            if let Some(want) = want {
+                value = self.coerce(value, want, "the element");
+                // A mismatch was reported by `coerce`; the tuple is not built from it.
+                if value.ty != want {
+                    ok = false;
+                }
+            } else if !self.expect_value(&value) {
+                ok = false;
+            }
+            if value.ty == Type::Error {
+                ok = false;
+            }
+            values.push(value);
+        }
+        if !ok {
+            return error_expr(span);
+        }
+        let ty = self.tuple_of(values.iter().map(|v| v.ty).collect());
+        let Type::Struct(id) = ty else {
+            unreachable!("a tuple is a struct")
+        };
+        let order = (0..values.len()).collect();
+        Expr {
+            kind: ExprKind::Construct {
+                id,
+                args: values,
+                order,
+            },
+            ty,
+            span,
+        }
+    }
+
+    /// `let (a, b) = value`: a temporary holds the tuple, and each name is a `let` of one of its fields.
+    fn destructure(&mut self, decl: &ast::LetDecl, names: &[ast::Pattern]) -> Option<Stmt> {
+        let span = decl.pattern.span;
+        let declared = decl.ty.as_ref().map(|ty| self.resolve_type(ty));
+        let mut value = self.expr_expecting(&decl.value, declared);
+        if let Some(declared) = declared {
+            value = self.coerce(value, declared, "the value");
+        }
+        let mut ok = true;
+        for item in names {
+            if !matches!(
+                item.kind,
+                ast::PatternKind::Name(_) | ast::PatternKind::Wildcard
+            ) {
+                self.unsupported("patterns inside a tuple pattern are", 4, item.span);
+                ok = false;
+            }
+        }
+        if decl.kind == LetKind::Const {
+            self.unsupported("`const` with a tuple pattern is", 4, span);
+            ok = false;
+        }
+        let fields: Option<Vec<Type>> = match value.ty {
+            Type::Struct(id) if self.structs[id].is_tuple => {
+                Some(self.structs[id].fields.iter().map(|f| f.ty).collect())
+            }
+            _ => None,
+        };
+        let Some(fields) = fields else {
+            if value.ty != Type::Error && self.expect_value(&value) {
+                self.report(
+                    Diagnostic::error(
+                        "E0345",
+                        format!(
+                            "only a tuple can be taken apart this way, and this is `{}`",
+                            self.tn(value.ty)
+                        ),
+                        value.span,
+                    )
+                    .with_help("a struct is read by its fields: `value.name`"),
+                );
+            }
+            self.bind_unsupported(&decl.pattern);
+            return None;
+        };
+        if fields.len() != names.len() {
+            self.report(
+                Diagnostic::error(
+                    "E0345",
+                    format!(
+                        "the tuple has {} elements, and the pattern has {}",
+                        fields.len(),
+                        names.len()
+                    ),
+                    span,
+                )
+                .with_help("write one name for each element, `_` for those you do not need"),
+            );
+            self.bind_unsupported(&decl.pattern);
+            return None;
+        }
+        if !ok {
+            self.bind_unsupported(&decl.pattern);
+            return None;
+        }
+        // Not in any scope: no name of the program can reach it.
+        let temp = self.locals.len();
+        self.locals.push(Local {
+            name: "tuple".to_string(),
+            ty: value.ty,
+            mutable: false,
+        });
+        self.extra_stmts.push(Stmt::Let { local: temp, value });
+        let kind = if decl.kind == LetKind::Var {
+            "var"
+        } else {
+            "let"
+        };
+        let mut lets = Vec::new();
+        for (i, item) in names.iter().enumerate() {
+            let ast::PatternKind::Name(name) = &item.kind else {
+                continue;
+            };
+            if self.scopes.last().unwrap().contains_key(name) {
+                self.report(
+                    Diagnostic::error(
+                        "E0207",
+                        format!("`{name}` is already declared in this scope"),
+                        item.span,
+                    )
+                    .with_help("use another name, or write `_` for an element you do not need"),
+                );
+                continue;
+            }
+            let local =
+                self.declare_at(name, fields[i], decl.kind == LetKind::Var, kind, item.span);
+            lets.push(Stmt::Let {
+                local,
+                value: Expr {
+                    kind: ExprKind::Field {
+                        expr: Box::new(Expr {
+                            kind: ExprKind::Local(temp),
+                            ty: self.locals[temp].ty,
+                            span,
+                        }),
+                        field: i,
+                    },
+                    ty: fields[i],
+                    span: item.span,
+                },
+            });
+        }
+        // The last `let` is the statement; the others wait in front of it.
+        let last = lets.pop();
+        self.extra_stmts.extend(lets);
+        last
     }
 
     /// `let _ = value`: the value is computed and thrown away, as when a result is ignored on purpose
@@ -4249,7 +4487,7 @@ impl Checker {
             },
             ast::ExprKind::List(items) => self.list_literal(items, span, None),
             ast::ExprKind::Map(entries) => self.map_literal(entries, span, None),
-            ast::ExprKind::Tuple(_) => self.unsupported_expr("tuples are", 4, span),
+            ast::ExprKind::Tuple(items) => self.tuple_expr(items, span, None),
             ast::ExprKind::Field {
                 expr: base,
                 name,
@@ -4541,6 +4779,14 @@ impl Checker {
             format!("`{}` has no {what} named `{name}`", def.name),
             span,
         );
+        if def.is_tuple {
+            return Diagnostic::error(
+                "E0222",
+                format!("a tuple has no {what} named `{name}`"),
+                span,
+            )
+            .with_help("a tuple is taken apart by destructuring: `let (a, b) = pair`");
+        }
         let candidates = def
             .fields
             .iter()
@@ -5227,6 +5473,17 @@ impl Checker {
                     (text, tys, test)
                 })
                 .collect(),
+            Type::Struct(id) if self.structs[id].is_tuple => {
+                let tys: Vec<Type> = self.structs[id].fields.iter().map(|f| f.ty).collect();
+                let n = tys.len();
+                let holes = vec!["_"; n].join(", ");
+                let test: CtorTest = Box::new(move |pat| match pat {
+                    Pat::Tuple(items) => Some(items.clone()),
+                    Pat::Wild | Pat::Bind(_) => Some(vec![Pat::Wild; n]),
+                    _ => None,
+                });
+                vec![(format!("({holes})"), tys, test)]
+            }
             Type::Optional(id) => {
                 let inner = self.optionals[id];
                 let none: CtorTest = Box::new(|pat| match pat {
@@ -5614,9 +5871,50 @@ impl Checker {
                 }
             }
             ast::PatternKind::Tuple(items) => {
-                self.unsupported("tuple patterns are", 4, span);
-                items.iter().for_each(|p| self.bind_unsupported(p));
-                Pat::Wild
+                let elems: Option<Vec<Type>> = match ty {
+                    Type::Struct(id) if self.structs[id].is_tuple => {
+                        Some(self.structs[id].fields.iter().map(|f| f.ty).collect())
+                    }
+                    _ => None,
+                };
+                match elems {
+                    Some(elems) if elems.len() == items.len() => Pat::Tuple(
+                        items
+                            .iter()
+                            .zip(elems)
+                            .map(|(p, ty)| self.pattern(p, ty, bound))
+                            .collect(),
+                    ),
+                    Some(elems) => {
+                        self.report(
+                            Diagnostic::error(
+                                "E0345",
+                                format!(
+                                    "the tuple has {} elements, and the pattern has {}",
+                                    elems.len(),
+                                    items.len()
+                                ),
+                                span,
+                            )
+                            .with_help(
+                                "write one pattern for each element, `_` for those you do not need",
+                            ),
+                        );
+                        items.iter().for_each(|p| self.bind_unsupported(p));
+                        Pat::Wild
+                    }
+                    None => {
+                        if ty != Type::Error {
+                            self.report(Diagnostic::error(
+                                "E0345",
+                                format!("a tuple pattern cannot match a `{}`", self.tn(ty)),
+                                span,
+                            ));
+                        }
+                        items.iter().for_each(|p| self.bind_unsupported(p));
+                        Pat::Wild
+                    }
+                }
             }
             ast::PatternKind::Or(alts) => {
                 let before = bound.len();

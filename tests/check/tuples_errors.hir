@@ -1,0 +1,82 @@
+error[E0344]: a tuple has two to four elements
+ --> tests/check/tuples_errors.hp:3:14
+  |
+3 | fn five() -> (int, int, int, int, int) {
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: for more, or for names, declare a `struct`
+
+error[E0344]: a tuple has two to four elements
+ --> tests/check/tuples_errors.hp:4:12
+  |
+4 |     return (1, 2, 3, 4, 5)
+  |            ^^^^^^^^^^^^^^^
+  = help: for more, or for names, declare a `struct`
+
+error[E0202]: a tuple cannot hold `void`
+ --> tests/check/tuples_errors.hp:7:27
+  |
+7 | fn void_inside() -> (int, void) {
+  |                           ^^^^
+
+error[E0222]: a tuple has no field named `0`
+  --> tests/check/tuples_errors.hp:18:16
+   |
+18 |     print(pair.0)
+   |                ^
+   = help: a tuple is taken apart by destructuring: `let (a, b) = pair`
+
+error[E0345]: the tuple has 2 elements, and the pattern has 3
+  --> tests/check/tuples_errors.hp:19:9
+   |
+19 |     let (a, b, c) = pair
+   |         ^^^^^^^^^
+   = help: write one name for each element, `_` for those you do not need
+
+error[E0345]: only a tuple can be taken apart this way, and this is `Point`
+  --> tests/check/tuples_errors.hp:20:18
+   |
+20 |     let (p, q) = Point(x: 1, y: 2)
+   |                  ^^^^^^^^^^^^^^^^^
+   = help: a struct is read by its fields: `value.name`
+
+error[E0207]: `n` is already declared in this scope
+  --> tests/check/tuples_errors.hp:21:13
+   |
+21 |     let (n, n) = pair
+   |             ^
+   = help: use another name, or write `_` for an element you do not need
+
+error[E0299]: `const` with a tuple pattern is not supported yet
+  --> tests/check/tuples_errors.hp:22:11
+   |
+22 |     const (k, l) = pair
+   |           ^^^^^^
+   = help: this is not scheduled yet; the roadmap lists it under "Not scheduled"
+
+error[E0299]: patterns inside a tuple pattern are not supported yet
+  --> tests/check/tuples_errors.hp:23:13
+   |
+23 |     let (u, (v, w)) = (1, (2, 3))
+   |             ^^^^^^
+   = help: this is not scheduled yet; the roadmap lists it under "Not scheduled"
+
+error[E0227]: this `match` does not cover every case: `(_, _)` is missing
+  --> tests/check/tuples_errors.hp:24:11
+   |
+24 |     match pair {
+   |           ^^^^
+   = help: add an arm for `(_, _)`, or a catch-all `_ => ...`
+
+error[E0345]: the tuple has 2 elements, and the pattern has 3
+  --> tests/check/tuples_errors.hp:28:9
+   |
+28 |         (1, s, t) => print(s)
+   |         ^^^^^^^^^
+   = help: write one pattern for each element, `_` for those you do not need
+
+error[E0202]: the element should be `string`, but this is `int`
+  --> tests/check/tuples_errors.hp:33:32
+   |
+33 |     let t: (int, string) = (1, 2)
+   |                                ^
+   = help: convert it with `string(x)`, or use interpolation: "{x}"

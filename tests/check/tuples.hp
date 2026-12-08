@@ -1,0 +1,40 @@
+// A tuple groups two to four values: written `(A, B)`, built `(a, b)`, taken apart by `let (a, b) = ...`
+// and by patterns.
+fn min_max(xs: []int) -> (int, int) {
+    var lo = xs[0]
+    var hi = xs[0]
+    for x in xs {
+        if x < lo { lo = x }
+        if x > hi { hi = x }
+    }
+    return (lo, hi)
+}
+
+fn find(name: string) -> !(int, string) {
+    if name == "" { return error("empty") }
+    return (name.len, name.upper())
+}
+
+fn maybe(on: bool) -> ?(string, float) {
+    if on { return ("pi", 3.14) }
+    return none
+}
+
+fn main() {
+    let (lo, hi) = min_max([3, 1, 2])
+    var (a, b) = ("x", "y")
+    a = a + b
+    let (_, second) = (1, "two")
+    let both: (float, ?int) = (1.5, none)
+    let (f, n) = both
+    print(lo, hi, a, second, f, n)
+    match find("bia") {
+        Ok((size, upper)) => print(size, upper)
+        Err(e) => print(e)
+    }
+    if let Some((name, value)) = maybe(true) { print(name, value) }
+    match (lo, hi) {
+        (1, top) => print("starts at one", top)
+        (_, _) => print("other")
+    }
+}

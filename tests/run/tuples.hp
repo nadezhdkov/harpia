@@ -1,0 +1,70 @@
+// Tuples: `(A, B)` gives back several values; `let (a, b) = ...` and patterns take them apart.
+fn min_max(xs: []int) -> (int, int) {
+    var lo = xs[0]
+    var hi = xs[0]
+    for x in xs {
+        if x < lo { lo = x }
+        if x > hi { hi = x }
+    }
+    return (lo, hi)
+}
+
+fn lookup(name: string) -> !(int, string) {
+    if name == "" { return error("empty") }
+    return (name.len, name.upper())
+}
+
+fn describe() -> ?(string, float) = (("pi"), 3.14)
+
+struct Cell {
+    at: (int, int)
+    tag: (string, bool)
+}
+
+fn swap(p: (int, string)) -> (string, int) {
+    let (n, s) = p
+    return (s, n)
+}
+
+fn main() {
+    let (lo, hi) = min_max([3, 9, 1, 7])
+    print(lo, hi)
+    let pair = ("ana", 30)
+    print(pair, pair == ("ana", 30))
+    match lookup("bia") {
+        Ok((n, s)) => print(n, s)
+        Err(e) => print("err", e)
+    }
+    match lookup("") {
+        Ok(v) => print("ok", v)
+        Err(e) => print("err", e)
+    }
+    var (a, b) = ("x", "y")
+    a = a + b
+    let (_, second) = pair
+    print(a, second)
+    let rows: [](int, string) = [(1, "one"), (2, "two")]
+    print(rows)
+    print(describe())
+    if let Some((name, value)) = describe() { print(name, value) }
+    match pair {
+        ("ana", age) => print("ana is", age)
+        (other, _) => print(other)
+    }
+
+    let cell = Cell(at: (1, 2), tag: ("t", true))
+    let copy = cell
+    print(cell == copy, cell.at == (1, 2), cell.at != (2, 1))
+    print(cell)
+    let (x, y) = cell.at
+    print(x + y)
+    print(swap((7, "seven")))
+    let names: map[string, (int, string)] = {"a": (1, "x")}
+    match names.get("a") {
+        Some((n, label)) => print(n, label)
+        none => print("none")
+    }
+    let three = (1, "two", 3.0)
+    let (one, two, thr) = three
+    print(one, two, thr)
+}
