@@ -1,0 +1,23 @@
+// Functions given to C as callbacks: `signal` calls them when `raise` sends a signal, and `atexit` when the program ends.
+extern "c" fn atexit(f: fn()) -> c_int
+extern "c" fn signal(sig: c_int, handler: fn(c_int)) -> *c_void
+extern "c" fn raise(sig: c_int) -> c_int
+
+fn on_signal(sig: c_int) {
+    print("a function got signal", int(sig))
+}
+
+fn bye() {
+    print("bye")
+}
+
+fn main() {
+    unsafe {
+        let _ = atexit(bye)
+        let _ = signal(2, on_signal)
+        let _ = raise(2)
+        let _ = signal(2, (s: c_int) => print("a lambda got signal", int(s)))
+        let _ = raise(2)
+    }
+    print("main done")
+}

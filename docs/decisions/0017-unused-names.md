@@ -29,6 +29,9 @@ names, and for imports to follow the same rule.
 
 - A variable kept only to hold a value alive until the end of a scope (a guard, an object with a `deinit`) is now an
   error. `let _ = x` reads it but does not extend its life, so the run tests of classes read their variables that
-  way. If this turns out to matter, the answer is a scope-bound form (`using`, or `defer`), not a hole in the rule.
+  way. If this turns out to matter, the answer is a scope-bound form, not a hole in the rule.
+- **Decided (the owner left it to the maintainer): no `using`.** A resource is closed with `defer x.close()`, which
+  reads the variable. An object kept alive only for its `deinit` is written as a call on it or `let _ = x`. A real case
+  that needs a guard (a lock, for instance) reopens this.
 - A few test programs and one example had names that nothing used; they were fixed in the same pull request.
 - `Duration` needs no import: `import std.time` is only for `time.clock()`.

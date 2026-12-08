@@ -1,0 +1,23 @@
+// Callbacks: a function or a lambda that captures nothing, given to a C function.
+extern "c" fn atexit(f: fn()) -> c_int
+extern "c" fn signal(sig: c_int, handler: fn(c_int)) -> *c_void
+extern "c" fn apply(f: fn(c_int, *c_char) -> c_int, x: c_int) -> c_int
+
+fn on_signal(sig: c_int) {
+    print("signal", int(sig))
+}
+
+fn bye() {
+    print("bye")
+}
+
+fn twice(n: c_int, text: *c_char) -> c_int = n
+
+fn main() {
+    unsafe {
+        let _ = signal(2, on_signal)
+        let _ = signal(2, (s: c_int) => print("lambda", int(s)))
+        let _ = atexit(bye)
+        let _ = apply(twice, 4)
+    }
+}

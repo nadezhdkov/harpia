@@ -1,0 +1,20 @@
+extern "c" fn signal(sig: c_int, handler: fn(c_int)) -> *c_void
+extern "c" fn bad_params(f: fn(int) -> c_int)
+extern "c" fn bad_result(f: fn() -> string)
+extern "c" fn exported(f: fn(c_int)) {
+}
+
+fn captures() {
+    let n = 5
+    unsafe {
+        let _ = signal(2, (s: c_int) => print(n))
+    }
+}
+
+fn variable(h: fn(c_int)) {
+    unsafe {
+        let _ = signal(2, h)
+    }
+}
+
+fn main() {}

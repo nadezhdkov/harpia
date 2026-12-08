@@ -1,0 +1,33 @@
+Fn atexit(f: fn()) -> c_int
+
+Fn signal(sig: c_int, handler: fn(c_int)) -> *c_void
+
+Fn apply(f: fn(c_int, *c_char) -> c_int, x: c_int) -> c_int
+
+Fn on_signal(sig: c_int)
+  print("signal", int(sig), sep(" "), end("\n"))
+
+Fn bye()
+  print("bye", sep(" "), end("\n"))
+
+Fn twice(n: c_int, text: *c_char) -> c_int
+  Return(n)
+
+Fn main()
+  Block:void
+    call signal:*c_void(c_int(2), callback on_signal.value:fn(c_int))
+    call signal:*c_void(c_int(2), callback main.lambda1:fn(c_int))
+    call atexit:c_int(callback bye.value:fn())
+    call apply:c_int(callback twice.value:fn(c_int, *c_char) -> c_int, c_int(4))
+
+Fn on_signal.value(sig: c_int)
+  call on_signal:void(sig)
+
+Fn main.lambda1(s: c_int)
+  print("lambda", int(s), sep(" "), end("\n"))
+
+Fn bye.value()
+  call bye:void
+
+Fn twice.value(n: c_int, text: *c_char) -> c_int
+  Return(call twice:c_int(n, text))
