@@ -1,0 +1,35 @@
+extern "c" fn malloc(n: c_size) -> *c_void
+extern "c" fn free(p: *c_void)
+extern "c" fn qsort(base: *c_void, n: c_size, size: c_size, cmp: fn(*c_void, *c_void) -> c_int)
+
+fn compare(a: *c_void, b: *c_void) -> c_int {
+    unsafe {
+        let x = int(a.cast_int().read())
+        let y = int(b.cast_int().read())
+        if x < y {
+            return c_int(-1)
+        }
+        if x > y {
+            return c_int(1)
+        }
+        return c_int(0)
+    }
+}
+
+fn main() {
+    unsafe {
+        let n = 6
+        let buf = malloc(c_size(n * 4)).cast_int()
+        let values = [42, 7, 19, 3, 88, 11]
+        for i, v in values {
+            buf.offset(i).write(c_int(v))
+        }
+        qsort(buf, c_size(n), buf.elem_size(), compare)
+        var out = ""
+        for i in 0..n {
+            out = out + "{int(buf.offset(i).read())} "
+        }
+        print(out)
+        free(buf)
+    }
+}

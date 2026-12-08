@@ -478,6 +478,13 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
             Builtin::Expose(value) => Node::new("expose", children(&[value])),
             Builtin::NewCString(value) => Node::new("c_new_string", children(&[value])),
             Builtin::CFree(value) => Node::new("c_free", children(&[value])),
+            Builtin::PtrRead(ptr) => Node::new("read", children(&[ptr])),
+            Builtin::PtrWrite { ptr, value } => Node::new("write", children(&[ptr, value])),
+            Builtin::PtrOffset { ptr, count } => Node::new("offset", children(&[ptr, count])),
+            Builtin::PtrCast(c, ptr) => {
+                Node::new(format!("cast_{}", &c.name()[2..]), children(&[ptr]))
+            }
+            Builtin::PtrElemSize(_, ptr) => Node::new("elem_size", children(&[ptr])),
             Builtin::Interpolate(parts) => Node::new(
                 "interpolate",
                 parts.iter().map(|p| expr_node(program, func, p)).collect(),

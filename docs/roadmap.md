@@ -88,11 +88,12 @@ not scheduled yet.
 | 8a | calling C: `extern "c" fn`, C types and pointers, `unsafe`, strings lent to C, `[link]` | done |
 | 8b | exporting: `extern "c" fn` with a body, `harpia build --lib` for a `.a` / `.so`, a generated `.h`, `c_new_string` | done |
 | 8c | callbacks: a function or a lambda that captures nothing, given to C as a function pointer | done |
-| 8d | pointers you can read and write (`read`, `write`, `offset`), and C structs across the boundary | planned |
+| 8d | pointers you can read and write: `read`, `write`, `offset`, `elem_size`, `cast_*` | done |
+| 8e | C structs across the boundary | planned |
 
 Bindings for other languages (`harpia bind`) come after, as the design says.
 
-Known limits of 8a to 8c: no pointer arithmetic or dereference, no pointers to structs, no varargs, no callbacks with
+Known limits of 8a to 8d: no pointers to structs, no varargs, no callbacks with
 state and none that C gives to Harpia, no C `struct`s, and nothing but C types across the boundary in either direction: a list or
 a struct needs a contract of its own.
 
@@ -130,7 +131,7 @@ Teams, rotation, audit, OS keyrings and cloud providers are not planned; the dec
 Who the language is for and why is in [decision 0015](decisions/0015-positioning.md): libraries with a C ABI first,
 then tools and services. The order of the work, each item its own pull request:
 
-1. The C boundary: callbacks (done, 8c), then readable pointers and structs across it (8d).
+1. The C boundary: callbacks (done, 8c), readable pointers (done, 8d), then structs across it (8e).
 2. `std.json` and a base for HTTP (client, then server).
 3. Concurrency (phase 9).
 4. Packages: `[dependencies]` and a lock file.

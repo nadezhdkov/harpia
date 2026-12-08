@@ -949,6 +949,8 @@ impl Checker {
         }
         match (from, to) {
             (Type::Class(_), Type::Interface(i)) => self.implements(from, i).is_ok(),
+            // As in C, a pointer to anything is a `*c_void`.
+            (Type::CPtr(_), Type::CPtr(CType::Void)) => true,
             (Type::NoneLit, Type::Optional(_))
             | (Type::Failure, Type::Result(_))
             | (Type::EmptyList, Type::List(_))
@@ -1056,6 +1058,10 @@ impl Checker {
             (Type::Interface(_), Type::Class(_)) => {
                 wrap(ExprKind::ToInterface(Box::new(expr)), expected)
             }
+            (Type::CPtr(CType::Void), Type::CPtr(_)) => wrap(
+                ExprKind::Builtin(Builtin::PtrCast(CType::Void, Box::new(expr))),
+                expected,
+            ),
             (Type::Optional(_), Type::NoneLit) => wrap(ExprKind::None, expected),
             (Type::Result(_), Type::Failure) => wrap(ExprKind::Fail(Box::new(expr)), expected),
             (Type::Optional(id), _) => {
@@ -4485,6 +4491,96 @@ impl Checker {
         self.method_call_on(receiver, base, name, args, span)
     }
 
+    /// The methods of a C pointer: `read()`, `write(v)`, `offset(n)`, `elem_size()` and `cast_int()`, `cast_char()`, ...
+    /// Reading and writing need `unsafe`: C does not say how much memory is there.
+    fn pointer_method(
+        &mut self,
+        receiver: Expr,
+        c: CType,
+        name: &ast::Ident,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        let method = name.name.as_str();
+        let cast = method
+            .strip_prefix("cast_")
+            .and_then(|t| CType::from_name(&format!("c_{t}")));
+        let typed = matches!(method, "read" | "write" | "offset" | "elem_size");
+        if typed && c == CType::Void {
+            self.report(
+                Diagnostic::error(
+                    "E0342",
+                    format!("`{method}` needs a pointer to a type, and `*c_void` points to nothing in particular"),
+                    name.span,
+                )
+                .with_help("convert it first: `p.cast_int()`, `p.cast_char()`, `p.cast_double()`, ..."),
+            );
+            for arg in args {
+                self.expr(&arg.value);
+            }
+            return error_expr(span);
+        }
+        let (params, ty, kind): (Vec<ParamSig>, Type, u8) = if let Some(target) = cast {
+            (Vec::new(), Type::CPtr(target), 0)
+        } else {
+            let one = |name: &str, ty: Type| {
+                vec![ParamSig {
+                    name: name.into(),
+                    ty,
+                    default: None,
+                }]
+            };
+            match method {
+                "read" => (Vec::new(), Type::C(c), 1),
+                "write" => (one("value", Type::C(c)), Type::Void, 2),
+                "offset" => (one("count", Type::Int), Type::CPtr(c), 3),
+                "elem_size" => (Vec::new(), Type::C(CType::Size), 4),
+                _ => {
+                    self.report(
+                        Diagnostic::error(
+                            "E0222",
+                            format!("a pointer has no method named `{method}`"),
+                            name.span,
+                        )
+                        .with_help(
+                            "a pointer has `read()`, `write(v)`, `offset(n)`, `elem_size()` and `cast_int()`, `cast_char()`, ...",
+                        ),
+                    );
+                    for arg in args {
+                        self.expr(&arg.value);
+                    }
+                    return error_expr(span);
+                }
+            }
+        };
+        if matches!(kind, 0..=3) {
+            self.needs_unsafe(&format!("`{method}` on a pointer"), span);
+        }
+        let Some((mut args, _)) = self.match_args(method, &params, args, span, ArgsOf::Function)
+        else {
+            return error_expr(span);
+        };
+        let receiver = Box::new(receiver);
+        let builtin = match (kind, cast) {
+            (0, Some(target)) => Builtin::PtrCast(target, receiver),
+            (1, _) => Builtin::PtrRead(receiver),
+            (2, _) => Builtin::PtrWrite {
+                ptr: receiver,
+                value: Box::new(args.remove(0)),
+            },
+            (3, _) => Builtin::PtrOffset {
+                ptr: receiver,
+                count: Box::new(args.remove(0)),
+            },
+            _ => Builtin::PtrElemSize(c, receiver),
+        };
+        Expr {
+            kind: ExprKind::Builtin(builtin),
+            ty,
+            span,
+        }
+    }
+
     /// The methods of `Secret[string]`: `expose()`, the one way out.
     fn secret_method(
         &mut self,
@@ -4590,6 +4686,7 @@ impl Checker {
             }
             Type::Str => return self.string_method(receiver, name, args, span),
             Type::Secret => return self.secret_method(receiver, name, args, span),
+            Type::CPtr(c) => return self.pointer_method(receiver, c, name, args, span),
             Type::Duration => return self.duration_method(receiver, name, args, span),
             Type::List(id) => return self.list_method(receiver, id, base, name, args, span),
             Type::Map(_) | Type::Set(_) => {

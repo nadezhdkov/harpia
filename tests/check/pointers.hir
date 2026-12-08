@@ -1,0 +1,17 @@
+Fn malloc(n: c_size) -> *c_void
+
+Fn free(p: *c_void)
+
+Fn memset(p: *c_void, value: c_int, n: c_size) -> *c_void
+
+Fn main()
+  Block:void
+    Let doubles: *c_double(cast_double(call malloc:*c_void(c_size(24))))
+    write(doubles, c_double(1.5))
+    write(offset(doubles, 1), c_double(2.5))
+    Let total: float(+:float(float(read(doubles)), float(read(offset(doubles, 1)))))
+    print(total, ==:bool(elem_size(doubles), c_size(8)), sep(" "), end("\n"))
+    Let bytes: *c_char(cast_char(doubles))
+    call memset:*c_void(cast_void(bytes), c_int(0), c_size(24))
+    Let again: *c_void(cast_void(bytes))
+    call free:void(again)

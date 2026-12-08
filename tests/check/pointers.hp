@@ -1,0 +1,19 @@
+// Pointers can be read, written and moved in `unsafe`, and converted to a pointer to another C type.
+extern "c" fn malloc(n: c_size) -> *c_void
+extern "c" fn free(p: *c_void)
+extern "c" fn memset(p: *c_void, value: c_int, n: c_size) -> *c_void
+
+fn main() {
+    unsafe {
+        let doubles = malloc(c_size(24)).cast_double()
+        doubles.write(1.5)
+        doubles.offset(1).write(2.5)
+        let total = float(doubles.read()) + float(doubles.offset(1).read())
+        print(total, doubles.elem_size() == c_size(8))
+
+        let bytes = doubles.cast_char()
+        let _ = memset(bytes, 0, c_size(24))
+        let again: *c_void = bytes
+        free(again)
+    }
+}

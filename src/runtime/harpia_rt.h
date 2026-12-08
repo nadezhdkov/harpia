@@ -36,6 +36,12 @@ static void hp_panic(const char *message) {
     _Exit(101);
 }
 
+/* A pointer that is read or written must not be null. */
+static void *hp_nn(void *p) {
+    if (!p) hp_panic("a null pointer was read or written");
+    return p;
+}
+
 /* A failed `assert` or `assert_eq`: the message says what and where. */
 static void hp_assert_failed(hp_str message) {
     fflush(stdout);
