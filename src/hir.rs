@@ -50,6 +50,8 @@ pub enum Type {
     C(CType),
     /// `*c_char`, `*c_int`, `*c_void`: a pointer to a C type, as C gives it and takes it back.
     CPtr(CType),
+    /// `*Point`: a pointer to an `extern "c" struct`, as C gives it and takes it back.
+    CStructPtr(StructId),
     /// The type of the literal `{}` until it meets a `map` or `set` that gives it a type.
     EmptyMap,
     /// The built-in `Error` type, made by `error("message")`.
@@ -202,6 +204,7 @@ impl Type {
             Type::Secret => "Secret[string]",
             Type::C(c) => c.name(),
             Type::CPtr(c) => return format!("*{}", c.name()),
+            Type::CStructPtr(id) => return format!("*{}", structs[id].name),
             Type::Struct(id) | Type::Class(id) => return structs[id].name.clone(),
             Type::Enum(id) => return enums[id].name.clone(),
             Type::Interface(id) => return names.interfaces[id].clone(),
@@ -242,6 +245,7 @@ impl Type {
             self,
             Type::C(_)
                 | Type::CPtr(_)
+                | Type::CStructPtr(_)
                 | Type::Int
                 | Type::Float
                 | Type::Bool
@@ -375,6 +379,8 @@ pub struct StructDef {
     pub fields: Vec<FieldDef>,
     /// A `class`: values are references to objects that are counted and freed.
     pub is_class: bool,
+    /// An `extern "c" struct`: it has the layout of a struct C defines, and only C types as fields.
+    pub is_c: bool,
     /// The `init` of a class, if it has one; it is a method.
     pub init: Option<FuncId>,
     /// The `deinit` of a class, if it has one; it is a method.
@@ -734,6 +740,8 @@ pub enum Builtin {
     },
     /// `p.cast_int()`, ...: the same address as a pointer to another C type; also what gives a `*c_int` to a `*c_void`.
     PtrCast(CType, Box<Expr>),
+    /// The same address as a pointer to an `extern "c" struct`.
+    PtrCastStruct(StructId, Box<Expr>),
     /// `p.elem_size()`: the size in bytes of what the pointer (of this type) points to.
     PtrElemSize(CType, Box<Expr>),
     /// `"a {b} c"`: the parts joined, each converted to a string.

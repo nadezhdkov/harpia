@@ -19,12 +19,12 @@ error[E0312]: `c_void` has no values
   |                             ^^^^^^
   = help: it is only the thing a pointer points to: write `*c_void`
 
-error[E0312]: a pointer can only point to a C type
+error[E0312]: a pointer can only point to a C type or an `extern "c" struct`
  --> tests/check/extern_errors.hp:6:37
   |
 6 | extern "c" fn takes_int_pointer(p: *int)
   |                                     ^^^
-  = help: write `*c_char`, `*c_int`, `*c_double`, ... or `*c_void` for any pointer
+  = help: write `*c_char`, `*c_int`, `*c_double`, `*Name` for an `extern "c" struct`, or `*c_void` for any pointer
 
 error[E0311]: the ABI "rust" is not supported
  --> tests/check/extern_errors.hp:7:18

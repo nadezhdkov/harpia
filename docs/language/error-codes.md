@@ -86,7 +86,7 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0263 | `module.name` where the name is not `pub` |
 | E0310 | Calling a C function (`extern "c" fn`) or reading a C string (`c_string`) outside `unsafe { }` |
 | E0311 | `extern` function with an ABI other than `"c"` or with generics |
-| E0312 | A type that cannot cross to C (`string`, `int`, a struct...), `c_void` with no pointer, or a pointer to something that is not a C type; also in a function exported to C |
+| E0312 | A type that cannot cross to C (`string`, `int`, a struct...), `c_void` with no pointer, or a pointer to something that is not a C type or an `extern "c" struct`; also in a function exported to C |
 | E0313 | An exported function (`extern "c" fn` with a body) whose C name is already taken: `harpia_free`, or another export of a module |
 | E0314 | `harpia build --lib` of a program that exports nothing |
 | E0320 | Showing a `Secret[string]`, or a value that holds one, with `print`, interpolation or `string(x)` |
@@ -97,6 +97,7 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0332 | `recur` inside a lambda |
 | E0333 | A `let`, `var`, `for` variable or pattern binding that nothing reads: use it, remove it, or write `_` |
 | E0340 | A callback given to a C function that uses variables from around it: a C function pointer has nowhere to keep them |
+| E0343 | An `extern "c" struct` with a field that is not a C type, a pointer or a C struct, or with a default value, generics, `implements` or a method |
 | E0342 | `read`, `write`, `offset` or `elem_size` on a `*c_void`: convert it first with `cast_int()`, `cast_char()`, ... |
 | E0341 | A callback that is a variable: give the name of a function, or a lambda written in the call |
 | E0334 | An `import` that nothing uses: no `alias.name` for a file or folder, no `module.name` for `std.module` |

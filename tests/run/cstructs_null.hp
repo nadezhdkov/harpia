@@ -1,0 +1,13 @@
+// Reading a struct through a null pointer stops the program with a panic.
+extern "c" struct Point {
+    x: c_int
+    y: c_int
+}
+
+fn main() {
+    let p: *Point = none
+    print("is null:", is_null(p))
+    unsafe {
+        print(p.read())
+    }
+}

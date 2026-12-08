@@ -101,6 +101,8 @@ pub struct TypeDecl {
     pub generics: Vec<GenericParam>,
     pub implements: Vec<TypeExpr>,
     pub members: Vec<Member>,
+    /// `extern "c" struct`: the layout of a struct C defines.
+    pub is_extern: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

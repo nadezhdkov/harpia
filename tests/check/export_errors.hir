@@ -17,7 +17,7 @@ error[E0312]: `[]int` cannot be passed to or returned from C as it is
   |
 4 | extern "c" fn returns_list() -> []int { return [1] }
   |                                 ^^^^^
-  = help: use the C types: `c_int`, `c_char`, `c_double`, ... and pointers `*c_char`, `*c_void`, ...
+  = help: use the C types: `c_int`, `c_char`, `c_double`, ..., pointers `*c_char`, `*c_void`, ..., or an `extern "c" struct`
 
 error[E0312]: `int` cannot be passed to or returned from C as it is
  --> tests/check/export_errors.hp:5:28

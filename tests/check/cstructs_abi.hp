@@ -1,0 +1,5 @@
+extern "go" struct Other {
+    id: c_int
+}
+
+fn main() {}

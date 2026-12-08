@@ -933,6 +933,28 @@ fn main() {
   module it is a name of the module like any function (`pub extern "c" fn`, used as `native.abs(...)`). C varargs
   functions (`printf`) cannot be declared. With a body it is the other direction: see
   [Exporting to C](#exporting-to-c).
+- **C structs**: `extern "c" struct Name { x: c_int, ... }` declares the layout of a struct C defines, with the fields in
+  C's order. They are C types, pointers and other C structs (E0343 otherwise; no defaults, generics, interfaces or
+  methods). It is a value (built as `Name(x: c_int(1), ...)`, compared with `==`, shown by `print`) that crosses by
+  value as a parameter or a result; `*Name` is a pointer to it, with the methods of every pointer (`read`, `write`,
+  `offset`, `elem_size`), `none`, and `p.cast_Name()` from a `*c_void`.
+
+  ```harpia
+  extern "c" struct DivResult {
+      quot: c_int
+      rem: c_int
+  }
+
+  extern "c" fn div(a: c_int, b: c_int) -> DivResult
+
+  fn main() {
+      unsafe {
+          let r = div(c_int(17), c_int(5))
+          print(int(r.quot), int(r.rem))   // 3 2
+      }
+  }
+  ```
+
 - **Callbacks**: a parameter of a function type made of C types is a C function pointer, and what is given for it is
   the name of a function or a lambda written in the call that **captures nothing**:
 
@@ -1011,7 +1033,7 @@ harpia_free(s);
   as a library.
 - The library holds the Harpia runtime, which starts itself on the first call: link the C library and the maths library
   (`-lm`). The header is C and C++ ready (`extern "C"`). The libraries of `[link]` are linked into a shared library.
-- Not yet: lists and C structs across the boundary, a function that C gives to a Harpia function, a `.h` for other
+- Not yet: lists across the boundary, arrays, unions and bit fields in C structs, a function that C gives to a Harpia function, a `.h` for other
   languages' bindings (`harpia bind`), and a version number in the library.
 
 ## Editors
