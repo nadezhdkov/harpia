@@ -1,0 +1,10 @@
+// Reading through a null pointer stops the program with a panic, not a crash.
+extern "c" fn getenv(name: *c_char) -> *c_char
+
+fn main() {
+    unsafe {
+        let p = getenv("HARPIA_SURELY_NOT_SET_7c1d")
+        print("is null:", is_null(p))
+        print(int(p.read()))
+    }
+}

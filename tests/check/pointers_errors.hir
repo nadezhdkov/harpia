@@ -1,0 +1,61 @@
+error[E0310]: `read` on a pointer needs `unsafe`
+ --> tests/check/pointers_errors.hp:4:13
+  |
+4 |     let _ = p.read()
+  |             ^^^^^^^^
+  = help: C does not check what it is given: write the call inside `unsafe { ... }`
+
+error[E0310]: `write` on a pointer needs `unsafe`
+ --> tests/check/pointers_errors.hp:5:5
+  |
+5 |     p.write(1)
+  |     ^^^^^^^^^^
+  = help: C does not check what it is given: write the call inside `unsafe { ... }`
+
+error[E0342]: `read` needs a pointer to a type, and `*c_void` points to nothing in particular
+  --> tests/check/pointers_errors.hp:11:19
+   |
+11 |         let _ = p.read()
+   |                   ^^^^
+   = help: convert it first: `p.cast_int()`, `p.cast_char()`, `p.cast_double()`, ...
+
+error[E0342]: `offset` needs a pointer to a type, and `*c_void` points to nothing in particular
+  --> tests/check/pointers_errors.hp:12:19
+   |
+12 |         let q = p.offset(1)
+   |                   ^^^^^^
+   = help: convert it first: `p.cast_int()`, `p.cast_char()`, `p.cast_double()`, ...
+
+error[E0342]: `elem_size` needs a pointer to a type, and `*c_void` points to nothing in particular
+  --> tests/check/pointers_errors.hp:13:19
+   |
+13 |         let _ = p.elem_size()
+   |                   ^^^^^^^^^
+   = help: convert it first: `p.cast_int()`, `p.cast_char()`, `p.cast_double()`, ...
+
+error[E0202]: the argument `value` should be `c_int`, but this is `string`
+  --> tests/check/pointers_errors.hp:19:17
+   |
+19 |         p.write("text")
+   |                 ^^^^^^
+
+error[E0202]: the argument `count` should be `int`, but this is `float`
+  --> tests/check/pointers_errors.hp:20:26
+   |
+20 |         let _ = p.offset(1.5)
+   |                          ^^^
+   = help: convert it with `int(x)`, which drops the fraction
+
+error[E0222]: a pointer has no method named `cast_banana`
+  --> tests/check/pointers_errors.hp:21:19
+   |
+21 |         let _ = p.cast_banana()
+   |                   ^^^^^^^^^^^
+   = help: a pointer has `read()`, `write(v)`, `offset(n)`, `elem_size()` and `cast_int()`, `cast_char()`, ...
+
+error[E0222]: a pointer has no method named `length`
+  --> tests/check/pointers_errors.hp:22:19
+   |
+22 |         let _ = p.length()
+   |                   ^^^^^^
+   = help: a pointer has `read()`, `write(v)`, `offset(n)`, `elem_size()` and `cast_int()`, `cast_char()`, ...

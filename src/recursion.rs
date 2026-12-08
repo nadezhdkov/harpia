@@ -477,6 +477,15 @@ impl Walk<'_> {
             Builtin::Expose(e) => self.under("receiver of `expose`", e),
             Builtin::NewCString(e) => self.under("argument of `c_new_string`", e),
             Builtin::CFree(e) => self.under("argument of `c_free`", e),
+            Builtin::PtrRead(e) => self.under("receiver of `read`", e),
+            Builtin::PtrWrite { ptr, value } => self
+                .under("receiver of `write`", ptr)
+                .then(self.under("argument of `write`", value)),
+            Builtin::PtrOffset { ptr, count } => self
+                .under("receiver of `offset`", ptr)
+                .then(self.under("argument of `offset`", count)),
+            Builtin::PtrCast(_, e) => self.under("receiver of a pointer conversion", e),
+            Builtin::PtrElemSize(_, e) => self.under("receiver of `elem_size`", e),
             Builtin::Interpolate(parts) => self.under_all("string interpolation", parts),
             Builtin::Error(e) => self.under("argument of `error`", e),
             Builtin::ErrorMessage(e) => self.under("reading `.message`", e),

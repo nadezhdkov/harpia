@@ -2371,6 +2371,7 @@ impl<'p> FnEmitter<'p> {
                 | Builtin::Clear(_)
                 | Builtin::AssertFailed(_)
                 | Builtin::CFree(_)
+                | Builtin::PtrWrite { .. }
                 | Builtin::Remove { .. }
                 | Builtin::SetAdd { .. },
             ) => {
@@ -3507,6 +3508,41 @@ impl<'p> FnEmitter<'p> {
                 self.line(format!("free({text});"));
                 "/* void */".into()
             }
+            Builtin::PtrRead(ptr) => {
+                let Type::CPtr(c) = ptr.ty else {
+                    unreachable!("the checker only reads pointers")
+                };
+                let text = self.expr(ptr);
+                format!("(*({} *)hp_nn({text}))", c.c_name())
+            }
+            Builtin::PtrWrite { ptr, value } => {
+                let Type::CPtr(c) = ptr.ty else {
+                    unreachable!("the checker only writes through pointers")
+                };
+                let values = self.ordered(&[ptr, value]);
+                self.line(format!(
+                    "*({} *)hp_nn({}) = {};",
+                    c.c_name(),
+                    values[0],
+                    values[1]
+                ));
+                "/* void */".into()
+            }
+            Builtin::PtrOffset { ptr, count } => {
+                let Type::CPtr(c) = ptr.ty else {
+                    unreachable!("the checker only moves pointers")
+                };
+                let values = self.ordered(&[ptr, count]);
+                format!("(({} *){} + {})", c.c_name(), values[0], values[1])
+            }
+            Builtin::PtrCast(target, ptr) => {
+                let text = self.expr(ptr);
+                format!("(({} *){text})", target.c_name())
+            }
+            Builtin::PtrElemSize(c, ptr) => {
+                let text = self.expr(ptr);
+                format!("((void)({text}), (size_t)sizeof({}))", c.c_name())
+            }
             Builtin::Interpolate(parts) => {
                 let refs: Vec<&Expr> = parts.iter().collect();
                 let values = self.ordered_with(&refs, true);
@@ -3634,11 +3670,14 @@ fn has_effects(expr: &Expr) -> bool {
             | Builtin::Clear(_)
             | Builtin::AssertFailed(_)
             | Builtin::CFree(_)
+            | Builtin::PtrRead(_)
+            | Builtin::PtrWrite { .. }
             | Builtin::Remove { .. }
             | Builtin::SetAdd { .. } => true,
             Builtin::MapGet { map: a, key: b } | Builtin::Has { coll: a, key: b } => {
                 has_effects(a) || has_effects(b)
             }
+            Builtin::PtrOffset { ptr, count } => has_effects(ptr) || has_effects(count),
             Builtin::StrOp { .. } | Builtin::Std { .. } => true,
             Builtin::Len(e) => has_effects(e),
             Builtin::ToString(e)
@@ -3648,6 +3687,8 @@ fn has_effects(expr: &Expr) -> bool {
             | Builtin::LendC(e)
             | Builtin::FromC(e)
             | Builtin::IsNull(e)
+            | Builtin::PtrCast(_, e)
+            | Builtin::PtrElemSize(_, e)
             | Builtin::NewCString(e)
             | Builtin::Expose(e)
             | Builtin::Error(e)

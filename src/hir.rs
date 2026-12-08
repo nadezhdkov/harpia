@@ -720,6 +720,22 @@ pub enum Builtin {
     NewCString(Box<Expr>),
     /// `c_free(p)`: gives a pointer back to the C allocator.
     CFree(Box<Expr>),
+    /// `p.read()`: the C value a pointer points to.
+    PtrRead(Box<Expr>),
+    /// `p.write(v)`: stores a C value where a pointer points.
+    PtrWrite {
+        ptr: Box<Expr>,
+        value: Box<Expr>,
+    },
+    /// `p.offset(n)`: the pointer `n` elements further (or back, when negative).
+    PtrOffset {
+        ptr: Box<Expr>,
+        count: Box<Expr>,
+    },
+    /// `p.cast_int()`, ...: the same address as a pointer to another C type; also what gives a `*c_int` to a `*c_void`.
+    PtrCast(CType, Box<Expr>),
+    /// `p.elem_size()`: the size in bytes of what the pointer (of this type) points to.
+    PtrElemSize(CType, Box<Expr>),
     /// `"a {b} c"`: the parts joined, each converted to a string.
     Interpolate(Vec<Expr>),
     /// `error("message")`

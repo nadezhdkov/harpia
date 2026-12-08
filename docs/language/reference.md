@@ -889,8 +889,26 @@ fn main() {
 - **Strings**: a `string` passed for a `*c_char` is **lent**: C gets a copy with a NUL at its end, which is released
   when the statement ends, so C must not keep the pointer. `c_string(p)` copies the text a `*c_char` points to into a
   `string` (the program stops if `p` is null). A `string` with a NUL inside is cut there for C.
-- **Pointers**: `none` is the null pointer, `is_null(p)` asks. There is no arithmetic and no dereference: a pointer
-  is something to give back to C (a handle, a buffer from `malloc`).
+- **Pointers**: `none` is the null pointer, `is_null(p)` asks. In `unsafe`, a typed pointer (`*c_int`, `*c_char`,
+  `*c_double`, ...) has `p.read()`, `p.write(v)` and `p.offset(n)` (`n` elements further); `p.elem_size()` is the size in
+  bytes of what it points to. A `*c_void` points to nothing in particular, so it is converted first, with
+  `p.cast_int()`, `p.cast_char()`, ... (E0342 otherwise); a `*c_int` is accepted where a `*c_void` is wanted. Reading
+  or writing through a null pointer stops the program; the bounds are C's, and going past them is undefined behaviour.
+
+  ```harpia
+  extern "c" fn malloc(n: c_size) -> *c_void
+  extern "c" fn free(p: *c_void)
+
+  fn main() {
+      unsafe {
+          let buf = malloc(c_size(3 * 4)).cast_int()
+          buf.write(7)
+          buf.offset(1).write(8)
+          print(int(buf.read()) + int(buf.offset(1).read()))   // 15
+          free(buf)
+      }
+  }
+  ```
 - **`unsafe`**: C checks nothing, so calling an `extern` function or `c_string` outside `unsafe { }` is E0310. An
   `unsafe` block is an expression like any block, and the check is lexical: a function that wraps the unsafe
   call is safe to call.
@@ -976,7 +994,7 @@ harpia_free(s);
   as a library.
 - The library holds the Harpia runtime, which starts itself on the first call: link the C library and the maths library
   (`-lm`). The header is C and C++ ready (`extern "C"`). The libraries of `[link]` are linked into a shared library.
-- Not yet: lists and structs across the boundary, a function that C gives to a Harpia function, a `.h` for other
+- Not yet: lists and C structs across the boundary, a function that C gives to a Harpia function, a `.h` for other
   languages' bindings (`harpia bind`), and a version number in the library.
 
 ## Editors

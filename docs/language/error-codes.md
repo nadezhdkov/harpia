@@ -97,6 +97,7 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0332 | `recur` inside a lambda |
 | E0333 | A `let`, `var`, `for` variable or pattern binding that nothing reads: use it, remove it, or write `_` |
 | E0340 | A callback given to a C function that uses variables from around it: a C function pointer has nowhere to keep them |
+| E0342 | `read`, `write`, `offset` or `elem_size` on a `*c_void`: convert it first with `cast_int()`, `cast_char()`, ... |
 | E0341 | A callback that is a variable: give the name of a function, or a lambda written in the call |
 | E0334 | An `import` that nothing uses: no `alias.name` for a file or folder, no `module.name` for `std.module` |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it, or says it is not scheduled) |

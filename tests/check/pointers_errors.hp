@@ -1,0 +1,26 @@
+extern "c" fn malloc(n: c_size) -> *c_void
+
+fn outside(p: *c_int) {
+    let _ = p.read()
+    p.write(1)
+}
+
+fn void_pointer() {
+    unsafe {
+        let p = malloc(c_size(8))
+        let _ = p.read()
+        let q = p.offset(1)
+        let _ = p.elem_size()
+    }
+}
+
+fn wrong(p: *c_int) {
+    unsafe {
+        p.write("text")
+        let _ = p.offset(1.5)
+        let _ = p.cast_banana()
+        let _ = p.length()
+    }
+}
+
+fn main() {}
