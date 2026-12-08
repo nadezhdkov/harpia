@@ -1,0 +1,28 @@
+const MAX               = 10
+pub const MINIMUM_VALUE = 1
+
+fn area(s: Shape) -> float {
+    return match s {
+        Circle(r)  => 3.14159 * r ** 2.0
+        Rect(w, h) => w * h
+        Dot        => 0.0
+    }
+}
+
+fn main() {
+    let words = "ana,bia,carol".split(",")
+    print(words.join(" | "), "hope".reverse())
+    var ages    = {"Ana": 20}
+    ages["Bia"] = 30
+    if let age  = ages.get("Bia") { print(age) }
+
+    let x         = 1 // one
+    let long_name = 2 // two
+    print(x)          // three
+
+    let a = 1
+
+    let b_much_longer_than_a_name_by_a_lot_of_columns_here_yes = 2
+    let c = 3
+    total += 1
+}

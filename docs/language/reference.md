@@ -754,6 +754,23 @@ fn main() {
 - Comments stay: a trailing comment goes one space after the code, a comment on its own line takes the
   indentation of the code that follows it. Strings, numbers and what is inside `{...}` of an interpolation are
   written as they were.
+- **Alignment**: on consecutive lines at the same indentation, the `=>` of `match` arms, the `=` of `let`, `var`,
+  `const` and assignments, and trailing `//` comments are lined up, as `gofmt` does. A blank line, a line without that
+  token or a line far longer than the others (more than 24 columns) starts a new group.
+
+  ```harpia
+  const MAX               = 10
+  pub const MINIMUM_VALUE = 1
+
+  return match s {
+      Circle(r)  => 3.14159 * r ** 2.0
+      Rect(w, h) => w * h
+  }
+
+  let x         = 1 // one
+  let long_name = 2 // two
+  ```
+
 - The formatter keeps the author's line breaks: it never joins or splits lines, and does not wrap at 100 columns
   yet. A file with a syntax error is reported (as `harpia check` does) and left as it is. The formatter lexes its
   own output and refuses to write it if the tokens are not the ones it read, so formatting never changes what a

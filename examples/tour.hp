@@ -4,7 +4,7 @@ enum Shape {
 }
 
 fn area(s: Shape) -> float = match s {
-    Circle(r) => 3.14159 * r ** 2.0
+    Circle(r)  => 3.14159 * r ** 2.0
     Rect(w, h) => w * h
 }
 
@@ -21,7 +21,7 @@ fn main() {
     c.bump()
     let words = "ana,bia,carol".split(",")
     print(words.join(" | "), "hope".reverse())
-    var ages = {"Ana": 20}
+    var ages    = {"Ana": 20}
     ages["Bia"] = 30
-    if let age = ages.get("Bia") { print(age) }
+    if let age  = ages.get("Bia") { print(age) }
 }

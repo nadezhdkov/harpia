@@ -97,8 +97,8 @@ Known limits of 8a to 8d: no pointers to structs, no varargs, no callbacks with
 state and none that C gives to Harpia, no C `struct`s, and nothing but C types across the boundary in either direction: a list or
 a struct needs a contract of its own.
 
-Known limits of 7b, to be lifted later: lines are not wrapped at 100 columns (the formatter keeps the author's line
-breaks), and trailing comments and `match` arrows are not aligned in columns.
+Known limit of 7b, to be lifted later: lines are not wrapped at 100 columns (the formatter keeps the author's line
+breaks). The alignment of `match` arrows, `=` and trailing comments was added by decision 0023.
 
 ## Structured recursion
 

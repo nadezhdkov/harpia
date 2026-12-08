@@ -22,7 +22,7 @@ fn average_age(users: []User) -> !float {
 }
 
 fn main() -> !void {
-    let users = [User(name: "Ana", age: 20), User(name: "Bia", age: 31)]
+    let users  = [User(name: "Ana", age: 20), User(name: "Bia", age: 31)]
     if let bia = find(users, "Bia") {
         print("{bia.name} is {bia.age}")
     }

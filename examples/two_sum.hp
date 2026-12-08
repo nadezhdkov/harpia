@@ -15,7 +15,7 @@ fn two_sum(nums: []int, target: int) -> ?Pair {
 }
 
 fn main() {
-    let nums = [2, 7, 11, 15]
+    let nums    = [2, 7, 11, 15]
     if let pair = two_sum(nums, 18) {
         print("Indices: {pair.first}, {pair.second}")
     }

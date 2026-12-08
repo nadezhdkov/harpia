@@ -2,6 +2,7 @@
 //!
 //! Roadmap phase 2: a minimal compiler, from source text to C to a binary.
 
+pub mod align;
 pub mod ast;
 pub mod ast_print;
 pub mod cgen;

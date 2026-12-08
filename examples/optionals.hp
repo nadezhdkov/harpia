@@ -25,7 +25,7 @@ fn main() -> !void {
         print(user.name)
     }
     match divide(1.0, 0.0) {
-        Ok(v) => print("ok", v)
+        Ok(v)  => print("ok", v)
         Err(e) => print("failed:", e.message)
     }
     print(ratio(1.0, 4.0)?) // in `main`, an error ends the program

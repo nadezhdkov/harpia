@@ -18,7 +18,7 @@ struct Vector2 {
 }
 
 fn area(shape: Shape) -> float = match shape {
-    Shape.Circle(r) => math.PI * r * r
+    Shape.Circle(r)  => math.PI * r * r
     Shape.Rect(w, h) => w * h
 }
 
@@ -28,7 +28,7 @@ fn main() {
     print("length: {pos.length():.3}")
 
     let shapes = [Shape.Circle(radius: 2.0), Shape.Rect(w: 3.0, h: 4.0)]
-    var total = 0.0
+    var total  = 0.0
     for s in shapes {
         total += area(s)
     }
