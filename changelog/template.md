@@ -21,4 +21,4 @@
 
 ## Pull requests
 
-- [#N](https://github.com/nadezhdkov/whope/pull/N): title
+- [#N](https://github.com/nadezhdkov/harpia/pull/N): title
