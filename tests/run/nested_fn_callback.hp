@@ -1,0 +1,28 @@
+// A function declared inside a function that uses nothing from around it can be given to C as a callback.
+extern "c" fn malloc(n: c_size) -> *c_void
+extern "c" fn free(p: *c_void)
+extern "c" fn qsort(base: *c_void, n: c_size, size: c_size, cmp: fn(*c_void, *c_void) -> c_int)
+
+fn main() {
+    fn descending(a: *c_void, b: *c_void) -> c_int {
+        unsafe {
+            let x = int(a.cast_int().read())
+            let y = int(b.cast_int().read())
+            if x < y { return c_int(1) }
+            if x > y { return c_int(-1) }
+            return c_int(0)
+        }
+    }
+    unsafe {
+        let buf = malloc(c_size(16)).cast_int()
+        buf.write(c_int(30))
+        buf.offset(1).write(c_int(10))
+        buf.offset(2).write(c_int(40))
+        buf.offset(3).write(c_int(20))
+        qsort(buf, c_size(4), buf.elem_size(), descending)
+        for i in 0..4 {
+            print(int(buf.offset(i).read()))
+        }
+        free(buf)
+    }
+}

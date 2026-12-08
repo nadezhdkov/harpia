@@ -304,6 +304,7 @@ fn let_node(decl: &LetDecl) -> Node {
 fn stmt_node(stmt: &Stmt) -> Node {
     match &stmt.kind {
         StmtKind::Let(decl) => let_node(decl),
+        StmtKind::Fn(decl) => fn_node(decl, ""),
         StmtKind::Assign { target, op, value } => Node::new(
             "Assign",
             vec![expr_node(target), Node::leaf(op.as_str()), expr_node(value)],

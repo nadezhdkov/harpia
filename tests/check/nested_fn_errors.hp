@@ -1,0 +1,22 @@
+fn main() {
+    let total = 0
+    fn bump() { total = total + 1 }
+    fn forever(n: int) -> int = forever(n - 1)
+    fn again(n: int) -> int = recur(n)
+    fn identity[T](x: T) -> T = x
+    fn with_default(n: int = 1) -> int = n
+    fn bump() {}
+    fn wrong(n: int) -> int = "text"
+    fn unknown(n: Missing) {}
+    bump()
+}
+
+extern "c" fn qsort(base: *c_void, n: c_size, size: c_size, cmp: fn(*c_void, *c_void) -> c_int)
+
+fn sorted(buf: *c_void) {
+    let direction = 1
+    fn by_direction(a: *c_void, b: *c_void) -> c_int = c_int(direction)
+    unsafe {
+        qsort(buf, c_size(1), c_size(4), by_direction)
+    }
+}

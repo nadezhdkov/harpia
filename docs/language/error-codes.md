@@ -99,6 +99,7 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0340 | A callback given to a C function that uses variables from around it: a C function pointer has nowhere to keep them |
 | E0345 | Taking a tuple apart wrongly: `let (a, b) = value` or a tuple pattern with another number of names, on something that is not a tuple |
 | E0344 | A tuple with fewer than two or more than four elements |
+| E0346 | A function inside a function that is generic or has default values |
 | E0343 | An `extern "c" struct` with a field that is not a C type, a pointer or a C struct, or with a default value, generics, `implements` or a method |
 | E0342 | `read`, `write`, `offset` or `elem_size` on a `*c_void`: convert it first with `cast_int()`, `cast_char()`, ... |
 | E0341 | A callback that is a variable: give the name of a function, or a lambda written in the call |
