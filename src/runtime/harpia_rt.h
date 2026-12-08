@@ -980,6 +980,50 @@ static hp_try_str hp_secrets_get(hp_str name) {
     return (hp_try_str){true, hp_secrets_wrap(text), {"", 0, NULL}};
 }
 
+/* ---- std.env ---------------------------------------------------------------- */
+
+static int hp_argc = 0;
+static char **hp_argv = NULL;
+static void hp_set_args(int argc, char **argv) {
+    hp_argc = argc;
+    hp_argv = argv;
+}
+
+/* The variable's value, or not ok when it is not set. */
+static hp_try_str hp_env_get(hp_str name) {
+    char *c = hp_cstr(name);
+    const char *v = getenv(c);
+    free(c);
+    if (!v) return (hp_try_str){false, {"", 0, NULL}, {"", 0, NULL}};
+    return (hp_try_str){true, hp_copy(v, strlen(v)), {"", 0, NULL}};
+}
+
+static bool hp_env_has(hp_str name) {
+    char *c = hp_cstr(name);
+    bool found = getenv(c) != NULL;
+    free(c);
+    return found;
+}
+
+static void hp_env_set(hp_str name, hp_str value) {
+    char *n = hp_cstr(name);
+    char *v = hp_cstr(value);
+#ifdef _WIN32
+    _putenv_s(n, v);
+#else
+    setenv(n, v, 1);
+#endif
+    free(n);
+    free(v);
+}
+
+/* The arguments the program was started with, without its own name. */
+static hp_list hp_env_args(void) {
+    hp_list l = {0, 0, NULL};
+    for (int i = 1; i < hp_argc; i++) hp_str_push(&l, hp_copy(hp_argv[i], strlen(hp_argv[i])));
+    return l;
+}
+
 /* Takes the same time whatever the bytes are, when the lengths match. */
 static bool hp_secrets_equal(hp_str a, hp_str b) {
     if (a.len != b.len) return false;

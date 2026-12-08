@@ -262,7 +262,7 @@ fn parse_format(spec: &str) -> Result<Format, String> {
 }
 
 /// Standard library modules that exist, and those that are planned.
-pub(crate) const STD_MODULES: &[&str] = &["math", "io", "fs", "time", "secrets"];
+pub(crate) const STD_MODULES: &[&str] = &["math", "io", "fs", "time", "secrets", "env"];
 pub(crate) const STD_LATER: &[&str] = &[
     "io",
     "fmt",
@@ -292,6 +292,7 @@ pub(crate) fn std_names(module: &str) -> Vec<&'static str> {
         ],
         "time" => vec!["clock", "sleep", "unix", "unix_ms"],
         "secrets" => vec!["get", "wrap", "equal"],
+        "env" => vec!["get", "has", "set", "args"],
         "fs" => vec![
             "read", "write", "append", "exists", "remove", "list", "mkdir",
         ],
@@ -8393,6 +8394,16 @@ impl Checker {
             ("secrets", "get") => {
                 let ret = self.result_of(Type::Secret);
                 sig(vec![s], ret, "secrets_get")
+            }
+            ("env", "get") => {
+                let ret = self.optional_of(Str);
+                sig(vec![s], ret, "env_get")
+            }
+            ("env", "has") => sig(vec![s], Bool, "env_has"),
+            ("env", "set") => sig(vec![s, s], Void, "env_set"),
+            ("env", "args") => {
+                let ret = self.list_of(Str);
+                sig(vec![], ret, "env_args")
             }
             ("secrets", "wrap") => sig(vec![s], Type::Secret, "secrets_wrap"),
             ("secrets", "equal") => sig(vec![Type::Secret, Type::Secret], Bool, "secrets_equal"),

@@ -43,7 +43,7 @@ pub fn emit(program: &Program) -> String {
     let mut out = emit_program(program);
     let _ = write!(
         out,
-        "\nint main(void) {{\n    hp_init();\n    int code = 0;\n{}    return code;\n}}\n",
+        "\nint main(int argc, char **argv) {{\n    hp_set_args(argc, argv);\n    hp_init();\n    int code = 0;\n{}    return code;\n}}\n",
         entry_call(program, main)
     );
     with_extern_unit(program, out)
@@ -54,7 +54,7 @@ pub fn emit(program: &Program) -> String {
 /// fails or crashes does not stop the others.
 pub fn emit_tests(program: &Program) -> String {
     let mut out = emit_program(program);
-    out.push_str("\nint main(int argc, char **argv) {\n    hp_init();\n    int code = 0;\n");
+    out.push_str("\nint main(int argc, char **argv) {\n    hp_set_args(argc, argv);\n    hp_init();\n    int code = 0;\n");
     out.push_str("    switch (argc > 1 ? atoi(argv[1]) : -1) {\n");
     for (i, test) in program.tests.iter().enumerate() {
         let _ = write!(

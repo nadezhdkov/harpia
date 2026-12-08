@@ -1,0 +1,10 @@
+import std.env
+
+fn main() {
+    let path: string = env.get("PATH")
+    env.set("A")
+    let n = env.args(1)
+    env.unset("A")
+    print(env.has(1))
+    let a = env.get
+}
