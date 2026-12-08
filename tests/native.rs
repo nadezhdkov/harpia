@@ -478,3 +478,19 @@ fn the_memory_of_a_secret_is_overwritten_when_it_is_freed() {
         "after one release: 1\nequal: 1 0 0\nsecrets freed 4, clean 4, plain 1\n"
     );
 }
+
+#[test]
+fn a_program_reads_its_arguments_with_std_env() {
+    let work = WorkDir::new().ok().unwrap();
+    let file = work.path.join("args.hp");
+    fs::write(
+        &file,
+        "import std.env\n\nfn main() {\n    print(env.args().len, env.args())\n}\n",
+    )
+    .unwrap();
+    let run = harpia(&work.path, &["run", "args.hp", "one", "two words"]);
+    assert!(run.status.success(), "{}", text(&run.stderr));
+    assert_eq!(text(&run.stdout), "2 [\"one\", \"two words\"]\n");
+    let none = harpia(&work.path, &["run", "args.hp"]);
+    assert_eq!(text(&none.stdout), "0 []\n");
+}

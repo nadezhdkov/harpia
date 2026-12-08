@@ -670,6 +670,26 @@ fn main() -> !void {
 - Files are read and written as bytes; paths are relative to the directory the program runs in.
 - Not yet: opening a file and reading it piece by piece, file metadata, paths as a type, working directories.
 
+### `std.env`
+
+```harpia
+import std.env
+
+fn main() {
+    let port = env.get("PORT") ?? "8080"
+    if env.has("DEBUG") { print("debugging") }
+    env.set("MODE", "test")
+    for arg in env.args() { print(arg) }
+}
+```
+
+- `env.get(name)` is `?string`: `none` when the variable is not set (an empty value is a value). `env.has(name)` asks.
+- `env.set(name, value)` sets it for this program and the programs it starts. On Windows an empty value removes it.
+- `env.args()` is the `[]string` of the arguments the program was started with, without its own name:
+  `harpia run file.hp a b` or `harpia run -- a b` gives `["a", "b"]`. In a library built with `--lib` it is empty.
+- A value that is a secret (a key, a token) is read with `secrets.get`, not `env.get`: see `std.secrets`.
+- Not yet: removing a variable, listing them all, the working directory, and exiting with a status.
+
 ### Durations and `std.time`
 
 ```harpia

@@ -1,0 +1,36 @@
+error[E0202]: the value should be `string`, but this is `?string`
+ --> tests/check/env_errors.hp:4:24
+  |
+4 |     let path: string = env.get("PATH")
+  |                        ^^^^^^^^^^^^^^^
+
+error[E0215]: `env.set` takes 2 arguments, but 1 were given
+ --> tests/check/env_errors.hp:5:5
+  |
+5 |     env.set("A")
+  |     ^^^^^^^^^^^^
+
+error[E0215]: `env.args` takes 0 arguments, but 1 were given
+ --> tests/check/env_errors.hp:6:13
+  |
+6 |     let n = env.args(1)
+  |             ^^^^^^^^^^^
+
+error[E0253]: `env` has no function named `unset`
+ --> tests/check/env_errors.hp:7:9
+  |
+7 |     env.unset("A")
+  |         ^^^^^
+  = help: did you mean `set`?
+
+error[E0202]: `env.has` does not take (int), it takes (string)
+ --> tests/check/env_errors.hp:8:11
+  |
+8 |     print(env.has(1))
+  |           ^^^^^^^^^^
+
+error[E0253]: `env.get` is a function; call it with `(...)`
+ --> tests/check/env_errors.hp:9:17
+  |
+9 |     let a = env.get
+  |                 ^^^
