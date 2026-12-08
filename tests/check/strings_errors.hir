@@ -1,0 +1,36 @@
+error[E0202]: the value should be `int`, but this is `?int`
+ --> tests/check/strings_errors.hp:4:18
+  |
+4 |     let a: int = strings.parse_int("1")
+  |                  ^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0202]: `strings.parse_float` does not take (float), it takes (string)
+ --> tests/check/strings_errors.hp:5:13
+  |
+5 |     let b = strings.parse_float(1.5)
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0202]: `strings.from_code` does not take (string), it takes (int)
+ --> tests/check/strings_errors.hp:6:13
+  |
+6 |     let c = strings.from_code("A")
+  |             ^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0215]: `strings.code` takes 1 argument, but 0 were given
+ --> tests/check/strings_errors.hp:7:13
+  |
+7 |     let d = strings.code()
+  |             ^^^^^^^^^^^^^^
+
+error[E0253]: `strings` has no function named `trim`
+ --> tests/check/strings_errors.hp:8:21
+  |
+8 |     let e = strings.trim("x")
+  |                     ^^^^
+
+error[E0202]: `int` cannot convert a `string`
+ --> tests/check/strings_errors.hp:9:17
+  |
+9 |     let f = int("12")
+  |                 ^^^^
+  = help: to read a number from text, use `strings.parse_int` or `strings.parse_float` from `std.strings`

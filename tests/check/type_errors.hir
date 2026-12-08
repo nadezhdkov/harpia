@@ -90,4 +90,4 @@ error[E0202]: `int` cannot convert a `string`
    |
 22 |     print(int("12"))
    |               ^^^^
-   = help: reading numbers from text is not supported yet; it is not scheduled
+   = help: to read a number from text, use `strings.parse_int` or `strings.parse_float` from `std.strings`

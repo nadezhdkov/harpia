@@ -49,7 +49,31 @@ pub fn is_local_import(path: &str) -> bool {
 
 /// The name an import gives its module: the last part of the path.
 fn alias_of(path: &str) -> &str {
-    path.trim_end_matches('/').rsplit('/').next().unwrap_or("")
+    match embedded_module(path) {
+        Some((name, _)) => name,
+        None => path.trim_end_matches('/').rsplit('/').next().unwrap_or(""),
+    }
+}
+
+/// Standard library modules written in Harpia. Their text is part of the compiler: `import std.json` loads it as
+/// a module named `json`, as `import ./json` would load a file, so what it declares is renamed and checked like
+/// the program's own code.
+const EMBEDDED: &[(&str, &str)] = &[("json", include_str!("std/json.hp"))];
+
+/// The name and text of the embedded module an import path names (`std.json`), if it is one.
+fn embedded_module(path: &str) -> Option<(&'static str, &'static str)> {
+    let name = path.strip_prefix("std.")?;
+    EMBEDDED.iter().find(|(n, _)| *n == name).copied()
+}
+
+/// The names of the standard library modules written in Harpia.
+pub(crate) fn embedded_names() -> impl Iterator<Item = &'static str> {
+    EMBEDDED.iter().map(|(name, _)| *name)
+}
+
+/// Whether an import brings in a module of files: a local one, or a standard one written in Harpia.
+fn is_module_import(path: &str) -> bool {
+    is_local_import(path) || embedded_module(path).is_some()
 }
 
 fn is_identifier(text: &str) -> bool {
@@ -108,6 +132,7 @@ pub fn load_with(path: &str, text: String, open: HashMap<PathBuf, String>) -> Lo
         parts: Vec::new(),
         diagnostics: Vec::new(),
         loaded: HashMap::new(),
+        embedded: HashMap::new(),
         stack: Vec::new(),
         keys: HashSet::new(),
     };
@@ -145,6 +170,8 @@ struct Loader {
     diagnostics: Vec<Diagnostic>,
     /// The modules loaded so far, by the real path of their file or folder, with the name each was given.
     loaded: HashMap<PathBuf, String>,
+    /// The embedded standard library modules loaded so far, with the name each was given.
+    embedded: HashMap<&'static str, String>,
     /// The modules being loaded, to see an import that goes back to one of them: real path and display path.
     stack: Vec<(PathBuf, String)>,
     keys: HashSet<String>,
@@ -198,7 +225,7 @@ impl Loader {
             let ItemKind::Import(import) = &item.kind else {
                 continue;
             };
-            if !is_local_import(&import.path) {
+            if !is_module_import(&import.path) {
                 continue;
             }
             let alias = alias_of(&import.path).to_string();
@@ -222,6 +249,20 @@ impl Loader {
                     import.span,
                     Some("rename one of the files or folders".to_string()),
                 );
+                continue;
+            }
+            if let Some((name, source)) = embedded_module(&import.path) {
+                let key = match self.embedded.get(name) {
+                    Some(key) => key.clone(),
+                    None => {
+                        let key = self.fresh_key(name);
+                        self.embedded.insert(name, key.clone());
+                        let index = self.add_file(format!("std/{name}.hp"), source, &key);
+                        self.process(index);
+                        key
+                    }
+                };
+                imports.push((alias, key));
                 continue;
             }
             let found = match self.find(&dir, &import.path, import.span) {
@@ -410,7 +451,12 @@ pub fn link(file: &SourceFile) -> Result<Program, Vec<Diagnostic>> {
     }
 
     let mut unused_imports = Vec::new();
-    let std_names: HashSet<&str> = STD_MODULES.iter().chain(STD_LATER).copied().collect();
+    let std_names: HashSet<&str> = STD_MODULES
+        .iter()
+        .chain(STD_LATER)
+        .copied()
+        .chain(embedded_names())
+        .collect();
     let mut items = Vec::new();
     for (part, program) in file.parts.iter().zip(programs) {
         let own = &modules[&part.module];
@@ -425,7 +471,9 @@ pub fn link(file: &SourceFile) -> Result<Program, Vec<Diagnostic>> {
             .items
             .iter()
             .filter_map(|item| match &item.kind {
-                ItemKind::Import(import) => import.path.strip_prefix("std."),
+                ItemKind::Import(import) if embedded_module(&import.path).is_none() => {
+                    import.path.strip_prefix("std.")
+                }
                 _ => None,
             })
             .map(|module| module.split('.').next().unwrap_or(module).to_string())
@@ -435,7 +483,7 @@ pub fn link(file: &SourceFile) -> Result<Program, Vec<Diagnostic>> {
         let mut local_imports: Vec<(String, Span)> = Vec::new();
         for item in program.items {
             match &item.kind {
-                ItemKind::Import(import) if is_local_import(&import.path) => {
+                ItemKind::Import(import) if is_module_import(&import.path) => {
                     let alias = alias_of(&import.path);
                     let clash = if own.contains_key(alias) {
                         Some("something this module declares")

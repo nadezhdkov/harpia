@@ -145,7 +145,8 @@ fn main() {
 - Fields of a `var` can change, nested too: `line.from.x += 1`. Fields of a `let`, a parameter
   or a `for` variable cannot.
 - `==` and `!=` compare field by field; `print` and interpolation show `Name(field: value, ...)`.
-- A struct cannot hold itself, even through another struct: its size would be infinite.
+- A struct cannot hold itself, even through another struct: its size would be infinite. Through a list or a map it
+  can (`children: []Node`), since those hold their elements elsewhere.
   Structs have no `init` or `deinit`; those belong to classes.
 
 ### Tuples
@@ -227,7 +228,9 @@ fn main() {
   without its enum name.
 - A `match` must cover every case, or the program does not compile; arms with a guard do not
   count. A capitalised name that is not a variant is an error, not a new variable.
-- An enum cannot hold itself, even through another type. Generic enums arrive later in phase 4.
+- An enum cannot hold itself directly, or through a struct or an optional: its size would be infinite. Through a list
+  or a map it can, which is how a tree is written (`Node(kids: []Tree)`); `==`, `print` and copies follow it down.
+  Generic enums arrive later in phase 4.
   Methods work as in structs, but `mut fn` on an enum cannot assign `self` yet.
 
 ### Optionals and errors
@@ -631,7 +634,7 @@ fn main() {
 - There are no implicit conversions: `math.sqrt(2)` is an error, write `math.sqrt(float(2))`. `floor`, `ceil`,
   `round` and `trunc` give a `float`; use `int(...)` to get an `int`. `float` functions follow IEEE 754
   (`math.sqrt(-1.0)` is `NaN`); `math.abs` of the smallest `int` and `clamp` with `lo > hi` stop the program.
-- An unknown module is E0252, an unknown member E0253. `std.json`, `std.net` and the other planned
+- An unknown module is E0252, an unknown member E0253. `std.net` and the other planned
   modules, and imports of packages or files (`import ./api`), are reported as `E0299`.
 - **An import that nothing uses is an error** (E0334), for `std` modules and for files and folders alike. `Duration`
   is built in, so `import std.time` is only needed for `time.clock()`. A `std` import is checked across the whole
@@ -689,6 +692,61 @@ fn main() {
   `harpia run file.hp a b` or `harpia run -- a b` gives `["a", "b"]`. In a library built with `--lib` it is empty.
 - A value that is a secret (a key, a token) is read with `secrets.get`, not `env.get`: see `std.secrets`.
 - Not yet: removing a variable, listing them all, the working directory, and exiting with a status.
+
+### `std.strings`
+
+```harpia
+import std.strings
+
+fn main() {
+    let port = strings.parse_int("8080") ?? 80       // reading a number from text: `?int`, never a crash
+    let ratio = strings.parse_float("0.75")          // Some(0.75)
+    print(strings.parse_int("12 "), strings.parse_float("1e999"))   // none none
+    print(strings.from_code(233), strings.code("€"))                // Some("é") Some(8364)
+}
+```
+
+- `parse_int(text)` and `parse_float(text)` are `?int` and `?float`: the whole text must be the number, with an optional
+  sign (no spaces, no `0x`, no `inf` or `nan`). `none` when it is not, or when an `int` does not fit in 64 bits
+  or a `float` is too large. `int("42")` still does not exist: reading text can fail, so the result says so.
+- `from_code(n)` is the character with Unicode code point `n` as a `?string` (`none` for a surrogate, a negative
+  number or one past U+10FFFF); `code(s)` is the code point of the first character of `s`, `none` when it is empty.
+
+### `std.json`
+
+```harpia
+import std.json
+
+fn main() -> !void {
+    let doc = json.parse("{{\"user\": {{\"name\": \"Ana\", \"tags\": [\"a\", \"b\"]}}, \"age\": 30}}")?
+    let name = doc.get("user")?.get("name")?.as_string() ?? "?"      // `?.` stops at the first `none`
+    print(name, doc.get("age")?.as_int(), doc.get("user")?.get("tags")?.at(1)?.as_string())
+    match doc {
+        Object(fields) => print(fields.len)                           // 2
+        _ => print("not an object")
+    }
+    let reply = json.Json.Object({"ok": json.Json.Bool(true), "n": json.Json.Number(3.0)})
+    print(json.stringify(reply))                                      // {"ok":true,"n":3}
+    print(json.pretty(reply))                                         // the same over several lines
+}
+```
+
+- A JSON value is a `json.Json`, an enum: `Null`, `Bool(value)`, `Number(value: float)`, `Str(value)`,
+  `List(items: []Json)` and `Object(fields: map[string, Json])`. It is inspected with `match`, as any enum, and
+  compared with `==`.
+- `json.parse(text)` is a `!Json`, following RFC 8259: no comments, no trailing commas, no `NaN`. The error says
+  where: `line 3, column 3: expected a value`. Arrays and objects may nest 512 deep. When a key repeats, the last
+  one counts. `\uXXXX` escapes are read, surrogate pairs included; a lone surrogate becomes U+FFFD.
+- A `Number` is a `float`, as in JavaScript: an integer above 2^53 loses its last digits.
+- Methods of `Json`: `get(key)` and `at(index)` give a `?Json` (`none` for the wrong kind of value, a missing key or an
+  index out of range), and `as_string()`, `as_bool()`, `as_float()`, `as_int()` (`none` when the number has a
+  fraction) and `is_null()` read a scalar.
+- `json.stringify(value)` is compact; `json.pretty(value)` indents by two spaces. A whole number is written without
+  `.0` (`3`), and infinity and `NaN`, which JSON cannot say, are written as `null`. Object keys come out in the
+  order the map has them.
+- `std.json` is written in Harpia and compiled into the program that imports it: nothing else is linked.
+- Not yet: reading into a `struct` of your own (`json.decode[User](text)`), which is meant to use attributes
+  such as `@json(name: "user_id")` once attributes exist (phase 10); see decision 0025.
 
 ### Durations and `std.time`
 

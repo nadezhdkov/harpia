@@ -44,7 +44,7 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0220 | `return`, `break` or `continue` leaving a `defer` |
 | E0221 | `for` over something that is not a range |
 | E0222 | Unknown field or method, or a field used as a method (or the reverse) |
-| E0223 | Struct or enum that contains itself |
+| E0223 | Struct or enum that contains itself (directly, not through a list or a map) |
 | E0224 | `self` outside a method |
 | E0225 | `float` used as a pattern |
 | E0226 | `match` without arms |

@@ -1,0 +1,4 @@
+fn main() {
+    let a = json.parse("1")
+    print(a)
+}

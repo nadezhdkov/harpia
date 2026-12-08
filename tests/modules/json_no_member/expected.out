@@ -1,0 +1,9 @@
+--- stderr
+error[E0262]: `json` has no `nothing`
+ --> main.hp:4:11
+  |
+4 |     print(json.nothing("x"))
+  |           ^^^^^^^^^^^^
+
+1 error
+--- exit code 1

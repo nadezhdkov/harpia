@@ -1,0 +1,37 @@
+// An enum may hold itself through a list or a map: the list is a handle, so the size is finite.
+enum Tree {
+    Leaf(value: int)
+    Node(kids: []Tree)
+    Named(by_name: map[string, Tree])
+}
+
+fn sum(t: Tree) -> int = match t {
+    Leaf(v)    => v
+    Node(kids) => {
+        var total = 0
+        for k in kids { total += sum(k) }
+        total
+    }
+    Named(by_name) => {
+        var total = 0
+        for _, k in by_name { total += sum(k) }
+        total
+    }
+}
+
+fn main() {
+    let a = Tree.Node([Tree.Leaf(1), Tree.Node([Tree.Leaf(2), Tree.Leaf(3)]), Tree.Named({"x": Tree.Leaf(4)})])
+    let b = Tree.Node([Tree.Leaf(1), Tree.Node([Tree.Leaf(2), Tree.Leaf(3)]), Tree.Named({"x": Tree.Leaf(4)})])
+    let c = Tree.Node([Tree.Leaf(1)])
+    print(a == b, a == c, a != c)
+    print(sum(a), sum(c))
+    print(a)
+    // A copy is independent of the original.
+    var d                  = a
+    if let Tree.Node(kids) = d {
+        var more = kids
+        more.push(Tree.Leaf(10))
+        d = Tree.Node(more)
+    }
+    print(sum(a), sum(d), a == d)
+}

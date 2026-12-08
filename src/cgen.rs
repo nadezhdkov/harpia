@@ -2927,6 +2927,8 @@ impl<'p> FnEmitter<'p> {
                 let kind = match inner {
                     Type::Void => "hp_try_void",
                     Type::List(_) => "hp_try_list",
+                    Type::Int => "hp_try_int",
+                    Type::Float => "hp_try_float",
                     _ => "hp_try_str",
                 };
                 let t = self.fresh();

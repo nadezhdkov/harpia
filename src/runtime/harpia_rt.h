@@ -812,6 +812,8 @@ static hp_str hp_input(hp_str prompt) {
 typedef struct { bool ok; hp_str value; hp_str error; } hp_try_str;
 typedef struct { bool ok; hp_str error; } hp_try_void;
 typedef struct { bool ok; hp_list value; hp_str error; } hp_try_list;
+typedef struct { bool ok; int64_t value; hp_str error; } hp_try_int;
+typedef struct { bool ok; double value; hp_str error; } hp_try_float;
 
 /* A C string the caller frees. */
 static char *hp_cstr(hp_str s) {
@@ -1022,6 +1024,85 @@ static hp_list hp_env_args(void) {
     hp_list l = {0, 0, NULL};
     for (int i = 1; i < hp_argc; i++) hp_str_push(&l, hp_copy(hp_argv[i], strlen(hp_argv[i])));
     return l;
+}
+
+/* Reading numbers from text (std.strings). The whole text must be the number: no spaces, no `0x`, no `inf`. */
+static hp_try_int hp_strings_parse_int(hp_str s) {
+    hp_try_int none = {false, 0, {"", 0, NULL}};
+    int64_t i = 0;
+    bool negative = false;
+    if (i < s.len && (s.ptr[i] == '-' || s.ptr[i] == '+')) negative = s.ptr[i++] == '-';
+    if (i >= s.len) return none;
+    uint64_t limit = negative ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
+    uint64_t n = 0;
+    for (; i < s.len; i++) {
+        if (s.ptr[i] < '0' || s.ptr[i] > '9') return none;
+        uint64_t d = (uint64_t)(s.ptr[i] - '0');
+        if (n > (limit - d) / 10) return none;
+        n = n * 10 + d;
+    }
+    int64_t value = negative ? (int64_t)(0 - n) : (int64_t)n;
+    return (hp_try_int){true, value, {"", 0, NULL}};
+}
+
+static hp_try_float hp_strings_parse_float(hp_str s) {
+    hp_try_float none = {false, 0.0, {"", 0, NULL}};
+    if (s.len == 0) return none;
+    for (int64_t i = 0; i < s.len; i++) {
+        char c = s.ptr[i];
+        bool ok = (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+' || c == 'e' || c == 'E';
+        if (!ok) return none;
+    }
+    char *text = hp_cstr(s);
+    char *end = NULL;
+    double value = strtod(text, &end);
+    bool whole = end != text && *end == '\0';
+    free(text);
+    if (!whole || value != value || value > 1.7976931348623157e308 || value < -1.7976931348623157e308) return none;
+    return (hp_try_float){true, value, {"", 0, NULL}};
+}
+
+/* The character for a Unicode code point, or not ok for a surrogate or a value past U+10FFFF. */
+static hp_try_str hp_strings_from_code(int64_t code) {
+    hp_try_str none = {false, {"", 0, NULL}, {"", 0, NULL}};
+    if (code < 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return none;
+    char out[4];
+    size_t n;
+    if (code < 0x80) {
+        out[0] = (char)code;
+        n = 1;
+    } else if (code < 0x800) {
+        out[0] = (char)(0xC0 | (code >> 6));
+        out[1] = (char)(0x80 | (code & 0x3F));
+        n = 2;
+    } else if (code < 0x10000) {
+        out[0] = (char)(0xE0 | (code >> 12));
+        out[1] = (char)(0x80 | ((code >> 6) & 0x3F));
+        out[2] = (char)(0x80 | (code & 0x3F));
+        n = 3;
+    } else {
+        out[0] = (char)(0xF0 | (code >> 18));
+        out[1] = (char)(0x80 | ((code >> 12) & 0x3F));
+        out[2] = (char)(0x80 | ((code >> 6) & 0x3F));
+        out[3] = (char)(0x80 | (code & 0x3F));
+        n = 4;
+    }
+    return (hp_try_str){true, hp_copy(out, n), {"", 0, NULL}};
+}
+
+/* The code point of the first character, or not ok for an empty or invalid text. */
+static hp_try_int hp_strings_code(hp_str s) {
+    hp_try_int none = {false, 0, {"", 0, NULL}};
+    if (s.len == 0) return none;
+    const unsigned char *p = (const unsigned char *)s.ptr;
+    int64_t n = p[0] < 0x80 ? 1 : (p[0] >> 5) == 6 ? 2 : (p[0] >> 4) == 14 ? 3 : (p[0] >> 3) == 30 ? 4 : 0;
+    if (n == 0 || n > s.len) return none;
+    int64_t code = n == 1 ? p[0] : p[0] & (0xFF >> (n + 1));
+    for (int64_t i = 1; i < n; i++) {
+        if ((p[i] & 0xC0) != 0x80) return none;
+        code = (code << 6) | (p[i] & 0x3F);
+    }
+    return (hp_try_int){true, code, {"", 0, NULL}};
 }
 
 /* Takes the same time whatever the bytes are, when the lengths match. */

@@ -1,0 +1,10 @@
+import std.strings
+
+fn main() {
+    let a: int = strings.parse_int("1")
+    let b = strings.parse_float(1.5)
+    let c = strings.from_code("A")
+    let d = strings.code()
+    let e = strings.trim("x")
+    let f = int("12")
+}

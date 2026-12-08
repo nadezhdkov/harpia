@@ -1,0 +1,17 @@
+import std.strings
+
+fn main() {
+    print(strings.parse_int("42"), strings.parse_int("-7"), strings.parse_int("+3"))
+    print(strings.parse_int(""), strings.parse_int("4 2"), strings.parse_int("1.5"), strings.parse_int("-"))
+    print(strings.parse_int("9223372036854775807"), strings.parse_int("9223372036854775808"))
+    print(strings.parse_int("-9223372036854775808"), strings.parse_int("-9223372036854775809"))
+    print(strings.parse_float("1.5"), strings.parse_float("-2e3"), strings.parse_float("7"))
+    print(strings.parse_float("abc"), strings.parse_float("inf"), strings.parse_float("0x10"), strings.parse_float(" 1"))
+    print(strings.parse_float("1e999"), strings.parse_float("."), strings.parse_float(""))
+    print(strings.from_code(65), strings.from_code(233), strings.from_code(8364), strings.from_code(128512))
+    print(strings.from_code(55296), strings.from_code(-1), strings.from_code(1114112))
+    print(strings.code("A"), strings.code("é"), strings.code("€"), strings.code("😀"), strings.code("abc"))
+    print(strings.code(""))
+    let n = strings.parse_int("12") ?? 0
+    print(n + 1)
+}

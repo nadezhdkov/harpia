@@ -1,0 +1,6 @@
+Fn main()
+  Let a: ?int(strings_parse_int:?int("1"))
+  Let b: ?float(strings_parse_float:?float("1.5"))
+  Let c: ?string(strings_from_code:?string(65))
+  Let d: ?int(strings_code:?int("A"))
+  print(??:int(a, 0), ??:float(b, 0.0), ??:string(c, ""), ??:int(d, 0), sep(" "), end("\n"))

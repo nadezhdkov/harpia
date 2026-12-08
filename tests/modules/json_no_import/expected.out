@@ -1,0 +1,10 @@
+--- stderr
+error[E0203]: unknown name `json`
+ --> main.hp:2:13
+  |
+2 |     let a = json.parse("1")
+  |             ^^^^
+  = help: to use the standard library module, write `import std.json`
+
+1 error
+--- exit code 1

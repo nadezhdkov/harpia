@@ -1,0 +1,10 @@
+import std.json
+
+fn main() {
+    let a      = json.parse(5)
+    let b      = json.stringify("text")
+    let d      = json.Json.Number("1")
+    let e      = json.Json.Object({"a": 1})
+    let f      = json.Json.Null.get(1)
+    let g: int = json.parse("1")
+}

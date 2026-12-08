@@ -1,0 +1,41 @@
+--- stderr
+error[E0202]: the argument `text` should be `string`, but this is `int`
+ --> main.hp:4:29
+  |
+4 |     let a      = json.parse(5)
+  |                             ^
+  = help: convert it with `string(x)`, or use interpolation: "{x}"
+
+error[E0202]: the argument `value` should be `json.Json`, but this is `string`
+ --> main.hp:5:33
+  |
+5 |     let b      = json.stringify("text")
+  |                                 ^^^^^^
+
+error[E0202]: the field `value` should be `float`, but this is `string`
+ --> main.hp:6:35
+  |
+6 |     let d      = json.Json.Number("1")
+  |                                   ^^^
+
+error[E0202]: the value should be `json.Json`, but this is `int`
+ --> main.hp:7:41
+  |
+7 |     let e      = json.Json.Object({"a": 1})
+  |                                         ^
+
+error[E0202]: the argument `key` should be `string`, but this is `int`
+ --> main.hp:8:37
+  |
+8 |     let f      = json.Json.Null.get(1)
+  |                                     ^
+  = help: convert it with `string(x)`, or use interpolation: "{x}"
+
+error[E0202]: the value should be `int`, but this is `!json.Json`
+ --> main.hp:9:18
+  |
+9 |     let g: int = json.parse("1")
+  |                  ^^^^^^^^^^^^^^^
+
+6 errors
+--- exit code 1
