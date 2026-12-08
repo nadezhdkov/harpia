@@ -1,0 +1,25 @@
+// A function can be declared inside a function: the types are written, it is a value of a function type, and it
+// keeps a copy of the variables around it.
+fn apply(f: fn(int) -> int, x: int) -> int = f(x)
+
+fn main() {
+    let base = 10
+    fn scale(n: int) -> int = n * base
+    fn show(n: int) {
+        if n > 100 { return }
+        print("n = {n}")
+    }
+    fn greet(name: string, times: int) -> string {
+        var out = ""
+        for _ in 0..times { out = out + name }
+        return out
+    }
+    show(apply(scale, 2))
+    print(greet("ha", 3))
+    let handlers: []fn(int) -> int = [scale, n => n + 1]
+    print(handlers.len)
+    if base > 5 {
+        fn inner() -> int = base + 1
+        print(inner())
+    }
+}

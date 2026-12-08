@@ -131,7 +131,7 @@ Teams, rotation, audit, OS keyrings and cloud providers are not planned; the dec
 Who the language is for and why is in [decision 0015](decisions/0015-positioning.md): libraries with a C ABI first,
 then tools and services. The order of the work, each item its own pull request:
 
-1. The C boundary: callbacks (done, 8c), readable pointers (done, 8d), structs across it (done, 8e). Tuples (decision 0019) are done. Next: nested named functions (0018).
+1. The C boundary: callbacks (done, 8c), readable pointers (done, 8d), structs across it (done, 8e). Tuples (decision 0019) are done. Nested named functions (0018) are done. Next: `std.env`, then `std.json` and HTTP.
 2. `std.json` and a base for HTTP (client, then server).
 3. Concurrency (phase 9).
 4. Packages: `[dependencies]` and a lock file.

@@ -1,6 +1,6 @@
 # 0018: Functions declared inside functions
 
-Date: 2026-12-07. Status: proposed (the owner asked for the proposal; nothing is built yet).
+Date: 2026-12-07. Status: accepted, built in 0.0.42.
 
 ## Context
 
@@ -33,8 +33,10 @@ statement starts is E0111.
 - **Visible from its declaration to the end of its block**, like a `let`. It is not hoisted, so two nested functions
   cannot call each other, and it cannot call itself: `recur` is E0332 as in a lambda, and a call by name would need
   the name to exist while the copies of the captured variables are made. Recursion goes in a top-level function.
-- **Not allowed inside**: generics, `pub`, defaults and named arguments (a value of a function type is called by
-  position, 0014), and attributes. Each is a clear error, not E0299.
+- **Not allowed inside**: generics and defaults (E0346), `pub` and attributes (not read in a body, so a syntax
+  error), and named arguments (a value of a function type is called by position, 0014). Each is a clear error, not E0299.
+- **As a C callback**: one that captured nothing is accepted where a C function pointer is wanted (0021), which is what
+  makes a local function useful as a handler; one that captured something is E0340.
 - **The usual rules apply**: the name is in the scope of the block (E0207 if it repeats one), and **it must be used**
   ([0017](0017-unused-names.md)): a nested function nobody calls is E0333.
 - **Parser**: a statement that starts with `fn` followed by a name is a nested function. `fn(` stays a function type

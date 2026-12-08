@@ -1,0 +1,6 @@
+error[E0333]: `never_called` is never used
+ --> tests/check/nested_fn_unused.hp:2:8
+  |
+2 |     fn never_called(n: int) -> int = n
+  |        ^^^^^^^^^^^^
+  = help: read it, remove it, or ignore the value on purpose: `let _ = ...`, `for _ in ...`, `_` in a pattern

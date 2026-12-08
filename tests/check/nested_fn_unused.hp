@@ -1,0 +1,5 @@
+fn main() {
+    fn never_called(n: int) -> int = n
+    fn used() {}
+    used()
+}

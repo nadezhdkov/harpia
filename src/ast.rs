@@ -247,6 +247,8 @@ impl AssignOp {
 #[derive(Debug, Clone, PartialEq)]
 pub enum StmtKind {
     Let(LetDecl),
+    /// `fn name(...) -> T { ... }` inside a body: a lambda with a name and written types (decision 0018).
+    Fn(FnDecl),
     /// `x = 1`, `count += 5`, `x, y = y, x`
     Assign {
         target: Expr,

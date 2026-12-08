@@ -833,6 +833,12 @@ impl Renamer<'_> {
     fn stmt(&mut self, stmt: &mut Stmt) {
         match &mut stmt.kind {
             StmtKind::Let(decl) => self.let_decl(decl),
+            StmtKind::Fn(decl) => {
+                self.fn_decl(decl);
+                // Visible after its declaration, like a `let`.
+                let name = decl.name.name.clone();
+                self.declare(&name);
+            }
             StmtKind::Assign { target, value, .. } => {
                 self.expr(target);
                 self.expr(value);

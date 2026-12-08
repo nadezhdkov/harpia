@@ -1,0 +1,9 @@
+fn main() {
+    let base = 1
+    fn scale(n: int) -> int = n * base
+    fn show(n: int) {
+        print(n)
+    }
+    show(scale(2))
+    let f: fn(int) -> int = scale
+}

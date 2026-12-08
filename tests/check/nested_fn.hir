@@ -1,0 +1,42 @@
+Fn apply(f: fn(int) -> int, x: int) -> int
+  Return(call value:int(f, x))
+
+Fn main()
+  Let base: int(10)
+  Let scale: fn(int) -> int(lambda main.lambda1:fn(int) -> int(base))
+  Let show: fn(int)(lambda main.lambda2:fn(int))
+  Let greet: fn(string, int) -> string(lambda main.lambda3:fn(string, int) -> string)
+  call value:void(show, call apply:int(scale, 2))
+  print(call value:string(greet, "ha", 3), sep(" "), end("\n"))
+  Let handlers: []fn(int) -> int(list:[]fn(int) -> int(scale, lambda main.lambda4:fn(int) -> int))
+  print(len:int(handlers), sep(" "), end("\n"))
+  If:void
+    Cond(>:bool(base, 5))
+    Then
+      Let inner: fn() -> int(lambda main.lambda5:fn() -> int(base))
+      print(call value:int(inner), sep(" "), end("\n"))
+
+Fn main.lambda1(n: int) -> int
+  Return(*:int(n, base))
+
+Fn main.lambda2(n: int)
+  Block:void
+    If:void
+      Cond(>:bool(n, 100))
+      Then
+        Return
+    print(interpolate("n = ", n), sep(" "), end("\n"))
+
+Fn main.lambda3(name: string, times: int) -> string
+  Block:never
+    Var out: string("")
+    For _
+      ..(0, times)
+      Assign out(+:string(out, name))
+    Return(out)
+
+Fn main.lambda4(n: int) -> int
+  Return(+:int(n, 1))
+
+Fn main.lambda5() -> int
+  Return(+:int(base, 1))

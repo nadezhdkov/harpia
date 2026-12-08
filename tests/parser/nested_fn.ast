@@ -1,0 +1,10 @@
+Fn main
+  Block
+    Let(base, Int(1))
+    Fn scale(Params(n: int), Returns(int), Body(Binary(*, Name(n), Name(base))))
+    Fn show
+      Params(n: int)
+      Block
+        Call(Name(print), Name(n))
+    Call(Name(show), Call(Name(scale), Int(2)))
+    Let(f: fn(int) -> int, Name(scale))

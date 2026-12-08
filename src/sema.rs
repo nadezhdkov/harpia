@@ -576,6 +576,11 @@ struct Checker {
     tuples: HashMap<Vec<Type>, StructId>,
     /// Statements a statement leaves before itself (`let (a, b) = f()` is a temporary and a `let` for each name).
     extra_stmts: Vec<Stmt>,
+    /// The nested functions being checked: their names do not exist inside them yet (decision 0018).
+    nested_names: Vec<String>,
+    /// The variable of each nested function, with the function it holds and whether it captured nothing: one that
+    /// captured nothing can be given to C as a callback.
+    nested_fns: HashMap<LocalId, (usize, bool)>,
     /// Generic functions, structs and enums by name, as written.
     generic_fns: HashMap<String, ast::FnDecl>,
     generic_types: HashMap<String, GenericType>,
@@ -3463,6 +3468,7 @@ impl Checker {
     fn stmt(&mut self, stmt: &ast::Stmt) -> Option<Stmt> {
         match &stmt.kind {
             ast::StmtKind::Let(decl) => self.let_stmt(decl),
+            ast::StmtKind::Fn(decl) => self.nested_fn(decl),
             ast::StmtKind::Assign { target, op, value } => self.assign(target, *op, value),
             ast::StmtKind::Expr(expr) => Some(Stmt::Expr(self.expr_as(expr, false))),
             ast::StmtKind::Return(value) => Some(self.return_stmt(value.as_ref(), stmt.span)),
@@ -3909,6 +3915,92 @@ impl Checker {
             "let"
         };
         let local = self.declare_at(name, ty, decl.kind == LetKind::Var, kind, decl.pattern.span);
+        Some(Stmt::Let { local, value })
+    }
+
+    /// `fn name(p: T) -> R { ... }` inside a body: a lambda with a name and written types, as `let name = ...` would
+    /// declare it (decision 0018). It is visible after its declaration, so it cannot call itself.
+    fn nested_fn(&mut self, decl: &ast::FnDecl) -> Option<Stmt> {
+        let name = &decl.name.name;
+        let mut ok = true;
+        if let Some(generic) = decl.generics.first() {
+            self.report(
+                Diagnostic::error(
+                    "E0346",
+                    "a function inside a function cannot be generic",
+                    generic.name.span,
+                )
+                .with_help("declare it at the top level of the file"),
+            );
+            // Its types name the parameter, which exists nowhere else: nothing more to say about it.
+            self.new_local(name, Type::Error, false);
+            return None;
+        }
+        for param in &decl.params {
+            if let Some(default) = &param.default {
+                self.report(
+                    Diagnostic::error(
+                        "E0346",
+                        "a function inside a function has no default values",
+                        default.span,
+                    )
+                    .with_help("a function value is called by position; declare it at the top level to use defaults"),
+                );
+                ok = false;
+            }
+        }
+        if self.scopes.last().unwrap().contains_key(name) {
+            self.report(
+                Diagnostic::error(
+                    "E0207",
+                    format!("`{name}` is already declared in this scope"),
+                    decl.name.span,
+                )
+                .with_help("use another name"),
+            );
+            ok = false;
+        }
+        let params: Vec<Type> = decl
+            .params
+            .iter()
+            .map(|p| self.resolve_type(&p.ty))
+            .collect();
+        let ret = match &decl.ret {
+            Some(ret) => self.resolve_type(ret),
+            None => Type::Void,
+        };
+        if !ok || params.contains(&Type::Error) || ret == Type::Error {
+            self.new_local(name, Type::Error, false);
+            return None;
+        }
+        let fn_ty = self.fn_of(params, ret);
+        let lambda_params: Vec<ast::LambdaParam> = decl
+            .params
+            .iter()
+            .map(|p| ast::LambdaParam {
+                name: p.name.clone(),
+                ty: Some(p.ty.clone()),
+            })
+            .collect();
+        let body = match &decl.body {
+            Some(ast::FnBody::Expr(expr)) => expr.clone(),
+            Some(ast::FnBody::Block(block)) => ast::Expr {
+                kind: ast::ExprKind::Block(block.clone()),
+                span: decl.span,
+            },
+            None => return None,
+        };
+        self.nested_names.push(name.clone());
+        let value = self.lambda(&lambda_params, &body, Some(fn_ty), decl.span);
+        self.nested_names.pop();
+        if value.ty == Type::Error {
+            self.new_local(name, Type::Error, false);
+            return None;
+        }
+        let local = self.declare_at(name, fn_ty, false, "fn", decl.name.span);
+        if let ExprKind::Lambda { func, captures } = &value.kind {
+            self.nested_fns.insert(local, (*func, captures.is_empty()));
+        }
         Some(Stmt::Let { local, value })
     }
 
@@ -8462,7 +8554,12 @@ impl Checker {
         candidates.extend(self.struct_ids.keys().cloned());
         candidates.extend(self.enum_ids.keys().cloned());
         let mut diagnostic = Diagnostic::error("E0203", format!("unknown name `{name}`"), span);
-        if let Some(self_local) = self.self_local
+        if self.nested_names.iter().any(|n| n == name) {
+            diagnostic = diagnostic.with_help(
+                "a function inside a function cannot call itself: its name exists after its declaration; \
+                 for recursion, declare the function at the top level",
+            );
+        } else if let Some(self_local) = self.self_local
             && let Type::Struct(id) | Type::Class(id) = self.locals[self_local].ty
             && (self.structs[id].fields.iter().any(|f| f.name == name)
                 || self.struct_info[id].methods.contains_key(name))
@@ -8940,6 +9037,32 @@ impl Checker {
                 }
             }
             ExprKind::Error => value,
+            // A function declared inside a function that uses nothing from around it is as good as a name.
+            ExprKind::Local(local) if self.nested_fns.get(&local).is_some_and(|f| f.1) => {
+                let func = self.nested_fns[&local].0;
+                self.callbacks.push(func);
+                Expr {
+                    kind: ExprKind::CCallback { func },
+                    ty: value.ty,
+                    span,
+                }
+            }
+            ExprKind::Local(local) if self.nested_fns.contains_key(&local) => {
+                self.report(
+                    Diagnostic::error(
+                        "E0340",
+                        format!("the callback `{param}` cannot use variables from around it"),
+                        span,
+                    )
+                    .with_help(
+                        "C holds a plain function pointer, with nowhere to keep them: pass a function that needs nothing from outside",
+                    ),
+                );
+                Expr {
+                    kind: ExprKind::Error,
+                    ..value
+                }
+            }
             _ => {
                 self.report(
                     Diagnostic::error(

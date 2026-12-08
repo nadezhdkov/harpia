@@ -930,6 +930,10 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::Let | Keyword::Var | Keyword::Const) => {
                 StmtKind::Let(self.let_decl()?)
             }
+            // `fn name(` starts a nested function; `fn(` is a function type in an expression.
+            TokenKind::Keyword(Keyword::Fn) if matches!(self.peek_at(1), TokenKind::Ident(_)) => {
+                StmtKind::Fn(self.fn_decl(false, true)?)
+            }
             TokenKind::Keyword(Keyword::Return) => {
                 self.bump();
                 StmtKind::Return(self.optional_value()?)

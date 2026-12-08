@@ -1,0 +1,60 @@
+error[E0206]: cannot change `total`, a variable the lambda captured
+ --> tests/check/nested_fn_errors.hp:3:17
+  |
+3 |     fn bump() { total = total + 1 }
+  |                 ^^^^^
+  = help: a lambda keeps a copy of the variables it uses; to share a change, keep `total` in a class or a list
+
+error[E0203]: unknown name `forever`
+ --> tests/check/nested_fn_errors.hp:4:33
+  |
+4 |     fn forever(n: int) -> int = forever(n - 1)
+  |                                 ^^^^^^^
+  = help: a function inside a function cannot call itself: its name exists after its declaration; for recursion, declare the function at the top level
+
+error[E0332]: `recur` cannot be used in a lambda
+ --> tests/check/nested_fn_errors.hp:5:31
+  |
+5 |     fn again(n: int) -> int = recur(n)
+  |                               ^^^^^^^^
+  = help: a lambda has no name to start again; write a function
+
+error[E0346]: a function inside a function cannot be generic
+ --> tests/check/nested_fn_errors.hp:6:17
+  |
+6 |     fn identity[T](x: T) -> T = x
+  |                 ^
+  = help: declare it at the top level of the file
+
+error[E0346]: a function inside a function has no default values
+ --> tests/check/nested_fn_errors.hp:7:30
+  |
+7 |     fn with_default(n: int = 1) -> int = n
+  |                              ^
+  = help: a function value is called by position; declare it at the top level to use defaults
+
+error[E0207]: `bump` is already declared in this scope
+ --> tests/check/nested_fn_errors.hp:8:8
+  |
+8 |     fn bump() {}
+  |        ^^^^
+  = help: use another name
+
+error[E0202]: the return value should be `int`, but this is `string`
+ --> tests/check/nested_fn_errors.hp:9:31
+  |
+9 |     fn wrong(n: int) -> int = "text"
+  |                               ^^^^^^
+
+error[E0204]: unknown type `Missing`
+  --> tests/check/nested_fn_errors.hp:10:19
+   |
+10 |     fn unknown(n: Missing) {}
+   |                   ^^^^^^^
+
+error[E0340]: the callback `cmp` cannot use variables from around it
+  --> tests/check/nested_fn_errors.hp:20:42
+   |
+20 |         qsort(buf, c_size(1), c_size(4), by_direction)
+   |                                          ^^^^^^^^^^^^
+   = help: C holds a plain function pointer, with nowhere to keep them: pass a function that needs nothing from outside

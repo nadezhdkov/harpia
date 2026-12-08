@@ -325,6 +325,25 @@ fn main() {
   a function. The arguments are by position, and the number and types are checked (E0205, E0202).
 - Values of a function type can be stored in structs, lists, maps and optionals, passed, returned and captured. They
   cannot be printed or compared (`==`), and a lambda cannot `recur` (E0332) or refer to itself.
+- **Functions inside functions**: `fn name(p: T) -> R { ... }` (or `= expression`) as a statement. It is a lambda with a
+  name and written types: parameters always, the result after `->` or nothing for `void`.
+
+  ```harpia
+  fn main() {
+      let base = 10
+      fn scale(n: int) -> int = n * base
+      fn show(n: int) {
+          print("n = {n}")
+      }
+      show(scale(4))               // n = 40
+  }
+  ```
+
+  It is visible from its declaration to the end of its block, like a `let`, so it cannot call itself (the name does
+  not exist yet) and two of them cannot call each other: recursion goes in a top-level function. The rules of lambdas
+  hold: captures are copies and cannot be changed (E0206), `recur` is E0332. It must be used (E0333) and its name
+  cannot repeat one of the block (E0207). No generics and no default values (E0346). One that uses nothing from around
+  it can be given to C as a callback (E0340 if it does).
 - Not yet: generic functions that infer their type parameters from a lambda (the lambda needs its types written),
   and a function given to C as a callback with state (see "Calling C").
 

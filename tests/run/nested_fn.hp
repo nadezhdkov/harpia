@@ -1,0 +1,21 @@
+// Functions declared inside functions: named lambdas with written types.
+fn apply(f: fn(int) -> int, x: int) -> int = f(x)
+
+fn main() {
+    let base = 10
+    fn scale(n: int) -> int = n * base
+    fn show(n: int) {
+        if n > 100 { return }
+        print("n = {n}")
+    }
+    fn greet(name: string, times: int) -> string {
+        var out = ""
+        for _ in 0..times { out = out + name }
+        return out
+    }
+    show(scale(4))
+    show(apply(scale, 2))
+    print(greet("ha", 3))
+    let handlers = [scale, (n: int) => n + 1]
+    for h in handlers { print(h(1)) }
+}
