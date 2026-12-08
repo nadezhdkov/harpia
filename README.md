@@ -1,6 +1,6 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/harpia-banner-dark.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/harpia-banner-light.svg">
     <img src="docs/assets/harpia-banner-light.svg" alt="Harpia: a statically typed language that compiles to native code through C" width="960">
   </picture>
 </p>
