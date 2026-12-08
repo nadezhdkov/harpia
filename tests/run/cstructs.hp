@@ -14,8 +14,6 @@ extern "c" struct Tm {
     wday: c_int
     yday: c_int
     isdst: c_int
-    gmtoff: c_long
-    zone: *c_char
 }
 
 extern "c" struct Pair {
@@ -24,7 +22,9 @@ extern "c" struct Pair {
 }
 
 extern "c" fn div(a: c_int, b: c_int) -> DivResult
-extern "c" fn gmtime(t: *c_long) -> *Tm
+// `time_t` is 64 bits wherever the tests run, as `size_t` is; `c_long` is not on Windows.
+// Only the nine `int` fields of `struct tm`, the ones every platform has.
+extern "c" fn gmtime(t: *c_size) -> *Tm
 extern "c" fn malloc(n: c_size) -> *c_void
 extern "c" fn free(p: *c_void)
 extern "c" fn qsort(base: *c_void, n: c_size, size: c_size, cmp: fn(*c_void, *c_void) -> c_int)
@@ -57,8 +57,8 @@ fn main() {
 
     unsafe {
         // a pointer C gives back, and the struct behind it
-        let secs = malloc(c_size(8)).cast_long()
-        secs.write(c_long(86400 * 365))
+        let secs = malloc(c_size(8)).cast_size()
+        secs.write(c_size(86400 * 365))
         let t = gmtime(secs)
         print(is_null(t))
         let tm = t.read()
