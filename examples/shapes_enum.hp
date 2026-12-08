@@ -4,16 +4,16 @@ enum Shape {
     Dot
 
     fn area() -> float = match self {
-        Circle(r) => 3.14159 * r * r
+        Circle(r)  => 3.14159 * r * r
         Rect(w, h) => w * h
-        Dot => 0.0
+        Dot        => 0.0
     }
 
     fn name() -> string = match self {
-        Circle(_) => "circle"
+        Circle(_)            => "circle"
         Rect(w, h) if w == h => "square"
-        Rect(_, _) => "rectangle"
-        Dot => "dot"
+        Rect(_, _)           => "rectangle"
+        Dot                  => "dot"
     }
 }
 

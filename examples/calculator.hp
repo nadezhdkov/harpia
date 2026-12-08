@@ -4,7 +4,7 @@ fn calculate(a: float, b: float, op: string) -> !float {
         "-" => a - b
         "*" => a * b
         "/" => if b == 0.0 { error("Division by zero") } else { a / b }
-        _ => error("Invalid operator")
+        _   => error("Invalid operator")
     }
 }
 
@@ -13,6 +13,6 @@ fn main() -> !void {
     print("Result: {result}")
     match calculate(1.0, 0.0, "/") {
         Ok(value) => print("Result: {value}")
-        Err(e) => print("Error: {e.message}")
+        Err(e)    => print("Error: {e.message}")
     }
 }

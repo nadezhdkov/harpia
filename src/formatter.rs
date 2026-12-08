@@ -11,6 +11,8 @@
 //! - comments: kept where they are, a trailing comment after one space, a comment alone on its line at the
 //!   indentation of the code that follows.
 //!
+//! Afterwards `align` pads consecutive lines so that their `=>`, `=` and trailing comments line up.
+//!
 //! The author's line breaks stay. The formatter never joins lines and never splits one: wrapping at 100 columns
 //! is not done yet (see the roadmap).
 //!
@@ -41,7 +43,7 @@ pub fn format(src: &str) -> Result<String, FormatError> {
         return Err(FormatError::Invalid(diagnostics));
     }
 
-    let output = Formatter::new(src, &lexed.tokens).run();
+    let output = crate::align::align(&Formatter::new(src, &lexed.tokens).run());
 
     if shape(&lexer::lex(&output).tokens) != shape(&lexed.tokens) {
         return Err(FormatError::Internal(

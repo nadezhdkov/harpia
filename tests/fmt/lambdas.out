@@ -2,7 +2,7 @@ fn apply(f: fn(int) -> int, x: int) -> int {
     return f(x)
 }
 fn main() {
-    let add = (a: int, b: int) => a + b
+    let add                 = (a: int, b: int) => a + b
     let inc: fn(int) -> int = x => x + 1
     print(apply(inc, add(1, 2)))
 }

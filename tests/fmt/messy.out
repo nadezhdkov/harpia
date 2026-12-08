@@ -18,7 +18,7 @@ enum Shape {
 interface Named { fn name() -> string }
 fn area(s: Shape) -> float {
     return match s {
-        Shape.Circle(r) => math.PI * r * r,
+        Shape.Circle(r)    => math.PI * r * r,
         Shape.Square(side) => side * side,
     }
 }
@@ -31,18 +31,18 @@ fn main() {
     for i in 0..10 {
         total += i
     }
-    let xs = [1, 2, 3]
+    let xs        = [1, 2, 3]
     let ys: []int = xs[1:]
-    let m = {"a": 1, "b": 2}
-    let name = find(1) ?? "nobody"
-    let d = 5s
+    let m         = {"a": 1, "b": 2}
+    let name      = find(1) ?? "nobody"
+    let d         = 5s
     print("total {total:.2} and {name}")
     let sum = xs
         .map(x => x * 2)
         .filter(x => x > 2)
     if let n = find(2) { print(n) } else { print("none") }
-    let r = -total + -(1)
-    let big = add(
+    let r    = -total + -(1)
+    let big  = add(
         1,
         2,
     )
