@@ -22,9 +22,9 @@ the banner were drawn for it.
   their expected outputs, `docs/` and the Portuguese mirror `docs/pt-BR/` (only this time: the rename touches every
   line that names the language), changelogs and decisions already written. Older decisions and changelog entries
   therefore say Harpia even where the language was still called something else when they were written.
-- **What stays until the owner changes it**: the repository address (`github.com/nadezhdkov/whope`, in links to pull
-  requests) and the name of the repository folder, so the worktree rule still says `../whope-<slug>`. When the
-  repository is renamed on GitHub, those two are a search and replace.
+- **The repository** was renamed on GitHub to `nadezhdkov/harpia` right after, and the links to pull requests were
+  updated. What stays is the name of the owner's local folder, so the worktree rule still says `../whope-<slug>`;
+  when that folder is renamed, the rule is a search and replace.
 - **The mascot** is the harpy eagle, in `docs/assets/harpia-mascot.png` (black and white) and the colour drawing
   on the banners; the old mascot was removed.
 

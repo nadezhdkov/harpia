@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/nadezhdkov/whope/actions/workflows/ci.yml"><img src="https://github.com/nadezhdkov/whope/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/nadezhdkov/harpia/actions/workflows/ci.yml"><img src="https://github.com/nadezhdkov/harpia/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/status-phase%207%20in%20progress-38bdf8" alt="Status: phase 7 in progress">
   <img src="https://img.shields.io/badge/rust-%E2%89%A5%201.85-dea584?logo=rust&logoColor=white" alt="Rust 1.85 or later">
   <img src="https://img.shields.io/badge/backend-C11-64748b" alt="Backend: C11">
