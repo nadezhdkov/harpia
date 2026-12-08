@@ -143,6 +143,7 @@ fn emit_program(program: &Program) -> String {
         // What the wrappers of the exported functions call first (see `with_extern_unit`).
         out.push_str("void hp_lib_ready(void) {\n    static bool done = false;\n    if (!done) {\n        done = true;\n        hp_init();\n    }\n}\n\n");
     }
+    out.push_str(&callback_typedefs(program));
     for func in &program.functions {
         if func.is_import() {
             // Defined in the other unit, which is the only one that knows the C function (see `with_extern_unit`).
@@ -151,6 +152,7 @@ fn emit_program(program: &Program) -> String {
             let _ = writeln!(out, "{};", signature(program, func, &param_names(func)));
         }
     }
+    emit_callbacks(program, &mut out);
     for (id, def) in program.structs.iter().enumerate() {
         if def.is_class {
             emit_class_support(program, id, &mut out);
@@ -247,6 +249,7 @@ fn with_extern_unit(program: &Program, body: String) -> String {
     let mut unit = String::from(
         "/* The C side of the program: the C functions it calls, declared as the program wrote them, and the functions\n   it gives to C. This unit includes no system header. */\n#include <stddef.h>\n\n",
     );
+    unit.push_str(&callback_typedefs(program));
     for func in &imports {
         let c_name = func.c_name.as_deref().unwrap_or_default();
         let ret = c_type(program, func.ret);
@@ -302,7 +305,7 @@ fn extern_params(program: &Program, func: &Function, named: bool) -> String {
         .iter()
         .enumerate()
         .map(|(i, &id)| {
-            let ty = c_type(program, func.locals[id].ty);
+            let ty = extern_c_type(func.locals[id].ty, program);
             if named { format!("{ty} p{i}") } else { ty }
         })
         .collect();
@@ -321,6 +324,94 @@ fn extern_signature(program: &Program, func: &Function) -> String {
         fn_name(func),
         extern_params(program, func, false)
     )
+}
+
+/// The C type of an `extern "c"` parameter: a function type is the plain function pointer C expects (`hp_cbt_0`),
+/// not a closure.
+fn extern_c_type(ty: Type, program: &Program) -> String {
+    match ty {
+        Type::Fn(id) => format!("hp_cbt_{id}"),
+        _ => c_type(program, ty),
+    }
+}
+
+/// `typedef int (*hp_cbt_0)(int, char *);` for each function type a C function takes as a parameter. Both units
+/// have them.
+fn callback_typedefs(program: &Program) -> String {
+    let mut ids: Vec<usize> = program
+        .functions
+        .iter()
+        .filter(|f| f.is_import())
+        .flat_map(|f| f.params.iter().map(|&p| f.locals[p].ty))
+        .filter_map(|ty| match ty {
+            Type::Fn(id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut out = String::new();
+    for id in ids {
+        let ty = &program.fn_types[id];
+        let params: Vec<String> = ty.params.iter().map(|&p| c_type(program, p)).collect();
+        let params = if params.is_empty() {
+            "void".to_string()
+        } else {
+            params.join(", ")
+        };
+        let _ = writeln!(
+            out,
+            "typedef {} (*hp_cbt_{id})({params});",
+            c_type(program, ty.ret)
+        );
+    }
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+/// The name of the C function that C calls for the lambda `func` given as a callback.
+fn callback_name(func: &Function) -> String {
+    format!("hp_cb_{}", &fn_name(func)["hp_fn_".len()..])
+}
+
+/// A callback is a C function with the signature C expects, which calls the lambda with no environment.
+fn emit_callbacks(program: &Program, out: &mut String) {
+    let mut seen = std::collections::HashSet::new();
+    for &id in &program.callbacks {
+        if !seen.insert(id) {
+            continue;
+        }
+        let lambda = &program.functions[id];
+        let params: Vec<String> = lambda
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| format!("{} p{i}", c_type(program, lambda.locals[p].ty)))
+            .collect();
+        let params_c = if params.is_empty() {
+            "void".to_string()
+        } else {
+            params.join(", ")
+        };
+        let mut args = vec!["NULL".to_string()];
+        args.extend((0..lambda.params.len()).map(|i| format!("p{i}")));
+        let call = format!("{}({})", fn_name(lambda), args.join(", "));
+        let body = match lambda.ret {
+            Type::Void => format!("{call};"),
+            _ => format!("return {call};"),
+        };
+        let _ = writeln!(
+            out,
+            "static {} {}({params_c}) {{ {body} }}",
+            c_type(program, lambda.ret),
+            callback_name(lambda)
+        );
+    }
+    if !seen.is_empty() {
+        out.push('\n');
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -2472,6 +2563,10 @@ impl<'p> FnEmitter<'p> {
     /// A list read from a variable is copied: the value is independent of it.
     fn expr(&mut self, expr: &Expr) -> String {
         let text = self.raw(expr);
+        // A callback is a plain C function pointer, not a counted closure.
+        if matches!(expr.kind, ExprKind::CCallback { .. }) {
+            return text;
+        }
         if is_ref(self.program, expr.ty) {
             // A list or map read from a variable is copied, so the value is independent of it.
             if needs_clone(self.program, expr.ty)
@@ -2534,6 +2629,7 @@ impl<'p> FnEmitter<'p> {
                 }
                 self.temp(expr.ty, call)
             }
+            ExprKind::CCallback { func } => callback_name(&self.program.functions[*func]),
             ExprKind::Lambda { func, captures } => {
                 let lambda = &self.program.functions[*func];
                 let call = format!("(void (*)(void)){}", fn_name(lambda));
@@ -3504,6 +3600,7 @@ fn has_effects(expr: &Expr) -> bool {
         | ExprKind::Bool(_)
         | ExprKind::Str(_)
         | ExprKind::Local(_)
+        | ExprKind::CCallback { .. }
         | ExprKind::Error => false,
         ExprKind::Unary { expr, .. } | ExprKind::Field { expr, .. } => has_effects(expr),
         ExprKind::Index { list, index } => has_effects(list) || has_effects(index),

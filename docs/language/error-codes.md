@@ -96,6 +96,8 @@ Every diagnostic has a code. `E01xx` come from the lexer and parser, `E02xx` fro
 | E0331 | A lambda with a different number of parameters than the function type it is written for |
 | E0332 | `recur` inside a lambda |
 | E0333 | A `let`, `var`, `for` variable or pattern binding that nothing reads: use it, remove it, or write `_` |
+| E0340 | A callback given to a C function that uses variables from around it: a C function pointer has nowhere to keep them |
+| E0341 | A callback that is a variable: give the name of a function, or a lambda written in the call |
 | E0334 | An `import` that nothing uses: no `alias.name` for a file or folder, no `module.name` for `std.module` |
 | E0299 | Feature not supported yet (names the roadmap phase that adds it, or says it is not scheduled) |
 | E0301 | `harpia.toml` that is not TOML, has a key or table the manifest does not have, misses `[package]`, `name` or `version`, or has a value of the wrong type |

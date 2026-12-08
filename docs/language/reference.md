@@ -287,7 +287,7 @@ fn main() {
 - Values of a function type can be stored in structs, lists, maps and optionals, passed, returned and captured. They
   cannot be printed or compared (`==`), and a lambda cannot `recur` (E0332) or refer to itself.
 - Not yet: generic functions that infer their type parameters from a lambda (the lambda needs its types written),
-  and a Harpia function given to C as a callback.
+  and a function given to C as a callback with state (see "Calling C").
 
 ### Generics and interfaces
 
@@ -898,6 +898,29 @@ fn main() {
   module it is a name of the module like any function (`pub extern "c" fn`, used as `native.abs(...)`). C varargs
   functions (`printf`) cannot be declared. With a body it is the other direction: see
   [Exporting to C](#exporting-to-c).
+- **Callbacks**: a parameter of a function type made of C types is a C function pointer, and what is given for it is
+  the name of a function or a lambda written in the call that **captures nothing**:
+
+  ```harpia
+  extern "c" fn signal(sig: c_int, handler: fn(c_int)) -> *c_void
+  extern "c" fn raise(sig: c_int) -> c_int
+
+  fn on_signal(sig: c_int) {
+      print("got signal", int(sig))
+  }
+
+  fn main() {
+      unsafe {
+          let _ = signal(2, on_signal)
+          let _ = raise(2)
+          let _ = signal(2, (s: c_int) => print("again", int(s)))
+      }
+  }
+  ```
+
+  A lambda that uses a variable around it is E0340 (C has nowhere to keep it), and a variable that holds a function is
+  E0341. A function type with other types in it is E0312. A panic in a callback ends the program. A function that C
+  gives to Harpia is not supported yet.
 - **Libraries**: the C library and the maths library are always linked. Others are in the manifest, and the
   folders are relative to the project:
 
@@ -953,8 +976,8 @@ harpia_free(s);
   as a library.
 - The library holds the Harpia runtime, which starts itself on the first call: link the C library and the maths library
   (`-lm`). The header is C and C++ ready (`extern "C"`). The libraries of `[link]` are linked into a shared library.
-- Not yet: lists, structs and callbacks across the boundary, a `.h` for other languages' bindings (`harpia bind`), and
-  a version number in the library.
+- Not yet: lists and structs across the boundary, a function that C gives to a Harpia function, a `.h` for other
+  languages' bindings (`harpia bind`), and a version number in the library.
 
 ## Editors
 

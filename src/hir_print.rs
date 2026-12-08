@@ -287,6 +287,14 @@ fn expr_node(program: &Program, func: &Function, expr: &Expr) -> Node {
                 .map(|c| expr_node(program, func, c))
                 .collect(),
         ),
+        ExprKind::CCallback { func: lambda } => Node::new(
+            typed(
+                program,
+                format!("callback {}", program.functions[*lambda].name),
+                expr.ty,
+            ),
+            Vec::new(),
+        ),
         ExprKind::CallValue { callee, args } => {
             let mut nodes = vec![expr_node(program, func, callee)];
             nodes.extend(args.iter().map(|a| expr_node(program, func, a)));

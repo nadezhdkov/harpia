@@ -331,6 +331,7 @@ impl Walk<'_> {
             | ExprKind::Str(_)
             | ExprKind::Local(_)
             | ExprKind::None
+            | ExprKind::CCallback { .. }
             | ExprKind::Error => Paths::ZERO,
             ExprKind::Unary { op, expr } => self.under(format!("`{}`", op.as_str()), expr),
             ExprKind::Binary { op, lhs, rhs } => {

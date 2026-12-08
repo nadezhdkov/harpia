@@ -289,6 +289,8 @@ pub struct Program {
     /// The name of every interface.
     pub interfaces: Vec<String>,
     pub functions: Vec<Function>,
+    /// The lambdas given to C functions as callbacks: each gets a C function with the signature C expects.
+    pub callbacks: Vec<FuncId>,
     /// `None` only when the program is checked for its tests, which need no `main`.
     pub main: Option<FuncId>,
     /// The `@test` functions, in source order.
@@ -557,6 +559,11 @@ pub enum ExprKind {
     Lambda {
         func: FuncId,
         captures: Vec<Expr>,
+    },
+    /// A lambda given to a C function as a callback: the C function pointer of the lambda `func`, which captured
+    /// nothing and whose parameters and result are C types.
+    CCallback {
+        func: FuncId,
     },
     /// `f(a, b)` where `f` is a value of a function type: the arguments are in parameter order, as written.
     CallValue {

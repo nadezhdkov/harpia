@@ -634,6 +634,8 @@ struct Checker {
     fn_types: Vec<FnType>,
     /// Lambdas, already checked, by the id they were given: they join the program's functions.
     lifted: HashMap<usize, Function>,
+    /// The lambdas given to C functions as callbacks.
+    callbacks: Vec<usize>,
     lambda_count: usize,
     /// Unused variables already reported, by span: a generic function is checked once per instance.
     unused_reported: std::collections::HashSet<(usize, usize)>,
@@ -1554,6 +1556,7 @@ impl Checker {
             sets: self.sets.clone(),
             interfaces: self.interface_names.clone(),
             functions,
+            callbacks: std::mem::take(&mut self.callbacks),
             main,
             tests: std::mem::take(&mut self.tests),
         })
@@ -2512,6 +2515,10 @@ impl Checker {
         let sig = self.functions[id].clone();
         for (written, param) in decl.params.iter().zip(&sig.params) {
             if !matches!(param.ty, Type::C(_) | Type::CPtr(_) | Type::Error) {
+                // A function type is a callback C can call, when it takes and gives only C types.
+                if !export && self.is_c_callback_type(param.ty) {
+                    continue;
+                }
                 self.report(self.crossing_error(param.ty, written.ty.span, export));
             }
         }
@@ -2561,6 +2568,10 @@ impl Checker {
                 "C has several integers: write `c_int`, `c_long`, `c_size`, ... as the C function declares it"
             }
             Type::Float => "write `c_double` or `c_float`, as the C function declares it",
+            Type::Fn(_) if export => {
+                "a function that C gives to the library is not supported yet; only a function Harpia gives to C is"
+            }
+            Type::Fn(_) => "a callback takes and gives only C types: `fn(c_int, *c_char) -> c_int`",
             _ => {
                 "use the C types: `c_int`, `c_char`, `c_double`, ... and pointers `*c_char`, `*c_void`, ..."
             }
@@ -8373,6 +8384,9 @@ impl Checker {
                         if param.ty == Type::CPtr(CType::Char) {
                             let value = std::mem::replace(arg, error_expr(span));
                             *arg = self.c_string_argument(value, &param.name);
+                        } else if matches!(param.ty, Type::Fn(_)) {
+                            let value = std::mem::replace(arg, error_expr(span));
+                            *arg = self.callback_argument(value, &param.name);
                         }
                     }
                 }
@@ -8394,6 +8408,65 @@ impl Checker {
                     "C does not check what it is given: write the call inside `unsafe { ... }`",
                 ),
             );
+        }
+    }
+
+    /// Whether `ty` is a function type that C can call: it takes and gives only C types.
+    fn is_c_callback_type(&self, ty: Type) -> bool {
+        let Type::Fn(id) = ty else {
+            return false;
+        };
+        let fn_type = &self.fn_types[id];
+        let is_c = |t: &Type| matches!(t, Type::C(_) | Type::CPtr(_));
+        fn_type.params.iter().all(is_c) && (fn_type.ret == Type::Void || is_c(&fn_type.ret))
+    }
+
+    /// The argument for a callback parameter of a C function: a function written by name or a lambda that captures
+    /// nothing. C holds a plain function pointer, which has nowhere to keep a captured variable.
+    fn callback_argument(&mut self, value: Expr, param: &str) -> Expr {
+        let span = value.span;
+        match value.kind {
+            ExprKind::Lambda { func, captures } if captures.is_empty() => {
+                self.callbacks.push(func);
+                Expr {
+                    kind: ExprKind::CCallback { func },
+                    ty: value.ty,
+                    span,
+                }
+            }
+            ExprKind::Lambda { .. } => {
+                self.report(
+                    Diagnostic::error(
+                        "E0340",
+                        format!("the callback `{param}` cannot use variables from around it"),
+                        span,
+                    )
+                    .with_help(
+                        "C holds a plain function pointer, with nowhere to keep them: pass a function that needs nothing from outside",
+                    ),
+                );
+                Expr {
+                    kind: ExprKind::Error,
+                    ..value
+                }
+            }
+            ExprKind::Error => value,
+            _ => {
+                self.report(
+                    Diagnostic::error(
+                        "E0341",
+                        format!("the callback `{param}` must be a function or a lambda written here"),
+                        span,
+                    )
+                    .with_help(
+                        "write the name of a function (`compare`) or a lambda (`(a: c_int) => ...`), not a variable that holds one",
+                    ),
+                );
+                Expr {
+                    kind: ExprKind::Error,
+                    ..value
+                }
+            }
         }
     }
 
