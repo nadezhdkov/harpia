@@ -1,0 +1,79 @@
+Struct (int, int)
+  _0: int
+  _1: int
+
+Struct (int, string)
+  _0: int
+  _1: string
+
+Struct (string, float)
+  _0: string
+  _1: float
+
+Struct (string, string)
+  _0: string
+  _1: string
+
+Struct (float, ?int)
+  _0: float
+  _1: ?int
+
+Fn min_max(xs: []int) -> (int, int)
+  Var lo: int(index:int(xs, 0))
+  Var hi: int(index:int(xs, 0))
+  ForEach x
+    In(xs)
+    If:void
+      Cond(<:bool(x, lo))
+      Then
+        Assign lo(x)
+    If:void
+      Cond(>:bool(x, hi))
+      Then
+        Assign hi(x)
+  Return((int, int)(_0: lo, _1: hi))
+
+Fn find(name: string) -> !(int, string)
+  If:void
+    Cond(==:bool(name, ""))
+    Then
+      Return(fail:!(int, string)(error:Error("empty")))
+  Return(ok:!(int, string)((int, string)(_0: len:int(name), _1: upper:string(name))))
+
+Fn maybe(on: bool) -> ?(string, float)
+  If:void
+    Cond(on)
+    Then
+      Return(some:?(string, float)((string, float)(_0: "pi", _1: 3.14)))
+  Return(none:?(string, float))
+
+Fn main()
+  Let tuple: (int, int)(call min_max:(int, int)(list:[]int(3, 1, 2)))
+  Let lo: int(._0:int(tuple))
+  Let hi: int(._1:int(tuple))
+  Let tuple: (string, string)((string, string)(_0: "x", _1: "y"))
+  Var a: string(._0:string(tuple))
+  Var b: string(._1:string(tuple))
+  Assign a(+:string(a, b))
+  Let tuple: (int, string)((int, string)(_0: 1, _1: "two"))
+  Let second: string(._1:string(tuple))
+  Let both: (float, ?int)((float, ?int)(_0: 1.5, _1: none:?int))
+  Let tuple: (float, ?int)(both)
+  Let f: float(._0:float(tuple))
+  Let n: ?int(._1:?int(tuple))
+  print(lo, hi, a, second, f, n, sep(" "), end("\n"))
+  Match:void
+    On(call find:!(int, string)("bia"))
+    Arm Ok((size, upper)) => print(size, upper, sep(" "), end("\n"))
+    Arm Err(e) => print(e, sep(" "), end("\n"))
+  Match:void
+    On(call maybe:?(string, float)(true))
+    Arm Some((name, value))
+      Block:void
+        print(name, value, sep(" "), end("\n"))
+    Arm _
+      Block:void
+  Match:void
+    On((int, int)(_0: lo, _1: hi))
+    Arm (1, top) => print("starts at one", top, sep(" "), end("\n"))
+    Arm (_, _) => print("other", sep(" "), end("\n"))

@@ -1,6 +1,6 @@
 # 0019: Tuples and destructuring, for returning several values
 
-Date: 2026-12-07. Status: proposed (the owner asked for the proposal; nothing is built yet).
+Date: 2026-12-07. Status: accepted, built in 0.0.41 (the owner asked for the proposal and then for the work to go on).
 
 ## Context
 
@@ -21,10 +21,16 @@ an error together with a value. That one exists: `!T`, with `?` and `match` on `
 - **The rules of 0017 apply**: every name bound by a tuple pattern must be read or written `_`.
 - **Value semantics, like a struct.** A tuple is copied when read as a value (with the counted fields counted), compared
   with `==` field by field when every element can be compared, and printed as `(1, "a")`.
-- **Not in the first version**: tuples nested in tuples, tuples as map keys, destructuring in function parameters,
-  assigning several values at once (`a, b = b, a`).
-- **In the compiler**: a `Tuple` type in `hir.rs` and `hir_print.rs`, checked in `sema.rs`, one generated C struct per
-  distinct tuple type in `cgen.rs`, like optionals and results. The parser changes only if it reads something wrongly.
+- **Taken apart in three places**: `let (a, b) = value` (and `var`), and tuple patterns in `match` and `if let`
+  (`Ok((n, s))`, `(1, top)`), where the exhaustiveness check treats a tuple as one constructor.
+- **Not in the first version**: tuples nested in tuples, tuples as map keys, destructuring in function parameters or
+  in `for` (`for (a, b) in pairs` cannot be told from `for i, x in list`: write `for p in pairs { let (a, b) = p }`),
+  `const (a, b) = ...`, assigning several values at once (`a, b = b, a`), and the empty tuple.
+- **In the compiler**: a tuple is an anonymous struct. The checker makes one `StructDef` for each distinct list of
+  element types (`is_tuple`, fields `_0`, `_1`, ..., named `(int, string)` in messages), so copying, counting,
+  `==`, `print` and the generated C come from what structs already have; only the text `(1, "a")` is its own.
+  `let (a, b) = v` becomes a hidden temporary and a `let` for each name (`Pat::Tuple` for patterns). The parser does
+  not change: it already read all of it.
 
 ## Alternatives
 

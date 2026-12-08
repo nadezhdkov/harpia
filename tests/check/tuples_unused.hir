@@ -1,0 +1,6 @@
+error[E0333]: `label` is never used
+ --> tests/check/tuples_unused.hp:4:13
+  |
+4 |     let (n, label) = pair()
+  |             ^^^^^
+  = help: read it, remove it, or ignore the value on purpose: `let _ = ...`, `for _ in ...`, `_` in a pattern

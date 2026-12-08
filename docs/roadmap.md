@@ -131,7 +131,7 @@ Teams, rotation, audit, OS keyrings and cloud providers are not planned; the dec
 Who the language is for and why is in [decision 0015](decisions/0015-positioning.md): libraries with a C ABI first,
 then tools and services. The order of the work, each item its own pull request:
 
-1. The C boundary: callbacks (done, 8c), readable pointers (done, 8d), structs across it (done, 8e). Next: tuples (decision 0019).
+1. The C boundary: callbacks (done, 8c), readable pointers (done, 8d), structs across it (done, 8e). Tuples (decision 0019) are done. Next: nested named functions (0018).
 2. `std.json` and a base for HTTP (client, then server).
 3. Concurrency (phase 9).
 4. Packages: `[dependencies]` and a lock file.
@@ -148,9 +148,9 @@ A backend for the JVM is not planned.
 Features the parser reads but no phase has delivered. The compiler reports each as `E0299` and says it is not
 scheduled yet.
 
-- Tuples, `char` and the sized number types (`i32`, `u8`, `f32`, ...).
-- Destructuring: `let (a, b) = ...`, `let ... else`, patterns in `for`, assigning several values at
-  once, tuple patterns and names in `|` patterns.
+- `char` and the sized number types (`i32`, `u8`, `f32`, ...).
+- Destructuring: `let ... else`, patterns in `for`, assigning several values at once, nested tuples and names in `|`
+  patterns. (`let (a, b) = ...` and tuple patterns in `match` are done: decision 0019.)
 - Dependencies on other packages (`[dependencies]` in `harpia.toml`) and a lock file.
 - Generic methods, generic classes, generic interfaces and default methods in interfaces.
 - `init` and `deinit` outside classes.

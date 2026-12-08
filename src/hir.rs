@@ -379,6 +379,8 @@ pub struct StructDef {
     pub fields: Vec<FieldDef>,
     /// A `class`: values are references to objects that are counted and freed.
     pub is_class: bool,
+    /// A tuple `(A, B)`: a struct with no name to write, whose fields are `_0`, `_1`, ... Shown as `(1, "a")`.
+    pub is_tuple: bool,
     /// An `extern "c" struct`: it has the layout of a struct C defines, and only C types as fields.
     pub is_c: bool,
     /// The `init` of a class, if it has one; it is a method.
@@ -687,6 +689,8 @@ pub enum Pat {
         variant: usize,
         fields: Vec<Pat>,
     },
+    /// `(a, b)` on a tuple: a pattern for each element.
+    Tuple(Vec<Pat>),
     /// `Some(p)` on a `?T`.
     Some(Box<Pat>),
     /// `none` on a `?T`.

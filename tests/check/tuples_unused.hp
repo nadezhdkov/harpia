@@ -1,0 +1,6 @@
+fn pair() -> (int, string) = (1, "a")
+
+fn main() {
+    let (n, label) = pair()
+    print(n)
+}
